@@ -5,7 +5,7 @@ import { pathResolve } from './helpers'
 import { createMatchPath } from 'src/node/fs/glob/createMatchPath'
 
 // Walks the drives C:, D:, and E: of this machine; it changes nothing
-describe.skip('walkPaths', () => {
+describe('walkPaths', () => {
   it('pathResolve', async () => {
     expect(pathResolve('D:/')).toBe('D:\\')
     expect(pathResolve('D:')).toBe('D:\\')

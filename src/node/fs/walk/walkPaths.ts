@@ -167,7 +167,7 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
       countLinks: 0,
     }
 
-    function logItem(itemPath: string, itemStat: WalkPathStat) {
+    async function logItem(itemPath: string, itemStat: WalkPathStat) {
       if (canLog(itemStat.totalSize)) {
         // size to string with spaces between thousands
         const sizeStr = itemStat.totalSize
@@ -176,7 +176,7 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
           .padStart(19)
         const message = `${sizeStr}: ${itemPath}`
         if (logOptions?.handleLog) {
-          logOptions.handleLog(message)
+          await logOptions.handleLog(message)
         } else {
           console.log(message)
         }
@@ -278,9 +278,11 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
           })) as string
 
           if (link) {
+            // A relative target counts from the folder of the link read here.
+            // In a chain of links, that folder can differ from the one of originalItemPath
             const resolvedLink = path.isAbsolute(link)
               ? link
-              : path.resolve(path.dirname(originalItemPath), link)
+              : path.resolve(path.dirname(resolvedItemPath), link)
             const linkedItemStat = await processItem(
               resolvedLink,
               index,
@@ -306,7 +308,7 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
           )
           if (shouldInclude) {
             addStats(totalStat, itemStat)
-            logItem(originalItemPath, itemStat)
+            await logItem(originalItemPath, itemStat)
           }
         }
 
@@ -353,7 +355,7 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
         )
         if (shouldInclude) {
           addStats(totalStat, itemStat)
-          logItem(originalItemPath, itemStat)
+          await logItem(originalItemPath, itemStat)
         }
       }
 

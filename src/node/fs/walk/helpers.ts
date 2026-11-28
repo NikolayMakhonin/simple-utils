@@ -3,7 +3,7 @@ import * as path from 'path'
 
 // TODO: write doc comments
 export function getDrive(path: string): string {
-  return path.match(/^[/\\]?[^/\\]+/)![0]
+  return path.match(/^[/\\]?[^/\\]*/)![0]
 }
 
 // TODO: write doc comments
