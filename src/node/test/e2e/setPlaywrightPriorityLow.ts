@@ -13,7 +13,7 @@ export async function setPlaywrightPriorityLow() {
     }
   } catch (error: any) {
     const message = error?.message?.trim()
-    if (/exit code: 2147749890/.test(message)) {
+    if (/exited with code 2147749890\b/.test(message)) {
       // "Thing was not found" error
       return
     }

@@ -16,7 +16,7 @@ export function delayOnErrorCall() {
     (process.env.DELAY_ON_ERROR
       ? parseInt(process.env.DELAY_ON_ERROR as any, 10)
       : 0)
-  if (!delayOnErrorTime) {
+  if (!_delayOnErrorTime) {
     return
   }
   console.log(`[test][delayOnError] Delay on error: ${_delayOnErrorTime} ms`)

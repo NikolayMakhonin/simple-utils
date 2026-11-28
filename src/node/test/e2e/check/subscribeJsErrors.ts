@@ -106,14 +106,4 @@ export async function subscribeJsErrors({
       true,
     )
   }, callbackName)
-
-  // page.on('console', async (msg) => {
-  //   const type = msg.type()
-  //   if (type === 'error' || type === 'warning') {
-  //     const args = msg.args()
-  //     const argsStr = await Promise.all(args.map((arg) => arg.jsonValue()))
-  //     const text = argsStr.join(' ')
-  //     _onError(`console.${type}: ${text}\r\n${msg.location()}`)
-  //   }
-  // })
 }

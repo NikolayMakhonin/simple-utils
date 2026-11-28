@@ -41,9 +41,7 @@ export async function initPage(args: {
     if (args.pageFilePath) {
       prefix += `    at _ (${path.resolve(args.pageFilePath)}:0:0)\n`
     }
-    error.stack = prefix + (error.stack || error.message)
-    error.message = prefix + error.message
-    console.error('[test][initPage] error', error)
+    console.error('[test][initPage] ' + prefix, error)
     abortController.abort(error)
   }
   await subscribeJsErrors({
