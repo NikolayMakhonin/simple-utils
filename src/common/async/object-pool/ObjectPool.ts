@@ -189,7 +189,7 @@ export class ObjectPool<TObject extends object>
       start,
       Math.min(objects.length, start + releaseCount),
     )
-    return this._pool.release(releaseCount, true)
+    return this._pool.release(releaseCount)
   }
 
   tick(abortSignal?: null | IAbortSignalFast): PromiseOrValue<void> {
@@ -259,7 +259,7 @@ export class ObjectPool<TObject extends object>
       try {
         await this._destroyObjects(objects, releasedCount)
       } finally {
-        await this._pool.release(unreleased, true)
+        await this._pool.release(unreleased)
       }
     }
   }

@@ -193,7 +193,7 @@ function createBrowserOptionsHeadless(port: number): BrowserConfigOptions {
     ui: false,
     screenshotDirectory: './tmp/test/screenshots',
     screenshotFailures: false,
-    // https://vitest.dev/guide/browser/playwright
+    // docs: https://vitest.dev/guide/browser/playwright
     instances: [
       { browser: 'chromium' },
       { browser: 'firefox' },

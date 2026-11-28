@@ -83,7 +83,7 @@ export default defineConfig(({ mode, isSsrBuild, command }) => {
     customLogger: logger,
     optimizeDeps: {
       // Prevent playwright error: Could not resolve "chromium-bidi/lib/cjs/bidiMapper/BidiMapper"
-      // @see https://github.com/microsoft/playwright/issues/33031#issuecomment-2405403388
+      // see: https://github.com/microsoft/playwright/issues/33031#issuecomment-2405403388
       exclude: ['chromium-bidi'],
     },
     test: {
