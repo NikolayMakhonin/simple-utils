@@ -25,11 +25,11 @@ export type TGetAllElementsFilters = {
   fixStyles?: null | TFixPattern[]
   /** Exclude matching classes from the `classes` array */
   excludeClasses?: null | RegExp
-  /** Exclude matching id from comparison data */
+  /** Exclude the `id` attribute from `attrs` when its value matches */
   excludeIds?: null | RegExp
   /** Exclude matching classes from displayed `selector` in diffs */
   excludeSelectorClasses?: null | RegExp
-  /** Exclude matching id  from displayed `selector` in diffs */
+  /** Exclude matching id from displayed `selector` in diffs */
   excludeSelectorIds?: null | RegExp
   /** Fix tag values by replacing matching patterns */
   fixTags?: null | TReplacePattern[]
@@ -63,11 +63,17 @@ export type PagesElementsChangesHandlePage = (args: {
 export type PagesElementsChangesTest = {
   init(page: Page): Promise<void>
   handlePage: PagesElementsChangesHandlePage
-  end({ checkExistUrlsOnly }: { checkExistUrlsOnly: boolean }): Promise<{
-    [testId: string]: {
-      [url: string]: {
-        [stateId: string]: TElement
-      }
+  end({
+    checkExistUrlsOnly,
+  }: {
+    checkExistUrlsOnly: boolean
+  }): Promise<TPagesElements>
+}
+
+export type TPagesElements = {
+  [testId: string]: {
+    [url: string]: {
+      [stateId: string]: TElement
     }
-  }>
+  }
 }

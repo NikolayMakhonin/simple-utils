@@ -12,8 +12,12 @@ function getNameValueDiff(
   base: TNameValue | null | undefined,
   state: TNameValue | null | undefined,
 ): TNameValue | null {
-  if (!base || !state) {
+  if (!base) {
     return state || null
+  }
+  // A state with no values has removed every value of the base
+  if (!state) {
+    state = {}
   }
   let diff: TNameValue | null = null
   for (const key in state) {

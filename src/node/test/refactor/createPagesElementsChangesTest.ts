@@ -15,6 +15,7 @@ import type {
   TPseudoStateConfig,
   TElement,
   TGetAllElementsFilters,
+  TPagesElements,
 } from './types'
 import { getNormalizedObject } from 'src/common/object/getNormalizedObject'
 import { isPlainObject } from 'src/common/object/isPlainObject'
@@ -62,12 +63,24 @@ function applyExcludeFiltersToElement(
   element: TElement,
   filters: TGetAllElementsFilters,
 ) {
-  if (element.attrs && filters.excludeAttrs) {
-    for (let i = 0, len = filters.excludeAttrs.length; i < len; i++) {
-      delete element.attrs[filters.excludeAttrs[i]]
+  if (element.attrs && (filters.excludeAttrs || filters.excludeIds)) {
+    if (filters.excludeAttrs) {
+      for (let i = 0, len = filters.excludeAttrs.length; i < len; i++) {
+        delete element.attrs[filters.excludeAttrs[i]]
+      }
     }
+    if (
+      filters.excludeIds &&
+      element.attrs.id != null &&
+      filters.excludeIds.test(element.attrs.id)
+    ) {
+      delete element.attrs.id
+    }
+    // The snapshots that end compares hold no null values,
+    // because end passes them through getNormalizedObject.
+    // getObjectsDiff takes a missing key for undefined, never for null.
     if (Object.keys(element.attrs).length === 0) {
-      element.attrs = null
+      element.attrs = undefined
     }
   }
   if (element.classes && filters.excludeClasses) {
@@ -110,6 +123,21 @@ function applyExcludeFiltersToPages(
   }
 }
 
+/**
+ * A snapshot test of pages, like `toMatchSnapshot` of Vitest,
+ * whose snapshots hold the elements of pages
+ * with their attributes, classes, and computed styles.
+ * `handlePage` takes a snapshot of a page for each of `pseudoStates`,
+ * or one when `pseudoStates` is not set.
+ * `end` compares the snapshots with the expected result in `expectedResultFile`.
+ * Without that file, `end` writes the snapshots there.
+ * When the snapshots differ, `end` writes them to `actualResultFile` and throws.
+ * When they match, `end` deletes `actualResultFile`.
+ * After each comparison, `end` writes the differences to `diffResultFile`,
+ * an empty object when there are none.
+ * `init` opens `about:blank` in its page,
+ * and `handlePage` adds a style that stops animations and transitions to its page.
+ */
 export function createPagesElementsChangesTest({
   actualResultFile,
   expectedResultFile,
@@ -126,16 +154,9 @@ export function createPagesElementsChangesTest({
   pseudoStates?: null | TPseudoStateConfig[]
 }): PagesElementsChangesTest {
   let prevPages: any
-  let defaultElement: TElement
   let defaultStyle: TElement['style']
 
-  let pages: {
-    [testId: string]: {
-      [url: string]: {
-        [stateId: string]: TElement
-      }
-    }
-  } = {}
+  let pages: TPagesElements = {}
 
   return {
     async init(page: Page) {
@@ -147,22 +168,10 @@ export function createPagesElementsChangesTest({
         applyExcludeFiltersToPages(prevPages, filters)
       }
       await page.goto('about:blank')
-      defaultElement = await page.evaluate(getAllElements, { filters })
+      const defaultElement = await page.evaluate(getAllElements, { filters })
       defaultStyle = defaultElement.style
     },
-    async handlePage({
-      page,
-      testId,
-      url,
-      stateId,
-      _filters,
-    }: {
-      page: Page
-      testId: string
-      url: URL
-      stateId: string
-      _filters?: null | TGetAllElementsFilters
-    }) {
+    async handlePage({ page, testId, url, stateId, filters: filtersPage }) {
       let tests = pages[testId]
       if (!tests) {
         tests = {}
@@ -199,6 +208,12 @@ export function createPagesElementsChangesTest({
             const timeStart = performance.now()
             await forcePseudoClasses(cdp, pseudoState.states)
             forcePseudoClassesTime = performance.now() - timeStart
+          } else if (cdp) {
+            // Forcing an empty list leaves the styles of the pseudo-classes
+            // forced before, as measured in Chromium of Playwright 1.57.
+            // The end of the CDP session clears them.
+            await destroyCDPSession(cdp)
+            cdp = null
           }
 
           if (pseudoState.delay) {
@@ -207,18 +222,18 @@ export function createPagesElementsChangesTest({
 
           const timeStart = performance.now()
           const stateElement = await page.evaluate(getAllElements, {
-            filters: _filters || filters,
+            filters: filtersPage || filters,
             defaultStyle,
             shouldEqualResult: _pages[pseudoStateId],
           })
           const getAllElementsTime = performance.now() - timeStart
 
           console.log(
-            `SNAPSHOT ${pseudoStateId}:` +
+            `[test][createPagesElementsChangesTest][handlePage] snapshot of state (${pseudoStateId}) taken` +
               (forcePseudoClassesTime != null
-                ? ` forcePseudoClasses ${forcePseudoClassesTime.toFixed(0)}ms,`
+                ? `; forcePseudoClasses: ${forcePseudoClassesTime.toFixed(0)} ms`
                 : '') +
-              ` getAllElements ${getAllElementsTime.toFixed(0)}ms`,
+              `; getAllElements: ${getAllElementsTime.toFixed(0)} ms`,
           )
 
           if (!baseElement) {
@@ -277,19 +292,31 @@ export function createPagesElementsChangesTest({
           _prevPages,
           _pages,
           (valueOld, valueNew, diffs) => {
-            // selector is not comparable data; remove it from diffs
-            // to prevent false positives from selector string changes
+            // The selector is no data to compare.
+            // It holds the classes and the id of every ancestor,
+            // so a changed class would change the selectors of all descendants.
             if (diffs.selector) {
               delete diffs.selector
               if (Object.keys(diffs).length === 0) {
                 return null
               }
             }
-            if (diffs.childs && diffs.childs.length === 1) {
+            // When the only change of an element is one child,
+            // the diff of the child replaces the diff of the element.
+            // Without the replacement, a change deep in the page
+            // nests one level of diff per ancestor.
+            // The selector of the child names the path to it.
+            if (
+              diffs.childs &&
+              diffs.childs.length === 1 &&
+              Object.keys(diffs).length === 1
+            ) {
               return diffs.childs[0]
             }
-            // inject selector for element identification in diff output;
-            // use new (current page) selector so the element can be found in DevTools
+            // The diff gets the selector of its element,
+            // so that the report names the element.
+            // The selector of the new snapshot is taken when it exists,
+            // because DevTools finds the element on the current page by it.
             if (valueNew && valueNew.selector) {
               if (diffs[DIFF_NEW]) {
                 diffs[DIFF_NEW] = valueNew.selector
@@ -312,14 +339,15 @@ export function createPagesElementsChangesTest({
         if (diff) {
           await saveJson(actualResultFile, pages)
           console.error(
-            'Pages elements changes: ' +
-              JSON.stringify(diff, null, 4).substring(0, 5000),
+            `[test][createPagesElementsChangesTest][end] the pages differ from the expected result` +
+              `; expectedResultFile: ${expectedResultFile}; actualResultFile: ${actualResultFile}` +
+              `\ndiff:\n${JSON.stringify(diff, null, 4).substring(0, 5000)}\n`,
           )
-          throw new Error('Pages elements changes detected')
+          throw new Error(
+            `[test][createPagesElementsChangesTest][end] the pages differ from the expected result (${expectedResultFile})`,
+          )
         } else {
-          if (await fs.promises.stat(actualResultFile).catch(() => null)) {
-            await fs.promises.unlink(actualResultFile)
-          }
+          await fs.promises.rm(actualResultFile, { force: true })
         }
       } else {
         await saveJson(expectedResultFile, pages)

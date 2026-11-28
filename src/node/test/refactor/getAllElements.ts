@@ -92,13 +92,13 @@ export function getAllElements(args: TGetAllElementsArgs) {
       ),
       before: _getStyle(
         elem,
-        'before',
+        '::before',
         defaultStyle && defaultStyle.before,
         shouldEqualStyle && shouldEqualStyle.before,
       ),
       after: _getStyle(
         elem,
-        'after',
+        '::after',
         defaultStyle && defaultStyle.after,
         shouldEqualStyle && shouldEqualStyle.after,
       ),
@@ -180,6 +180,9 @@ export function getAllElements(args: TGetAllElementsArgs) {
       if (excludeAttrs && excludeAttrs[name]) {
         continue
       }
+      if (name === 'id' && excludeIds && excludeIds.test(value)) {
+        continue
+      }
       if (fixAttrs) {
         for (let k = 0, fixLen = fixAttrs.length; k < fixLen; k++) {
           if (fixAttrs[k].name.test(name)) {
@@ -209,8 +212,6 @@ export function getAllElements(args: TGetAllElementsArgs) {
       ? getStyle(parent, args.defaultStyle, prevElement && prevElement.style)
       : null
     const childs = parent.childElementCount ? [] : null
-    const id =
-      parent.id && (!excludeIds || !excludeIds.test(parent.id)) ? parent.id : ''
     const selectorId =
       parent.id && (!excludeSelectorIds || !excludeSelectorIds.test(parent.id))
         ? parent.id
