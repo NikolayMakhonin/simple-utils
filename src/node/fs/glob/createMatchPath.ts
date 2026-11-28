@@ -12,7 +12,7 @@ export type MatchPath = (path: string) => boolean | null
 export type CreateMatchPathOptions = {
   /**
    * Behavior:
-   * let include = false
+   * let include = null
    * let exclude = false
    *
    * for each glob:
@@ -23,7 +23,8 @@ export type CreateMatchPathOptions = {
    * if pattern is `^!glob` then exclude = false
    * if pattern is `!^glob` then incorrect should throw error
    *
-   * result = include && !exclude
+   * result = exclude ? false : include
+   * so the result is null when no glob matched
    */
   globs: string[]
   rootDir?: null | string
@@ -63,8 +64,12 @@ export function createMatchPath({
     }
     if (glob.startsWith('!') || glob.startsWith('^')) {
       throw new Error(
-        `Invalid glob pattern: "${glob}". The syntax '${glob.substring(0, 2)}' is not supported. Valid glob patterns use: * (match any characters), ** (match any directories), ? (match single character), [abc] (character class), ! (negate pattern), ^ (exclude if included). Examples of valid patterns: "*.js", "src/**/*.ts", "!node_modules", "^dist". Avoid starting with '!' after '^' or multiple special prefixes.`,
+        `[createMatchPath] Invalid glob pattern: "${glob}". The syntax '${glob.substring(0, 2)}' is not supported. Valid glob patterns use: * (match any characters), ** (match any directories), ? (match single character), [abc] (character class), ! (negate pattern), ^ (exclude if included). Examples of valid patterns: "*.js", "src/**/*.ts", "!node_modules", "^dist". Avoid starting with '!' after '^' or multiple special prefixes.`,
       )
+    }
+    // An empty glob is skipped before path.resolve, which would turn it into rootDir itself
+    if (!glob) {
+      return
     }
     if (glob.startsWith('/')) {
       glob = '.' + glob
@@ -73,10 +78,6 @@ export function createMatchPath({
     const globAbsolute = rootDir
       ? pathNormalize(path.resolve(rootDir, glob))
       : pathNormalize(glob)
-
-    if (!globAbsolute) {
-      return
-    }
 
     let matcher: (path: string) => boolean
     try {
@@ -87,7 +88,7 @@ export function createMatchPath({
       })
     } catch (error) {
       throw new Error(
-        `Invalid glob pattern: "${glob}". ${error instanceof Error ? error.message : 'Unknown error'}. Valid glob patterns use: * (match any characters), ** (match any directories), ? (match single character), [abc] (character class with balanced brackets), ! (negate pattern), ^ (exclude if included). Examples: "*.js", "src/**/*.ts", "!node_modules", "[abc]def.txt". Ensure all brackets [ ] are properly closed and balanced.`,
+        `[createMatchPath] Invalid glob pattern: "${glob}". ${error instanceof Error ? error.message : 'Unknown error'}. Valid glob patterns use: * (match any characters), ** (match any directories), ? (match single character), [abc] (character class with balanced brackets), ! (negate pattern), ^ (exclude if included). Examples: "*.js", "src/**/*.ts", "!node_modules", "[abc]def.txt". Ensure all brackets [ ] are properly closed and balanced.`,
       )
     }
 

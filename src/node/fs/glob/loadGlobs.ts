@@ -2,12 +2,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { globToRelative } from './globToRelative'
 import { poolRunWait } from 'src/common/async/pool/poolRunWait'
-import { globGitIgnoreToPicomatch } from './globGitIgnoreToPicomatch'
 import { poolFs } from 'src/node/fs/pools'
-
-/**
- * @import {CreateMatchPathOptions} from "./walkPaths/createMatchPath"
- */
 
 // TODO: write doc comments
 // see CreateMatchPathOptions['globs'] for glob syntax
@@ -66,8 +61,11 @@ export async function loadGlobs(options: LoadGlobsOptions): Promise<string[]> {
     }
   })
   if (filesContainsGlobs.length) {
+    // A later glob overrides an earlier one in createMatchPath.
+    // So the globs of the files follow in the order of the files, whichever file is read first
+    const filesGlobs: string[][] = []
     await Promise.all(
-      filesContainsGlobs.map(async glob => {
+      filesContainsGlobs.map(async (glob, index) => {
         await poolRunWait({
           pool: poolFs,
           count: 1,
@@ -75,15 +73,19 @@ export async function loadGlobs(options: LoadGlobsOptions): Promise<string[]> {
             const filePath = path.resolve(rootDir, glob.value)
             const globs = await loadGlobsFromFile(filePath)
             const relativePath = path.relative(rootDir, path.dirname(filePath))
+            const fileGlobs: string[] = []
             globs.forEach(globValue => {
-              globValue = globGitIgnoreToPicomatch(globValue)
               globValue = globToRelative(globValue, relativePath)
-              result.push(glob.exclude ? globExclude(globValue) : globValue)
+              fileGlobs.push(glob.exclude ? globExclude(globValue) : globValue)
             })
+            filesGlobs[index] = fileGlobs
           },
         })
       }),
     )
+    for (let i = 0, len = filesGlobs.length; i < len; i++) {
+      result.push(...filesGlobs[i])
+    }
   }
   return result
 }

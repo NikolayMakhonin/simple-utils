@@ -8,12 +8,14 @@ import { globToRelative } from './globToRelative'
 
 describe('globToRelative', () => {
   describe('when relativePath is empty or current directory', () => {
-    it('should return original glob for empty relativePath', () => {
-      expect(globToRelative('*.js', '')).toBe('*.js')
+    it('should convert the glob also for empty relativePath', () => {
+      expect(globToRelative('*.js', '')).toBe('**/*.js')
+      expect(globToRelative('/dist', '')).toBe('dist')
     })
 
-    it('should return original glob for current directory', () => {
-      expect(globToRelative('*.js', '.')).toBe('*.js')
+    it('should convert the glob also for current directory', () => {
+      expect(globToRelative('*.js', '.')).toBe('**/*.js')
+      expect(globToRelative('/dist', '.')).toBe('dist')
     })
   })
 
@@ -80,6 +82,13 @@ describe('globToRelative', () => {
 
     it('should handle directory names', () => {
       expect(globToRelative('node_modules', 'src')).toBe('src/**/node_modules')
+    })
+  })
+
+  describe('when glob has a slash in the middle', () => {
+    it('should anchor the glob to relativePath', () => {
+      expect(globToRelative('doc/frotz', 'src')).toBe('src/doc/frotz')
+      expect(globToRelative('doc/frotz/', 'src')).toBe('src/doc/frotz/')
     })
   })
 

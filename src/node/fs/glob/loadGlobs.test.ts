@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import * as fs from 'fs'
+import { delay } from 'src/common/async/wait/delay'
 import {
   loadGlobs,
   loadGlobsFromFile,
@@ -136,7 +138,7 @@ describe('loadGlobs - New Exclude Syntax Implementation', () => {
         expect(result).toContain('!-test/-res/loadGlobs/**/node_modules')
         expect(result).toContain('-test/-res/loadGlobs/**/dist/')
         expect(result).toContain('-test/-res/loadGlobs/**/build/')
-        expect(result).toContain('-test/-res/loadGlobs/**/src/**/*.test.js')
+        expect(result).toContain('-test/-res/loadGlobs/src/**/*.test.js')
       })
 
       it('should handle multiple file-contains-patterns sources', async () => {
@@ -185,7 +187,7 @@ describe('loadGlobs - New Exclude Syntax Implementation', () => {
         expect(result).toContain('^!-test/-res/loadGlobs/**/node_modules') // Note: ^! prefix for negation patterns
         expect(result).toContain('^-test/-res/loadGlobs/**/dist/')
         expect(result).toContain('^-test/-res/loadGlobs/**/build/')
-        expect(result).toContain('^-test/-res/loadGlobs/**/src/**/*.test.js')
+        expect(result).toContain('^-test/-res/loadGlobs/src/**/*.test.js')
       })
 
       it('should handle nested directory file patterns with exclude: true', async () => {
@@ -434,6 +436,64 @@ describe('loadGlobs - New Exclude Syntax Implementation', () => {
           expect(pattern.startsWith('-test/-res/loadGlobs/')).toBe(true)
         }
       })
+    })
+  })
+
+  describe('Anchoring and order of file patterns', () => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('keeps the patterns of a file in a subfolder anchored to that subfolder', async () => {
+      const result = await loadGlobs({
+        rootDir: __dirname,
+        globs: [
+          {
+            value: '-test/-res/loadGlobs/subdir/anchored.txt',
+            valueType: 'file-contains-patterns',
+            exclude: false,
+          },
+        ],
+      })
+      expect(result).toEqual([
+        '-test/-res/loadGlobs/subdir/build',
+        '-test/-res/loadGlobs/subdir/doc/frotz',
+      ])
+    })
+
+    it('keeps the patterns of the files in the order of the files when a later file is read first', async () => {
+      const readFile = fs.promises.readFile
+      vi.spyOn(fs.promises, 'readFile').mockImplementation(
+        async (...args: Parameters<typeof fs.promises.readFile>) => {
+          // The first file is read last
+          if (String(args[0]).endsWith('whitespace.txt')) {
+            await delay(50)
+          }
+          return readFile(...args)
+        },
+      )
+      const result = await loadGlobs({
+        rootDir: __dirname,
+        globs: [
+          {
+            value: '-test/-res/loadGlobs/whitespace.txt',
+            valueType: 'file-contains-patterns',
+            exclude: false,
+          },
+          {
+            value: '-test/-res/loadGlobs/subdir/nested.txt',
+            valueType: 'file-contains-patterns',
+            exclude: false,
+          },
+        ],
+      })
+      expect(result).toEqual([
+        '-test/-res/loadGlobs/**/*.js',
+        '-test/-res/loadGlobs/**/*.ts',
+        '!-test/-res/loadGlobs/**/node_modules',
+        '-test/-res/loadGlobs/subdir/**/*.test.js',
+        '-test/-res/loadGlobs/subdir/**/coverage/',
+      ])
     })
   })
 })

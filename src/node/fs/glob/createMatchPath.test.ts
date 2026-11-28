@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { createMatchPath } from './createMatchPath'
+import * as path from 'path'
 
 describe('createMatchPath - Invalid Pattern Validation', () => {
   describe('Invalid Glob Pattern Detection', () => {
@@ -279,6 +280,12 @@ describe('createMatchPath - New Syntax Implementation', () => {
 
       expect(matchPath('any-file.js')).toBe(null)
       expect(matchPath('file.txt')).toBe(null)
+    })
+
+    it('should skip empty globs also with rootDir', () => {
+      const rootDir = path.resolve('root')
+      expect(createMatchPath({ globs: [''], rootDir })(rootDir)).toBe(null)
+      expect(createMatchPath({ globs: ['!'], rootDir })(rootDir)).toBe(null)
     })
 
     it('should handle only exclude patterns', () => {
