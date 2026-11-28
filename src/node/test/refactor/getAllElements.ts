@@ -247,7 +247,7 @@ export function getAllElements(args: TGetAllElementsArgs) {
     }
   }
 
-  const result = []
+  const result: TElement[] = []
   _getAllElements(
     document.documentElement,
     result,

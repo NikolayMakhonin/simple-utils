@@ -51,7 +51,6 @@ describe('round', () => {
       negative: boolean
       value: number
     }) => {
-      // console.log(value)
       expect(fixFloat(value)).toBe(value)
 
       // roundPrecision

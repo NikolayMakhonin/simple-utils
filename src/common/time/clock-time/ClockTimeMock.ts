@@ -1,5 +1,5 @@
 import { PairingHeap, type PairingNode } from '@flemist/pairing-heap'
-import type { IClockTime } from './contracts'
+import { type IClockTime, TIMEOUT_MAXIMUM } from './contracts'
 
 type ClockTimeMockTimer = {
   readonly id: number
@@ -38,7 +38,8 @@ export class ClockTimeMock
   }
 
   setValue(time: number): void {
-    if (time < this.#time) {
+    // The negated comparison also rejects a NaN time, which would run every timer and set value() to NaN
+    if (!(time >= this.#time)) {
       throw new Error(
         `[ClockTimeMock][setValue] time (${time})` +
           ` should be >= value() (${this.#time})`,
@@ -72,10 +73,18 @@ export class ClockTimeMock
     handler: () => void,
     timeout: number,
   ): PairingNode<ClockTimeMockTimer> {
+    // The negated comparison also rejects NaN
+    if (!(timeout <= TIMEOUT_MAXIMUM)) {
+      throw new RangeError(
+        `[ClockTimeMock][setTimeout] timeout (${timeout}) should be <= ${TIMEOUT_MAXIMUM}`,
+      )
+    }
     return this.#queue.add(
       Object.freeze({
         id: this.#nextId++,
-        time: this.#time + timeout,
+        // As in setTimeout of browsers and Node.js, a timeout below 0 counts as 0.
+        // A timer due before value() would make setValue() move value() back while its handler runs
+        time: this.#time + (timeout > 0 ? timeout : 0),
         handler,
       }),
     )

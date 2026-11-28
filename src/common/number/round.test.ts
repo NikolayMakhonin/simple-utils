@@ -21,10 +21,6 @@ describe('round', () => {
     if (input !== 0) {
       expect(input - input * MIN_EPSILON).not.toBe(input)
     }
-    // expect(fixFloat(input + input * MAX_EPSILON)).toBe(input) // (-0) + (-0) = 0
-    // expect(fixFloat(input - input * MAX_EPSILON)).toBe(
-    //   Object.is(input, -0) ? 0 : input,
-    // ) // (-0) - (-0) = 0
 
     expect(func(input)).toBe(expected)
     expect(func(input + input * MAX_EPSILON)).toBe(expected)
@@ -33,7 +29,7 @@ describe('round', () => {
     )
   }
 
-  const test_roundPrecision = (
+  const testRoundPrecision = (
     input: number,
     precision: number,
     expected: number,
@@ -41,7 +37,7 @@ describe('round', () => {
     testRound(o => roundPrecision(o, precision), input, expected)
   }
 
-  const test_floorPrecision = (
+  const testFloorPrecision = (
     input: number,
     precision: number,
     expected: number,
@@ -49,7 +45,7 @@ describe('round', () => {
     testRound(o => floorPrecision(o, precision), input, expected)
   }
 
-  const test_ceilPrecision = (
+  const testCeilPrecision = (
     input: number,
     precision: number,
     expected: number,
@@ -57,7 +53,7 @@ describe('round', () => {
     testRound(o => ceilPrecision(o, precision), input, expected)
   }
 
-  const test_roundFraction = (
+  const testRoundFraction = (
     input: number,
     fraction: number,
     expected: number,
@@ -65,7 +61,7 @@ describe('round', () => {
     testRound(o => roundFraction(o, fraction), input, expected)
   }
 
-  const test_floorFraction = (
+  const testFloorFraction = (
     input: number,
     fraction: number,
     expected: number,
@@ -73,7 +69,7 @@ describe('round', () => {
     testRound(o => floorFraction(o, fraction), input, expected)
   }
 
-  const test_ceilFraction = (
+  const testCeilFraction = (
     input: number,
     fraction: number,
     expected: number,
@@ -89,31 +85,29 @@ describe('round', () => {
     expect(Math.round(9.500000001)).toBe(10)
     expect(Math.round(-9.500000001)).toBe(-10)
 
-    test_roundPrecision(0, 1, 0)
-    // /expect\((\w+)\(([0-9.e-]+), ([0-9.e-]+)\)\)\.toBe\(([0-9.e-]+)\)/g
-    // test_$1($2, $3, $4)
-    test_roundPrecision(-0, 1, -0)
-    test_roundPrecision(9, 1, 9)
-    test_roundPrecision(-9, 1, -9)
-    test_roundPrecision(9.5, 1, 10)
-    test_roundPrecision(-9.5, 1, -9)
-    test_roundPrecision(9.499999999, 1, 9)
-    test_roundPrecision(-9.499999999, 1, -9)
-    test_roundPrecision(9.999999999, 1, 10)
-    test_roundPrecision(-9.999999999, 1, -10)
-    test_roundPrecision(9.500000001, 1, 10)
-    test_roundPrecision(-9.500000001, 1, -10)
+    testRoundPrecision(0, 1, 0)
+    testRoundPrecision(-0, 1, -0)
+    testRoundPrecision(9, 1, 9)
+    testRoundPrecision(-9, 1, -9)
+    testRoundPrecision(9.5, 1, 10)
+    testRoundPrecision(-9.5, 1, -9)
+    testRoundPrecision(9.499999999, 1, 9)
+    testRoundPrecision(-9.499999999, 1, -9)
+    testRoundPrecision(9.999999999, 1, 10)
+    testRoundPrecision(-9.999999999, 1, -10)
+    testRoundPrecision(9.500000001, 1, 10)
+    testRoundPrecision(-9.500000001, 1, -10)
 
-    test_roundPrecision(9.0e-50, 1, 9.0e-50)
-    test_roundPrecision(-9.0e-50, 1, -9.0e-50)
-    test_roundPrecision(9.5e-50, 1, 1.0e-49)
-    test_roundPrecision(-9.5e-50, 1, -9.0e-50)
-    test_roundPrecision(9.499999999e-50, 1, 9.0e-50)
-    test_roundPrecision(-9.499999999e-50, 1, -9.0e-50)
-    test_roundPrecision(9.999999999e-50, 1, 1.0e-49)
-    test_roundPrecision(-9.999999999e-50, 1, -1.0e-49)
-    test_roundPrecision(9.500000001e-50, 1, 1.0e-49)
-    test_roundPrecision(-9.500000001e-50, 1, -1.0e-49)
+    testRoundPrecision(9.0e-50, 1, 9.0e-50)
+    testRoundPrecision(-9.0e-50, 1, -9.0e-50)
+    testRoundPrecision(9.5e-50, 1, 1.0e-49)
+    testRoundPrecision(-9.5e-50, 1, -9.0e-50)
+    testRoundPrecision(9.499999999e-50, 1, 9.0e-50)
+    testRoundPrecision(-9.499999999e-50, 1, -9.0e-50)
+    testRoundPrecision(9.999999999e-50, 1, 1.0e-49)
+    testRoundPrecision(-9.999999999e-50, 1, -1.0e-49)
+    testRoundPrecision(9.500000001e-50, 1, 1.0e-49)
+    testRoundPrecision(-9.500000001e-50, 1, -1.0e-49)
   })
 
   it('floorPrecision', () => {
@@ -124,25 +118,25 @@ describe('round', () => {
     expect(Math.floor(9.9999999)).toBe(9)
     expect(Math.floor(-9.9999999)).toBe(-10)
 
-    test_floorPrecision(0, 1, 0)
-    test_floorPrecision(-0, 1, -0)
-    test_floorPrecision(9, 1, 9)
-    test_floorPrecision(-9, 1, -9)
-    test_floorPrecision(9.0, 1, 9)
-    test_floorPrecision(-9.0, 1, -9)
-    test_floorPrecision(9.0000001, 1, 9)
-    test_floorPrecision(-9.0000001, 1, -10)
-    test_floorPrecision(9.9999999, 1, 9)
-    test_floorPrecision(-9.9999999, 1, -10)
+    testFloorPrecision(0, 1, 0)
+    testFloorPrecision(-0, 1, -0)
+    testFloorPrecision(9, 1, 9)
+    testFloorPrecision(-9, 1, -9)
+    testFloorPrecision(9.0, 1, 9)
+    testFloorPrecision(-9.0, 1, -9)
+    testFloorPrecision(9.0000001, 1, 9)
+    testFloorPrecision(-9.0000001, 1, -10)
+    testFloorPrecision(9.9999999, 1, 9)
+    testFloorPrecision(-9.9999999, 1, -10)
 
-    test_floorPrecision(9.0e-50, 1, 9.0e-50)
-    test_floorPrecision(-9.0e-50, 1, -9.0e-50)
-    test_floorPrecision(9.0e-50, 1, 9.0e-50)
-    test_floorPrecision(-9.0e-50, 1, -9.0e-50)
-    test_floorPrecision(9.0000001e-50, 1, 9.0e-50)
-    test_floorPrecision(-9.0000001e-50, 1, -1.0e-49)
-    test_floorPrecision(9.9999999e-50, 1, 9.0e-50)
-    test_floorPrecision(-9.9999999e-50, 1, -1.0e-49)
+    testFloorPrecision(9.0e-50, 1, 9.0e-50)
+    testFloorPrecision(-9.0e-50, 1, -9.0e-50)
+    testFloorPrecision(9.0e-50, 1, 9.0e-50)
+    testFloorPrecision(-9.0e-50, 1, -9.0e-50)
+    testFloorPrecision(9.0000001e-50, 1, 9.0e-50)
+    testFloorPrecision(-9.0000001e-50, 1, -1.0e-49)
+    testFloorPrecision(9.9999999e-50, 1, 9.0e-50)
+    testFloorPrecision(-9.9999999e-50, 1, -1.0e-49)
   })
 
   it('ceilPrecision', () => {
@@ -153,25 +147,25 @@ describe('round', () => {
     expect(Math.ceil(9.9999999)).toBe(10)
     expect(Math.ceil(-9.9999999)).toBe(-9)
 
-    test_ceilPrecision(0, 1, 0)
-    test_ceilPrecision(-0, 1, -0)
-    test_ceilPrecision(9, 1, 9)
-    test_ceilPrecision(-9, 1, -9)
-    test_ceilPrecision(9.0, 1, 9)
-    test_ceilPrecision(-9.0, 1, -9)
-    test_ceilPrecision(9.0000001, 1, 10)
-    test_ceilPrecision(-9.0000001, 1, -9)
-    test_ceilPrecision(9.9999999, 1, 10)
-    test_ceilPrecision(-9.9999999, 1, -9)
+    testCeilPrecision(0, 1, 0)
+    testCeilPrecision(-0, 1, -0)
+    testCeilPrecision(9, 1, 9)
+    testCeilPrecision(-9, 1, -9)
+    testCeilPrecision(9.0, 1, 9)
+    testCeilPrecision(-9.0, 1, -9)
+    testCeilPrecision(9.0000001, 1, 10)
+    testCeilPrecision(-9.0000001, 1, -9)
+    testCeilPrecision(9.9999999, 1, 10)
+    testCeilPrecision(-9.9999999, 1, -9)
 
-    test_ceilPrecision(9.0e-50, 1, 9.0e-50)
-    test_ceilPrecision(-9.0e-50, 1, -9.0e-50)
-    test_ceilPrecision(9.0e-50, 1, 9.0e-50)
-    test_ceilPrecision(-9.0e-50, 1, -9.0e-50)
-    test_ceilPrecision(9.0000001e-50, 1, 1.0e-49)
-    test_ceilPrecision(-9.0000001e-50, 1, -9.0e-50)
-    test_ceilPrecision(9.9999999e-50, 1, 1.0e-49)
-    test_ceilPrecision(-9.9999999e-50, 1, -9.0e-50)
+    testCeilPrecision(9.0e-50, 1, 9.0e-50)
+    testCeilPrecision(-9.0e-50, 1, -9.0e-50)
+    testCeilPrecision(9.0e-50, 1, 9.0e-50)
+    testCeilPrecision(-9.0e-50, 1, -9.0e-50)
+    testCeilPrecision(9.0000001e-50, 1, 1.0e-49)
+    testCeilPrecision(-9.0000001e-50, 1, -9.0e-50)
+    testCeilPrecision(9.9999999e-50, 1, 1.0e-49)
+    testCeilPrecision(-9.9999999e-50, 1, -9.0e-50)
   })
 
   it('roundFraction', () => {
@@ -184,32 +178,32 @@ describe('round', () => {
     expect(Math.round(9.500000001)).toBe(10)
     expect(Math.round(-9.500000001)).toBe(-10)
 
-    test_roundFraction(0, 0, 0)
-    test_roundFraction(-0, 0, -0)
-    test_roundFraction(0.1, 0, 0)
-    test_roundFraction(-0.1, 0, -0)
-    test_roundFraction(9, 0, 9)
-    test_roundFraction(-9, 0, -9)
-    test_roundFraction(9.5, 0, 10)
-    test_roundFraction(-9.5, 0, -9)
-    test_roundFraction(9.499999999, 0, 9)
-    test_roundFraction(-9.499999999, 0, -9)
-    test_roundFraction(9.500000001, 0, 10)
-    test_roundFraction(-9.500000001, 0, -10)
+    testRoundFraction(0, 0, 0)
+    testRoundFraction(-0, 0, -0)
+    testRoundFraction(0.1, 0, 0)
+    testRoundFraction(-0.1, 0, -0)
+    testRoundFraction(9, 0, 9)
+    testRoundFraction(-9, 0, -9)
+    testRoundFraction(9.5, 0, 10)
+    testRoundFraction(-9.5, 0, -9)
+    testRoundFraction(9.499999999, 0, 9)
+    testRoundFraction(-9.499999999, 0, -9)
+    testRoundFraction(9.500000001, 0, 10)
+    testRoundFraction(-9.500000001, 0, -10)
 
-    test_roundFraction(0, 0, 0)
-    test_roundFraction(-0, 0, -0)
-    test_roundFraction(0.5, 0, 1)
-    test_roundFraction(-0.5, 0, -0)
-    test_roundFraction(0.499999999, 0, 0)
-    test_roundFraction(-0.499999999, 0, -0)
-    test_roundFraction(0.500000001, 0, 1)
-    test_roundFraction(-0.500000001, 0, -1)
+    testRoundFraction(0, 0, 0)
+    testRoundFraction(-0, 0, -0)
+    testRoundFraction(0.5, 0, 1)
+    testRoundFraction(-0.5, 0, -0)
+    testRoundFraction(0.499999999, 0, 0)
+    testRoundFraction(-0.499999999, 0, -0)
+    testRoundFraction(0.500000001, 0, 1)
+    testRoundFraction(-0.500000001, 0, -1)
 
-    test_roundFraction(0.09, 0, 0)
-    test_roundFraction(-0.09, 0, -0)
-    test_roundFraction(9.0e-10, 0, 0)
-    test_roundFraction(-9.0e-10, 0, -0)
+    testRoundFraction(0.09, 0, 0)
+    testRoundFraction(-0.09, 0, -0)
+    testRoundFraction(9.0e-10, 0, 0)
+    testRoundFraction(-9.0e-10, 0, -0)
   })
 
   it('floorFraction', () => {
@@ -222,23 +216,23 @@ describe('round', () => {
     expect(Math.floor(9.500000001)).toBe(9)
     expect(Math.floor(-9.500000001)).toBe(-10)
 
-    test_floorFraction(0, 0, 0)
-    test_floorFraction(-0, 0, -0)
-    test_floorFraction(0.1, 0, 0)
-    test_floorFraction(-0.1, 0, -1)
-    test_floorFraction(9, 0, 9)
-    test_floorFraction(-9, 0, -9)
-    test_floorFraction(9.5, 0, 9)
-    test_floorFraction(-9.5, 0, -10)
-    test_floorFraction(9.499999999, 0, 9)
-    test_floorFraction(-9.499999999, 0, -10)
-    test_floorFraction(9.500000001, 0, 9)
-    test_floorFraction(-9.500000001, 0, -10)
+    testFloorFraction(0, 0, 0)
+    testFloorFraction(-0, 0, -0)
+    testFloorFraction(0.1, 0, 0)
+    testFloorFraction(-0.1, 0, -1)
+    testFloorFraction(9, 0, 9)
+    testFloorFraction(-9, 0, -9)
+    testFloorFraction(9.5, 0, 9)
+    testFloorFraction(-9.5, 0, -10)
+    testFloorFraction(9.499999999, 0, 9)
+    testFloorFraction(-9.499999999, 0, -10)
+    testFloorFraction(9.500000001, 0, 9)
+    testFloorFraction(-9.500000001, 0, -10)
 
-    test_floorFraction(0.9, 0, 0)
-    test_floorFraction(-0.9, 0, -1)
-    test_floorFraction(9.0e-10, 0, 0)
-    test_floorFraction(-9.0e-10, 0, -1)
+    testFloorFraction(0.9, 0, 0)
+    testFloorFraction(-0.9, 0, -1)
+    testFloorFraction(9.0e-10, 0, 0)
+    testFloorFraction(-9.0e-10, 0, -1)
   })
 
   it('ceilFraction', () => {
@@ -251,52 +245,52 @@ describe('round', () => {
     expect(Math.ceil(9.500000001)).toBe(10)
     expect(Math.ceil(-9.500000001)).toBe(-9)
 
-    test_ceilFraction(0, 0, 0)
-    test_ceilFraction(-0, 0, -0)
-    test_ceilFraction(0.1, 0, 1)
-    test_ceilFraction(-0.1, 0, -0)
-    test_ceilFraction(9, 0, 9)
-    test_ceilFraction(-9, 0, -9)
-    test_ceilFraction(9.5, 0, 10)
-    test_ceilFraction(-9.5, 0, -9)
-    test_ceilFraction(9.499999999, 0, 10)
-    test_ceilFraction(-9.499999999, 0, -9)
-    test_ceilFraction(9.500000001, 0, 10)
-    test_ceilFraction(-9.500000001, 0, -9)
+    testCeilFraction(0, 0, 0)
+    testCeilFraction(-0, 0, -0)
+    testCeilFraction(0.1, 0, 1)
+    testCeilFraction(-0.1, 0, -0)
+    testCeilFraction(9, 0, 9)
+    testCeilFraction(-9, 0, -9)
+    testCeilFraction(9.5, 0, 10)
+    testCeilFraction(-9.5, 0, -9)
+    testCeilFraction(9.499999999, 0, 10)
+    testCeilFraction(-9.499999999, 0, -9)
+    testCeilFraction(9.500000001, 0, 10)
+    testCeilFraction(-9.500000001, 0, -9)
 
-    test_ceilFraction(0.09, 0, 1)
-    test_ceilFraction(-0.09, 0, -0)
-    test_ceilFraction(9.0e-10, 0, 1)
-    test_ceilFraction(-9.0e-10, 0, -0)
+    testCeilFraction(0.09, 0, 1)
+    testCeilFraction(-0.09, 0, -0)
+    testCeilFraction(9.0e-10, 0, 1)
+    testCeilFraction(-9.0e-10, 0, -0)
   })
 
   it('extra', () => {
     expect(fixFloat(49.34000000000001)).toBe(49.34)
     expect(fixFloat(9.9999999999901e-101)).toBe(9.99999999999e-101)
 
-    test_floorFraction(0.00000011111, 2, 0)
-    test_floorFraction(0.011111, 2, 0.01)
-    test_ceilFraction(0.0000001, 2, 0.01)
-    test_ceilFraction(0.0100001, 2, 0.02)
-    test_roundFraction(0.0000001, 2, 0)
-    test_roundFraction(0.0049999, 2, 0)
-    test_roundFraction(0.005, 2, 0.01)
-    test_roundFraction(0.0149999, 2, 0.01)
-    test_roundFraction(0.015, 2, 0.02)
+    testFloorFraction(0.00000011111, 2, 0)
+    testFloorFraction(0.011111, 2, 0.01)
+    testCeilFraction(0.0000001, 2, 0.01)
+    testCeilFraction(0.0100001, 2, 0.02)
+    testRoundFraction(0.0000001, 2, 0)
+    testRoundFraction(0.0049999, 2, 0)
+    testRoundFraction(0.005, 2, 0.01)
+    testRoundFraction(0.0149999, 2, 0.01)
+    testRoundFraction(0.015, 2, 0.02)
 
-    test_floorFraction(111 * 1.18, 2, 130.98)
+    testFloorFraction(111 * 1.18, 2, 130.98)
 
-    test_roundPrecision(111, 1, 100)
-    test_roundPrecision(111, 2, 110)
-    test_roundPrecision(0.1, 1, 0.1)
-    test_roundPrecision(0.01, 1, 0.01)
-    test_roundPrecision(0.999, 2, 1)
-    test_roundPrecision(9.05e-97, 2, 9.1e-97)
-    // test_roundPrecision(0.099999999999964, 13, 0.09999999999996)
-    // test_roundPrecision(0.099999999999964, 12, 0.1)
-    test_roundPrecision(0.01 * 1.01 - 0.01, 13, 0.0001)
-    // test_roundPrecision(10.00000000000001, 1, 10)
-    test_roundPrecision(1.05e-200, 5, 1.05e-200)
-    test_roundPrecision(1.05e-50, 5, 1.05e-50)
+    testRoundPrecision(111, 1, 100)
+    testRoundPrecision(111, 2, 110)
+    testRoundPrecision(0.1, 1, 0.1)
+    testRoundPrecision(0.01, 1, 0.01)
+    testRoundPrecision(0.999, 2, 1)
+    testRoundPrecision(9.05e-97, 2, 9.1e-97)
+    testRoundPrecision(0.099999999999964, 13, 0.09999999999996)
+    testRoundPrecision(0.099999999999964, 12, 0.1)
+    testRoundPrecision(0.01 * 1.01 - 0.01, 13, 0.0001)
+    testRoundPrecision(10.00000000000001, 1, 10)
+    testRoundPrecision(1.05e-200, 5, 1.05e-200)
+    testRoundPrecision(1.05e-50, 5, 1.05e-50)
   })
 })

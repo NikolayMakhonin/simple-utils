@@ -35,8 +35,8 @@ export type DateSyncStartOptions = {
   save: (stored: DateSyncStored) => void
   /**
    * Called after every measurement of internet time, never at start.
-   * error is null after a successful measurement, else the reason why it failed:
-   * the time server did not answer, or the range of its answer is wider than rangeWidthMaximum
+   * error is null after a successful measurement, else the reason why it failed,
+   * such as no answer of the time server, or a range of its answer wider than rangeWidthMaximum
    */
   onMeasure?: null | ((error: unknown) => void)
   logFuncError?: TaskOptionsBase['logFuncError']

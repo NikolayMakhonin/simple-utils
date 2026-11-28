@@ -1,4 +1,4 @@
-import type { IClockTime } from './contracts'
+import { type IClockTime, TIMEOUT_MAXIMUM } from './contracts'
 
 export class ClockTimeReal implements IClockTime {
   #timeUnique: number = 0
@@ -14,6 +14,12 @@ export class ClockTimeReal implements IClockTime {
   }
 
   setTimeout(handler: () => void, timeout: number): any {
+    // The negated comparison also rejects NaN
+    if (!(timeout <= TIMEOUT_MAXIMUM)) {
+      throw new RangeError(
+        `[ClockTimeReal][setTimeout] timeout (${timeout}) should be <= ${TIMEOUT_MAXIMUM}`,
+      )
+    }
     return setTimeout(handler, timeout)
   }
 
