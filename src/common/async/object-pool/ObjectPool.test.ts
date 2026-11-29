@@ -48,6 +48,21 @@ describe('ObjectPool', () => {
     expect(objectPool.pool.holdAvailable).toBe(1)
   })
 
+  it('allocate throws for a size that is neither null nor an integer >= 0', () => {
+    let createCount = 0
+    const objectPool = new ObjectPool<{ id: number }>({
+      pool: new Pool(2),
+      create: () => ({ id: ++createCount }),
+    })
+    expect(() => objectPool.allocate(0.5)).toThrow(
+      '[ObjectPool][allocate] size (0.5) should be an integer >= 0',
+    )
+    expect(() => objectPool.allocate(-1)).toThrow(
+      '[ObjectPool][allocate] size (-1) should be an integer >= 0',
+    )
+    expect(createCount).toBe(0)
+  })
+
   it('use waits for an object that allocate creates instead of creating its own', async () => {
     let createCount = 0
     const created = new ManualPromise<{ id: number }>()
@@ -110,6 +125,38 @@ describe('ObjectPool', () => {
     expect(objectPool.release(objects)).toBe(1)
     expect(heldObjects.size).toBe(0)
     expect(objectPool.availableObjects.map(o => o.id)).toEqual([3, 1])
+  })
+
+  it('release throws for a range that is not integers with 0 <= start <= end, before any change', () => {
+    let createCount = 0
+    const heldObjects = new Set<{ id: number }>()
+    const objectPool = new ObjectPool<{ id: number }>({
+      pool: new Pool(2),
+      heldObjects,
+      create: () => ({ id: ++createCount }),
+    })
+    expect(objectPool.allocate()).toBe(2)
+    expect(objectPool.pool.hold(2)).toBe(true)
+    const objects = objectPool.get(2)
+    expect(() => objectPool.release(objects, 0, 1.5)).toThrow(
+      '[ObjectPool][release] start (0) and end (1.5) should be integers with 0 <= start <= end',
+    )
+    expect(heldObjects.size).toBe(2)
+    expect(objectPool.availableObjects.length).toBe(0)
+    expect(objectPool.pool.heldCount).toBe(2)
+  })
+
+  it('release gives back a slot without an object for each index of its range past the end of objects', () => {
+    const objectPool = new ObjectPool<{ id: number }>({
+      pool: new Pool(3),
+      create: () => ({ id: 0 }),
+    })
+    expect(objectPool.pool.hold(3)).toBe(true)
+    const objects = [{ id: 1 }]
+    expect(objectPool.release(objects, 0, 2)).toBe(2)
+    expect(objectPool.release(objects, 2, 3)).toBe(1)
+    expect(objectPool.availableObjects.map(o => o.id)).toEqual([1])
+    expect(objectPool.pool.heldCount).toBe(0)
   })
 
   it('clear destroys the available objects and removes them from the pool', async () => {

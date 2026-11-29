@@ -1,4 +1,11 @@
-/** LIFO storage (Last-In, First-Out) for pooled objects */
+import { checkPoolCount } from 'src/common/async/pool/checkPoolCount'
+import { checkRange } from './checkRange'
+
+/**
+ * LIFO storage (Last-In, First-Out) for pooled objects.
+ * A count of get is an integer >= 0, and a range of release has integers with 0 <= start <= end.
+ * Both methods throw for any other count or range
+ */
 export interface IStackPool<TObject> {
   readonly objects: ReadonlyArray<TObject>
   readonly size: number
@@ -20,6 +27,7 @@ export class StackPool<TObject> implements IStackPool<TObject> {
   }
 
   get(count: number): TObject[] {
+    checkPoolCount(count, '[StackPool][get]')
     const len = this._objects.length
     if (count > len) {
       count = len
@@ -37,6 +45,7 @@ export class StackPool<TObject> implements IStackPool<TObject> {
     if (end == null) {
       end = objects.length
     }
+    checkRange(start, end, '[StackPool][release]')
     for (let i = start; i < end; i++) {
       const obj = objects[i]
       if (obj != null) {

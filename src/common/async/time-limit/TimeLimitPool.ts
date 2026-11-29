@@ -1,4 +1,5 @@
 import { type IClock, clockReal } from 'src/common/time/clock'
+import { TIMEOUT_MAXIMUM } from 'src/common/time/clock-time'
 import { delay } from 'src/common/async/wait/delay'
 import { PoolWrapper } from 'src/common/async/pool/PoolWrapper'
 import { type IPool } from 'src/common/async/pool/Pool'
@@ -10,6 +11,10 @@ export interface ITimeLimitPool extends IPool {
 
 export type TimeLimitPoolOptions = {
   pool: IPool
+  /**
+   * Milliseconds from a release until its slot returns to pool, from 0 to TIMEOUT_MAXIMUM.
+   * The constructor throws for any other time
+   */
   time: number
   clock?: null | IClock
 }
@@ -24,6 +29,11 @@ export class TimeLimitPool extends PoolWrapper implements ITimeLimitPool {
 
   constructor({ pool, time, clock }: TimeLimitPoolOptions) {
     super(pool)
+    if (!(time >= 0 && time <= TIMEOUT_MAXIMUM)) {
+      throw new Error(
+        `[TimeLimitPool][constructor] time (${time}) should be from 0 to ${TIMEOUT_MAXIMUM}`,
+      )
+    }
     this._time = time
     this._clock = clock ?? clockReal
   }

@@ -4,6 +4,7 @@ import type {
   PromiseOrValue,
 } from 'src/common/types/common'
 import { type IStackPool, StackPool } from './StackPool'
+import { checkRange } from './checkRange'
 import { type IPool, Pool, poolWait } from 'src/common/async/pool/Pool'
 import { Pools } from 'src/common/async/pool/Pools'
 import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
@@ -23,7 +24,8 @@ export interface IObjectPool<TObject extends object> {
    * The pool takes back at most as many as keep availableObjects within heldCountMax
    * and as it holds slots, and returns how many it took back.
    * The caller keeps the rest of the objects and their slots,
-   * and heldObjects stops tracking all objects of the range
+   * and heldObjects stops tracking all objects of the range.
+   * Throws when start and end are not integers with 0 <= start <= end
    */
   release(
     objects: TObject[],
@@ -62,7 +64,8 @@ export interface IObjectPool<TObject extends object> {
 
   /**
    * Creates objects in advance, at most size of them, until every slot that is not held
-   * through this object pool has an available object, and returns how many it created
+   * through this object pool has an available object, and returns how many it created.
+   * Throws when size is neither null nor an integer >= 0
    */
   allocate(size?: null | number): PromiseOrValue<number>
 
@@ -159,6 +162,7 @@ export class ObjectPool<TObject extends object>
     if (end == null) {
       end = objects.length
     }
+    checkRange(start, end, '[ObjectPool][release]')
     if (this._heldObjects) {
       for (let i = start; i < end; i++) {
         const obj = objects[i]
@@ -183,10 +187,12 @@ export class ObjectPool<TObject extends object>
     // The release of _pool frees the slots of _ownPool at once,
     // also when the pool of ObjectPoolArgs returns its slots later.
     // The method clear destroys the available objects as soon as _ownPool holds no slot,
-    // so the objects are stored before the release
+    // so the objects are stored before the release.
+    // An index of the range past the end of objects gives back its slot without an object,
+    // so the objects are stored from the part of the range inside the array
     this._availableObjects.release(
       objects,
-      start,
+      Math.min(start, objects.length),
       Math.min(objects.length, start + releaseCount),
     )
     return this._pool.release(releaseCount)
@@ -296,6 +302,11 @@ export class ObjectPool<TObject extends object>
   }
 
   allocate(size?: null | number): PromiseOrValue<number> {
+    if (size != null && (!Number.isInteger(size) || size < 0)) {
+      throw new Error(
+        `[ObjectPool][allocate] size (${size}) should be an integer >= 0`,
+      )
+    }
     let promises: Promise<void>[] | null = null
     let createCount = this._ownPool.holdAvailable - this._availableObjects.size
     if (size != null && size < createCount) {
