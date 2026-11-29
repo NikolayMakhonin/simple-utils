@@ -69,7 +69,7 @@ export default defineConfig(env => {
               ],
               // A browser file can take a couple of minutes, as a slow file can
               testTimeout: 2 * 60 * 1000,
-              ...BROWSER_FILES_IN_ONE_IFRAME,
+              ...BROWSER_PAGES,
               browser: createBrowserOptionsHeadless(4001),
             },
           },
@@ -84,7 +84,7 @@ export default defineConfig(env => {
               },
               include: ['**/*.{long,stress}.{test,browser}.{js,ts}'],
               exclude: ['src/node/**'],
-              ...BROWSER_FILES_IN_ONE_IFRAME,
+              ...BROWSER_PAGES,
               browser: createBrowserOptionsHeadless(4003),
             },
           },
@@ -144,7 +144,7 @@ export default defineConfig(env => {
               },
               include: ['**/*.manual.{test,browser}.{js,ts}'],
               exclude: ['src/node/**'],
-              ...BROWSER_FILES_IN_ONE_IFRAME,
+              ...BROWSER_PAGES,
               browser: createBrowserOptionsHeadless(4005),
             },
           },
@@ -194,19 +194,19 @@ export default defineConfig(env => {
   )
 })
 
-// Makes a headless browser project run all its files one after another in one iframe of one page.
+// Makes a headless browser project run its files on 2 pages,
+// where each page runs its files one after another in one iframe.
 // With an iframe for each file, the default of vitest, each file loads the client of vitest
 // and its own modules again.
 // At its peak, a run of the files of the project browser with an iframe for each file and 2 pages
 // took 587 MB in Chromium, 2149 MB in Firefox, and 947 MB in WebKit, vitest and pnpm included.
-// With one iframe in each of 2 pages it took 390 MB, 779 MB, and 447 MB,
-// and with one iframe of one page 335 MB, 579 MB, and 353 MB.
-// One page is chosen for the least memory, which costs time in WebKit, 36 s against 20 s with 2 pages.
+// With one iframe in each of 2 pages it took 390 MB, 779 MB, and 447 MB in 9.6 s, 14.7 s, and 20.2 s.
+// With one iframe of one page it took 335 MB, 579 MB, and 353 MB in 12.0 s, 18.3 s, and 36.1 s.
 // A test must undo each change of a global or of the state of a module in afterEach or in finally,
-// because the files of a project share them
-const BROWSER_FILES_IN_ONE_IFRAME = {
+// because the files of a page share them
+const BROWSER_PAGES = {
   isolate: false,
-  fileParallelism: false,
+  maxWorkers: 2,
 }
 
 // The headless Chromium, Firefox, and WebKit of Playwright, shared by every headless browser project
