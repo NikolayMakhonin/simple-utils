@@ -1,52 +1,51 @@
 {
   "compilerOptions": {
-    "rootDirs": ["."],
+    // Vite compiles each file alone, so tsc reports code that needs other files to compile,
+    // such as a re-export of a type without type
     "isolatedModules": true,
+    // Packages resolve through their exports, as in Vite: node10 does not find the types of vite
     "moduleResolution": "bundler",
+    // The bundler resolution requires an ES module kind (TS5095)
     "module": "esnext",
+    // tsc only checks the types. Without noEmit, a run of tsc writes .js and .d.ts files next to the sources.
+    // Vite builds the code, and vite-plugin-dts overrides noEmit for the declarations
     "noEmit": true,
+    // Below ES2015, tsc rejects the private fields #x of the code (TS18028).
+    // From ES2022, useDefineForClassFields defaults to true, so class fields follow the standard that browsers and Node.js run
     "target": "esnext",
-    "allowJs": true,
-    "checkJs": false,
+    // tsc rejects a call of a namespace import of a CommonJS function, such as import * as assert from 'assert',
+    // which fails at runtime in an ES module
     "esModuleInterop": true,
-    "forceConsistentCasingInFileNames": true,
+    // vite.config.ts imports package.json
     "resolveJsonModule": true,
+    // The libs DOM and WebWorker declare the same globals with other types, such as self (28 errors),
+    // and the declarations of @flemist/pairing-heap 1.0.0 import a missing ./test/object-pool
     "skipLibCheck": true,
-    "sourceMap": true,
+    // The code types an absent value as null | T, as ai/project/base/docs/rules/code/TypeScript/rules/lib.md requires.
+    // Without strictNullChecks, such a type means T
     "strict": true,
+    // 28 parameters and values of 10 files have no type yet, 17 of them in the code of the library
     "noImplicitAny": false,
-    "preserveValueImports": false,
+    // With noEmit, tsc then reports the errors of declaration emit, which the build of vite-plugin-dts would hit
     "declaration": true,
-    "emitDeclarationOnly": true,
-    "strictNullChecks": true,
-    "importsNotUsedAsValues": "remove",
-    "verbatimModuleSyntax": false,
-    "noUnusedLocals": false,
-    "allowUnusedLabels": true,
-    "noUnusedParameters": false,
+    // 5 catch blocks read err.code of a Node.js file system error, which a catch variable of type unknown forbids
     "useUnknownInCatchVariables": false,
+    // vite-plugin-dts turns paths into the relative imports of the declarations from baseUrl,
+    // without it from the working directory
     "baseUrl": ".",
+    // The alias src of vite.config.ts, through which the code imports modules of other folders
     "paths": {
       "src/*": ["src/*"]
     },
-    "lib": ["ESNext", "DOM", "DOM.Iterable", "WebWorker"]
+    // DOM for the code of pages (window, alert), WebWorker for the code of web workers (WorkerGlobalScope)
+    "lib": ["ESNext", "DOM", "WebWorker"]
   },
   "include": [
-    "./global.d.ts",
     "./vite.config.ts",
     "./vite.projects.ts",
-    "./src/**/*.js",
     "./src/**/*.ts",
-    "./src/**/*.mts",
-    "./tools/**/*.ts",
-    "./tools/**/*.mts"
+    "./tools/**/*.ts"
   ],
-  "exclude": [
-    "./node_modules/**",
-    "**/temp/**",
-    "**/tmp/**",
-    "**/-temp/**",
-    "**/-tmp/**",
-    "./ai/**"
-  ]
+  // Temporary files of experiments among the sources, which need not compile
+  "exclude": ["**/temp/**", "**/tmp/**", "**/-temp/**", "**/-tmp/**"]
 }

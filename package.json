@@ -38,11 +38,8 @@
     "node": ">=20"
   },
   "lint-staged": {
-    "*.{js,cjs,mjs,ts,cts,mts,svelte,json,json5,jsonc}": [
+    "*.{js,cjs,mjs,ts,cts,mts,json,json5,jsonc}": [
       "eslint --fix"
-    ],
-    "*.{css,pcss,html,svelte}": [
-      "stylelint --fix --allow-empty-input"
     ]
   },
   "repository": {

@@ -10,16 +10,6 @@ const config = {
   bracketSameLine: false,
   arrowParens: 'avoid',
   htmlWhitespaceSensitivity: 'strict',
-
-  pluginSearchDirs: ['.'],
-  // docs: https://www.npmjs.com/package/prettier-plugin-svelte
-  // plugins: ['prettier-plugin-svelte'],
-  // overrides: [{ files: '*.svelte', options: { parser: 'svelte' } }],
-  // svelteStrictMode: false,
-  // svelteAllowShorthand: true,
-  // svelteSelfCloseElements: 'never',
-  // svelteSelfCloseComponents: 'always',
-  // svelteIndentScriptAndStyle: true,
 }
 
 export default config
