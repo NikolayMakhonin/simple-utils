@@ -1,7 +1,17 @@
+/**
+ * Like a version number such as 1.2.3, compared by priorityCompare part by part
+ * from the first part, the lower first, where a missing part counts as 0.
+ * The order is the last part, and parent holds the parts before it.
+ * The constructor throws for an order of NaN, which priorityCompare cannot place
+ * before or after another order
+ */
 export class Priority {
   readonly order: number
   readonly parent: Priority | null
   constructor(order: number, parent?: null | Priority) {
+    if (Number.isNaN(order)) {
+      throw new Error('[Priority][constructor] order should not be NaN')
+    }
     this.order = order
     this.parent = parent ?? null
   }

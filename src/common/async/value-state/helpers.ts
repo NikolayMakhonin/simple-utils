@@ -29,7 +29,7 @@ export function toValueStateError<TValue = any>(error: any) {
   })
 }
 
-function resolveValueStates<TValues extends IValueState<any>[]>(
+function resolveValueStates<TValues extends ValueState<any>[]>(
   values: TValues,
 ): ValueState<OfValueStateOrValues<TValues>> {
   const state = createValueState<OfValueStateOrValues<TValues>>({
@@ -37,23 +37,32 @@ function resolveValueStates<TValues extends IValueState<any>[]>(
     hasValue: true,
   })
 
-  for (let i = 0; i < values.length; i++) {
+  for (let i = 0, len = values.length; i < len; i++) {
     const value = values[i]
-    if (value instanceof ValueState) {
-      state.hasValue &&= value.hasValue
-      state.loading ||= value.loading
-      state.hasError ||= value.hasError
-      state.error ||= value.error
-      state.value![i] = value.value
-    } else {
-      state.value![i] = void 0
-      state.hasValue = false
+    if (!(value instanceof ValueState)) {
+      throw new Error(
+        `[resolveValueStates] values[${i}] should be a ValueState`,
+      )
     }
+    state.hasValue &&= value.hasValue
+    state.loading ||= value.loading
+    state.hasError ||= value.hasError
+    state.error ||= value.error
+    state.value![i] = value.value
   }
 
   return state
 }
 
+/**
+ * Like Promise.all(values).then(values => func(...values)), but for states.
+ * When every state has a value, the result has the value that func returns for them,
+ * or the error that func throws and no value.
+ * Otherwise the result has no value, and func is not called.
+ * The result is loading when any state is loading,
+ * and has the first error of the states when func throws none.
+ * Throws for an item of values that is not a ValueState
+ */
 export function resolveValueStatesFunc<
   TValues extends ValueState<any>[],
   TResult,
