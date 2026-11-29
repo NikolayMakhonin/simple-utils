@@ -62,6 +62,7 @@ export default defineConfig(env => {
               ],
               // A browser file can take a couple of minutes, as a slow file can
               testTimeout: 2 * 60 * 1000,
+              maxWorkers: BROWSER_PAGES_MAX,
               browser: createBrowserOptionsHeadless(4001),
             },
           },
@@ -76,6 +77,7 @@ export default defineConfig(env => {
               },
               include: ['**/*.{long,stress}.{test,browser}.{js,ts}'],
               exclude: ['src/node/**'],
+              maxWorkers: BROWSER_PAGES_MAX,
               browser: createBrowserOptionsHeadless(4003),
             },
           },
@@ -135,6 +137,7 @@ export default defineConfig(env => {
               },
               include: ['**/*.manual.{test,browser}.{js,ts}'],
               exclude: ['src/node/**'],
+              maxWorkers: BROWSER_PAGES_MAX,
               browser: createBrowserOptionsHeadless(4005),
             },
           },
@@ -183,6 +186,12 @@ export default defineConfig(env => {
     },
   )
 })
+
+// Pages that each headless browser opens at once, each with its own copy of the test files.
+// vitest opens Math.min(12, cores - 1) of them by default, 12 on a machine with 16 threads.
+// One Chromium with 2 pages and its vitest held about 2.2 GB of memory
+// and took 17 s for the files of the project browser
+const BROWSER_PAGES_MAX = 2
 
 // The headless Chromium, Firefox, and WebKit of Playwright, shared by every headless browser project
 function createBrowserOptionsHeadless(port: number): BrowserConfigOptions {

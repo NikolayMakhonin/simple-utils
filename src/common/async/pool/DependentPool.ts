@@ -1,6 +1,7 @@
 import { type IAbortSignalFast } from '@flemist/abort-controller-fast'
 import type { PromiseOrValue } from 'src/common/types/common'
 import { type IPool } from './Pool'
+import { checkPoolCount } from './checkPoolCount'
 import { poolsTick } from './Pools'
 import { PoolWrapper } from './PoolWrapper'
 
@@ -34,6 +35,7 @@ export class DependentPool extends PoolWrapper {
   }
 
   canHold(count: number): boolean {
+    checkPoolCount(count, '[DependentPool][canHold]')
     return this.heldCount === 0 || count <= this.holdAvailable
   }
 

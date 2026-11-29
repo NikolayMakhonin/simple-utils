@@ -2,6 +2,7 @@ import { type IAbortSignalFast } from '@flemist/abort-controller-fast'
 import type { PromiseOrValue } from 'src/common/types/common'
 import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
 import { type IPool } from './Pool'
+import { checkPoolCount } from './checkPoolCount'
 import type { IPriorityQueue } from 'src/common/async/priority-queue'
 
 /** Pool where each hold unit equals multiplier holds in the underlying pool */
@@ -40,14 +41,17 @@ export class PoolMult implements IPool {
   }
 
   canHold(count: number): boolean {
+    checkPoolCount(count, '[PoolMult][canHold]')
     return this._pool.canHold(count * this._multiplier)
   }
 
   hold(count: number): boolean {
+    checkPoolCount(count, '[PoolMult][hold]')
     return this._pool.hold(count * this._multiplier)
   }
 
   release(count: number, dontThrow?: null | boolean): PromiseOrValue<number> {
+    checkPoolCount(count, '[PoolMult][release]')
     const releaseAvailable = this.releaseAvailable
     if (count > releaseAvailable) {
       if (dontThrow) {

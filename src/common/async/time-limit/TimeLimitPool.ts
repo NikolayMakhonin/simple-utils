@@ -2,6 +2,7 @@ import { type IClock, clockReal } from 'src/common/time/clock'
 import { delay } from 'src/common/async/wait/delay'
 import { PoolWrapper } from 'src/common/async/pool/PoolWrapper'
 import { type IPool } from 'src/common/async/pool/Pool'
+import { checkPoolCount } from 'src/common/async/pool/checkPoolCount'
 
 export interface ITimeLimitPool extends IPool {
   readonly time: number
@@ -32,6 +33,7 @@ export class TimeLimitPool extends PoolWrapper implements ITimeLimitPool {
   }
 
   async release(count: number, dontThrow?: null | boolean): Promise<number> {
+    checkPoolCount(count, '[TimeLimitPool][release]')
     await delay(this._time, null, this._clock)
     return await this._pool.release(count, dontThrow)
   }

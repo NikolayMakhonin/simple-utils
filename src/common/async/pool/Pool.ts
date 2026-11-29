@@ -7,9 +7,11 @@ import {
   type IPriorityQueue,
   PriorityQueue,
 } from 'src/common/async/priority-queue'
+import { checkPoolCount } from './checkPoolCount'
 
 /**
  * Counting semaphore for limiting concurrent access to a shared resource.
+ * A count is an integer >= 0, and canHold, hold, and release throw for any other count.
  * Hold of any count always succeeds on an empty pool;
  * heldCountMax restricts hold exclusively when the pool is non-empty
  */
@@ -64,10 +66,12 @@ export class Pool implements IPool {
   }
 
   canHold(count: number): boolean {
+    checkPoolCount(count, '[Pool][canHold]')
     return this.heldCount === 0 || count <= this.holdAvailable
   }
 
   hold(count: number): boolean {
+    checkPoolCount(count, '[Pool][hold]')
     const heldCount = this._heldCount
     if (heldCount !== 0 && count > this.holdAvailable) {
       return false
@@ -77,6 +81,7 @@ export class Pool implements IPool {
   }
 
   release(count: number, dontThrow?: null | boolean): number {
+    checkPoolCount(count, '[Pool][release]')
     const releaseAvailable = this.releaseAvailable
     if (count > releaseAvailable) {
       if (dontThrow) {
