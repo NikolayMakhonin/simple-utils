@@ -28,8 +28,9 @@ export default ts.config([
 
   {
     languageOptions: {
-      ecmaVersion: 2020,
-      sourceType: 'module',
+      // The code of the project runs in browsers and in Node.js.
+      // With their globals, no-global-assign rejects an assignment to one of them, such as document = null.
+      // In JavaScript files, no-undef accepts a read of them
       globals: {
         ...globals.browser,
         ...globals.node,
@@ -37,10 +38,12 @@ export default ts.config([
     },
 
     rules: {
-      semi: ['error', 'never'],
-      'comma-dangle': ['error', 'always-multiline'],
+      // The eslint --fix of lint-staged in package.json formats the staged files at a commit.
+      // So a formatting difference needs no error to stay out of the commits
       'prettier/prettier': 'warn',
-      'prefer-const': 'warn',
+      // typescript-eslint turns this rule on for TypeScript files alone, as an error.
+      // A let that is never assigned again tells the reader that the value changes
+      'prefer-const': 'error',
     },
   },
 
