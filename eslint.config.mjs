@@ -13,7 +13,9 @@ const gitIgnorePath = path.resolve(__dirname, '.gitignore')
 const eslintIgnorePath = path.resolve(__dirname, 'eslintignore')
 
 export default ts.config([
+  // ESLint reads no .gitignore by itself, and the files that git ignores are no code of the project
   includeIgnoreFile(gitIgnorePath),
+  // The files that ESLint skips beyond those of .gitignore, such as temporary folders inside src
   includeIgnoreFile(eslintIgnorePath),
 
   js.configs.recommended,

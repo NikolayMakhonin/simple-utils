@@ -34,12 +34,10 @@ vite.config.ts.timestamp-*
 /docs
 /.idea
 /.github
-/.husky
 **/temp
 **/tmp
 **/-temp
 **/-tmp
-**/-res
 **/generated/*.json
 *.log
 .env.*
