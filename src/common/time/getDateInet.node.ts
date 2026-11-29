@@ -5,9 +5,8 @@ const DATE_HEADER = 'Wed, 01 Jan 2020 00:00:00 GMT'
 const DATE_TIME = Date.UTC(2020, 0, 1)
 
 function stubFetch(date: string | null) {
-  const fetchStub = vi.fn(
-    async (url: string, init: RequestInit) =>
-      new Response(null, { headers: date == null ? {} : { date } }),
+  const fetchStub = vi.fn<typeof fetch>(
+    async () => new Response(null, { headers: date == null ? {} : { date } }),
   )
   vi.stubGlobal('fetch', fetchStub)
   return fetchStub
@@ -28,14 +27,14 @@ describe('getDateInet', () => {
     await getDateInet({ url: 'https://example.test/' })
     const [url, init] = fetchStub.mock.calls[0]
     expect(url).toBe('https://example.test/')
-    expect(init.method).toBe('HEAD')
-    expect(init.cache).toBe('no-store')
+    expect(init?.method).toBe('HEAD')
+    expect(init?.cache).toBe('no-store')
   })
 
   it('sends a GET request with options.method GET', async () => {
     const fetchStub = stubFetch(DATE_HEADER)
     await getDateInet({ url: 'https://example.test/', method: 'GET' })
-    expect(fetchStub.mock.calls[0][1].method).toBe('GET')
+    expect(fetchStub.mock.calls[0][1]?.method).toBe('GET')
   })
 
   it('default url is https://google.com without location', async () => {

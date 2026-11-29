@@ -102,7 +102,7 @@ export class TaskBase<
     }
   }
 
-  run(options?: null | RunOptions): Promise<Result> {
+  run(): Promise<Result> {
     if (this.#statusController.abortSignal.aborted) {
       const rejected = Promise.reject(this.#statusController.abortSignal.reason)
       rejected.catch(EMPTY_FUNC)

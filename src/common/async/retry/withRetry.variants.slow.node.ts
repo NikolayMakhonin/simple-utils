@@ -196,7 +196,7 @@ async function test(options: TestOptions): Promise<void> {
   })
 
   const retryPromise = withRetry({
-    func: ({ abortSignal }) => {
+    func: () => {
       const i = callIndex++
       const shouldThrow = i < plan.failCount
 

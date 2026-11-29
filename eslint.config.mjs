@@ -41,7 +41,6 @@ export default ts.config([
       'comma-dangle': ['error', 'always-multiline'],
       'prettier/prettier': 'warn',
       'prefer-const': 'warn',
-      'no-unused-private-class-members': 'off',
     },
   },
 
@@ -50,10 +49,9 @@ export default ts.config([
     extends: ts.configs.recommended,
     // docs: https://typescript-eslint.io/rules/
     rules: {
+      // 322 places of the code use any, which ai/project/base/docs/rules/code/TypeScript/rules/lib.md
+      // allows exclusively where no other type fits. Which of them need another type is not sorted out yet
       '@typescript-eslint/no-explicit-any': 'off',
-      '@typescript-eslint/no-unused-vars': 'off',
-      '@typescript-eslint/ban-ts-comment': 'off',
-      '@typescript-eslint/no-empty-object-type': 'off',
     },
   },
 

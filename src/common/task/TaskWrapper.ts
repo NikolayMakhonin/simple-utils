@@ -22,6 +22,7 @@ export type ITaskWrapperSource<
   RunOptions extends TaskRunOptionsBase = TaskRunOptionsBase,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
 > = ITaskBase<Result, RunOptions, Status> &
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- together with ITaskBase, {} stands for a task with none of these capabilities
   (ITaskArgs<Args> | ITaskDelay | ITaskRepeat | ITaskRerun | {})
 
 export interface ITaskWrapper<
@@ -57,6 +58,7 @@ export class TaskWrapper<
 {
   protected readonly _task: ITaskWrapperSource<Args, Result, RunOptions, Status>
   readonly #statusController: ITaskStatusControllerBase<Result, Status>
+  // eslint-disable-next-line no-unused-private-class-members -- kept, because whether the wrapper writes logs at this level is not decided yet
   readonly #logLevel: null | LogLevel
   readonly #supportsArgs: boolean
   readonly #supportsDelay: boolean

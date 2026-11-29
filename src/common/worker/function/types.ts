@@ -1,7 +1,6 @@
 import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
 import {
   type IWorkerEventBus,
-  WorkerClientStatus,
   type WorkerData,
   type WorkerEvent,
 } from '../types'

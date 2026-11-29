@@ -178,7 +178,6 @@ function test(options: TestOptions): void {
   }
   arrayShuffle(rnd, actions)
 
-  let lastActionIndex: number | null = null
   let lastUpdateValue: Value | null = null
 
   function randomValue(): Value {
@@ -201,8 +200,7 @@ function test(options: TestOptions): void {
     expectedDestInvalidated = false
   }
 
-  function doAction(action: Action, index: number): void {
-    lastActionIndex = index
+  function doAction(action: Action): void {
     switch (action) {
       case 'invalidate':
         source.invalidate()
@@ -471,8 +469,8 @@ function test(options: TestOptions): void {
     checkProbeSubscribe()
   }
 
-  function doActionAndCheck(action: Action, index: number): void {
-    doAction(action, index)
+  function doActionAndCheck(action: Action): void {
+    doAction(action)
     check()
   }
 

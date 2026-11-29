@@ -98,7 +98,6 @@ function generateContext(args: TestVariantsArgs): TestContext {
   let funcAsyncEmit: Emit<Value[]> | null = null
   let funcAsyncUpdate: Update<Value[]> | null = null
   let funcAsyncInvalidate: Invalidate | null = null
-  let funcAsyncSubscribed = false
   let onFuncAsyncCalled: (values: Value[]) => void = null!
 
   function funcAsync(
@@ -114,12 +113,10 @@ function generateContext(args: TestVariantsArgs): TestContext {
     funcAsyncUpdate = update
     funcAsyncInvalidate = invalidate
     onFuncAsyncCalled(values)
-    funcAsyncSubscribed = true
     return () => {
       funcAsyncEmit = null
       funcAsyncUpdate = null
       funcAsyncInvalidate = null
-      funcAsyncSubscribed = false
     }
   }
 

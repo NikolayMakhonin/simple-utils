@@ -104,9 +104,9 @@ describe('calcSha256', () => {
   })
 
   it('Errors: Unsupported types', () => {
-    // @ts-expect-error
+    // @ts-expect-error -- a type that sha256 does not take, on purpose
     assert.throws(() => sha256(123), /Unsupported content type/)
-    // @ts-expect-error
+    // @ts-expect-error -- a type that sha256 does not take, on purpose
     assert.throws(() => sha256({}), /Unsupported content type/)
   })
 })

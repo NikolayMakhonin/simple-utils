@@ -1,5 +1,5 @@
 import { configDefaults, defineConfig } from 'vitest/config'
-import { createLogger, loadEnv } from 'vite'
+import { createLogger } from 'vite'
 import path from 'path'
 import { builtinModules } from 'module'
 import pkg from './package.json' with { type: 'json' }
@@ -14,7 +14,7 @@ logger.warn = (message, ...args) => {
   originalWarn(message, ...args)
 }
 
-export default defineConfig(({ mode, isSsrBuild, command }) => {
+export default defineConfig(({ command }) => {
   return {
     plugins: [
       // The dts plugin works exclusively in builds.

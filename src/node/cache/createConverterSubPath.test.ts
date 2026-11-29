@@ -5,15 +5,6 @@ import {
 } from './createConverterSubPath'
 
 describe('createConverterSubPath', () => {
-  function testTo(
-    options: CacheConverterSubPathOptions,
-    key: string,
-    expected: string,
-  ) {
-    const converter = createConverterSubPath(options)
-    expect(converter.to(key)).toBe(expected)
-  }
-
   function testFrom(
     options: CacheConverterSubPathOptions,
     subPath: string,
