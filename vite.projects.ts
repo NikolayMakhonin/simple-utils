@@ -30,6 +30,13 @@ export default defineConfig(env => {
               ],
               // A slow file can take a couple of minutes
               testTimeout: 2 * 60 * 1000,
+              // Vitest starts the files that took longest in the last run first.
+              // With 6 forks the files of a minute or more run side by side from the start.
+              // A run then lasts as long as its longest file.
+              // More forks end it no sooner and hold more memory.
+              // With 15 forks, the default of vitest on 16 threads, a run peaked at 1406 MB,
+              // and with 6 forks at 854 MB
+              maxWorkers: 6,
             },
           },
           {
@@ -62,7 +69,7 @@ export default defineConfig(env => {
               ],
               // A browser file can take a couple of minutes, as a slow file can
               testTimeout: 2 * 60 * 1000,
-              maxWorkers: BROWSER_PAGES_MAX,
+              ...BROWSER_FILES_IN_ONE_IFRAME,
               browser: createBrowserOptionsHeadless(4001),
             },
           },
@@ -77,7 +84,7 @@ export default defineConfig(env => {
               },
               include: ['**/*.{long,stress}.{test,browser}.{js,ts}'],
               exclude: ['src/node/**'],
-              maxWorkers: BROWSER_PAGES_MAX,
+              ...BROWSER_FILES_IN_ONE_IFRAME,
               browser: createBrowserOptionsHeadless(4003),
             },
           },
@@ -137,7 +144,7 @@ export default defineConfig(env => {
               },
               include: ['**/*.manual.{test,browser}.{js,ts}'],
               exclude: ['src/node/**'],
-              maxWorkers: BROWSER_PAGES_MAX,
+              ...BROWSER_FILES_IN_ONE_IFRAME,
               browser: createBrowserOptionsHeadless(4005),
             },
           },
@@ -187,11 +194,20 @@ export default defineConfig(env => {
   )
 })
 
-// Pages that each headless browser opens at once, each with its own copy of the test files.
-// vitest opens Math.min(12, cores - 1) of them by default, 12 on a machine with 16 threads.
-// One Chromium with 2 pages and its vitest held about 2.2 GB of memory
-// and took 17 s for the files of the project browser
-const BROWSER_PAGES_MAX = 2
+// Makes a headless browser project run all its files one after another in one iframe of one page.
+// With an iframe for each file, the default of vitest, each file loads the client of vitest
+// and its own modules again.
+// At its peak, a run of the files of the project browser with an iframe for each file and 2 pages
+// took 587 MB in Chromium, 2149 MB in Firefox, and 947 MB in WebKit, vitest and pnpm included.
+// With one iframe in each of 2 pages it took 390 MB, 779 MB, and 447 MB,
+// and with one iframe of one page 335 MB, 579 MB, and 353 MB.
+// One page is chosen for the least memory, which costs time in WebKit, 36 s against 20 s with 2 pages.
+// A test must undo each change of a global or of the state of a module in afterEach or in finally,
+// because the files of a project share them
+const BROWSER_FILES_IN_ONE_IFRAME = {
+  isolate: false,
+  fileParallelism: false,
+}
 
 // The headless Chromium, Firefox, and WebKit of Playwright, shared by every headless browser project
 function createBrowserOptionsHeadless(port: number): BrowserConfigOptions {
