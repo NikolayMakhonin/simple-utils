@@ -6,9 +6,13 @@ import { EMPTY_FUNC } from 'src/common/constants'
 import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
 
 export type WaitClockTimeMockOptions = {
+  /**
+   * A finite duration of the clock, counted from the call,
+   * after which the wait ends
+   */
   timeout?: null | number
   /**
-   * - `number` - N `await Promise.resolve().then()` per iteration
+   * - `number` - N `await Promise.resolve().then()` per iteration, an integer >= 1
    * - `null` - wait 1 macrotask per iteration
    */
   awaitsPerIteration?: null | number
@@ -29,6 +33,26 @@ export async function waitClockTimeMock<T = any>(
   abortSignalOrPromise?: null | IAbortSignalFast | PromiseLike<T>,
   options?: null | WaitClockTimeMockOptions,
 ): Promise<T | void> {
+  // An iteration without an await lets no other microtask run.
+  // No pending promise can then settle while the loop runs
+  if (
+    options?.awaitsPerIteration != null &&
+    (!Number.isInteger(options.awaitsPerIteration) ||
+      options.awaitsPerIteration < 1)
+  ) {
+    throw new Error(
+      `[waitClockTimeMock] awaitsPerIteration (${options.awaitsPerIteration}) should be an integer >= 1`,
+    )
+  }
+
+  // An infinite timeout would let the loop set the clock to Infinity.
+  // Every new timer of the clock would then be due at Infinity
+  if (options?.timeout != null && !Number.isFinite(options.timeout)) {
+    throw new Error(
+      `[waitClockTimeMock] timeout (${options.timeout}) should be a finite number`,
+    )
+  }
+
   let promise: PromiseLike<T> | null | undefined
   let abortSignal: IAbortSignalFast | null | undefined
 

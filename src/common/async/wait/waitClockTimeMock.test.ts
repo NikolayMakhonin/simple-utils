@@ -1,6 +1,9 @@
-import { describe, it, assert } from 'vitest'
+import { describe, it, assert, expect } from 'vitest'
 import { ClockTimeMock } from 'src/common/time/clock-time'
-import { waitClockTimeMock } from './waitClockTimeMock'
+import {
+  type WaitClockTimeMockOptions,
+  waitClockTimeMock,
+} from './waitClockTimeMock'
 import { EMPTY_FUNC } from 'src/common/constants'
 
 describe('waitClockTimeMock', () => {
@@ -31,6 +34,17 @@ describe('waitClockTimeMock', () => {
       Array.from({ length: 10 }, () => waitClockTimeMock(clockTimeMock)),
     )
     assert.strictEqual(clockTimeMock.value(), 2017)
+
+    clockTimeMock.setTimeout(EMPTY_FUNC, 5)
+    await waitClockTimeMock(clockTimeMock, null, {
+      timeout: 0,
+      awaitsPerIteration: 1,
+    })
+    assert.strictEqual(clockTimeMock.value(), 2017)
+    await waitClockTimeMock(clockTimeMock, null, { timeout: -1 })
+    assert.strictEqual(clockTimeMock.value(), 2017)
+    await waitClockTimeMock(clockTimeMock, null, { awaitsPerIteration: 1 })
+    assert.strictEqual(clockTimeMock.value(), 2022)
   })
 
   it('stress', async () => {
@@ -65,5 +79,30 @@ describe('waitClockTimeMock', () => {
       assert.strictEqual(resolvedActual, resolvedExpected)
       assert.strictEqual(clockTimeMock.value(), timeMax)
     }
+  })
+
+  it('errors', async () => {
+    async function testError(
+      options: WaitClockTimeMockOptions,
+      message: string,
+    ) {
+      await expect(
+        waitClockTimeMock(new ClockTimeMock(), null, options),
+      ).rejects.toThrow(message)
+    }
+
+    await testError(
+      { awaitsPerIteration: 0 },
+      '[waitClockTimeMock] awaitsPerIteration (0) should be an integer >= 1',
+    )
+    await testError({ awaitsPerIteration: -1 }, 'awaitsPerIteration (-1)')
+    await testError({ awaitsPerIteration: 1.5 }, 'awaitsPerIteration (1.5)')
+    await testError({ awaitsPerIteration: NaN }, 'awaitsPerIteration (NaN)')
+    await testError(
+      { timeout: NaN },
+      '[waitClockTimeMock] timeout (NaN) should be a finite number',
+    )
+    await testError({ timeout: Infinity }, 'timeout (Infinity)')
+    await testError({ timeout: -Infinity }, 'timeout (-Infinity)')
   })
 })
