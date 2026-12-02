@@ -13,38 +13,6 @@ describe('numberMod', () => {
   }
 
   it('base', () => {
-    // expect(numberMod(-3, 1)).toBe(0)
-    // expect(numberMod(-2, 1)).toBe(0)
-    // expect(numberMod(-1, 1)).toBe(0)
-    // expect(numberMod(0, 1)).toBe(0)
-    // expect(numberMod(1, 1)).toBe(0)
-    // expect(numberMod(2, 1)).toBe(0)
-    // expect(numberMod(3, 1)).toBe(0)
-    //
-    // expect(numberMod(-3, 2)).toBe(1)
-    // expect(numberMod(-2, 2)).toBe(0)
-    // expect(numberMod(-1, 2)).toBe(1)
-    // expect(numberMod(0, 2)).toBe(0)
-    // expect(numberMod(1, 2)).toBe(1)
-    // expect(numberMod(2, 2)).toBe(0)
-    // expect(numberMod(3, 2)).toBe(1)
-    //
-    // expect(numberMod(-3, 3)).toBe(0)
-    // expect(numberMod(-2, 3)).toBe(1)
-    // expect(numberMod(-1, 3)).toBe(2)
-    // expect(numberMod(0, 3)).toBe(0)
-    // expect(numberMod(1, 3)).toBe(1)
-    // expect(numberMod(2, 3)).toBe(2)
-    // expect(numberMod(3, 3)).toBe(0)
-    //
-    // expect(numberMod(-3.1, 3)).toBe(2.9)
-    // expect(numberMod(-2.1, 3)).toBe(0.9)
-    // expect(numberMod(-1.1, 3)).toBe(1.9)
-    // expect(numberMod(0.1, 3)).toBe(0.1)
-    // expect(numberMod(1.1, 3)).toBe(1.1)
-    // expect(numberMod(2.1, 3)).toBe(2.1)
-    // expect(numberMod(3.1, 3)).toBe(0.1)
-
     assertNumberEquals(numberMod(-3, 1), 0)
     assertNumberEquals(numberMod(-2, 1), 0)
     assertNumberEquals(numberMod(-1, 1), 0)
@@ -76,5 +44,18 @@ describe('numberMod', () => {
     assertNumberEquals(numberMod(1.1, 3), 1.1)
     assertNumberEquals(numberMod(2.1, 3), 2.1)
     assertNumberEquals(numberMod(3.1, 3), 0.1)
+    assertNumberEquals(numberMod(-1, 2.5), 1.5)
+  })
+
+  it('errors', () => {
+    expect(() => numberMod(NaN, 3)).toThrow(
+      '[numberMod] value (NaN) should be finite, and mod (3) a finite number > 0',
+    )
+    expect(() => numberMod(Infinity, 3)).toThrow('value (Infinity)')
+    expect(() => numberMod(-Infinity, 3)).toThrow('value (-Infinity)')
+    expect(() => numberMod(5, 0)).toThrow('mod (0)')
+    expect(() => numberMod(5, -3)).toThrow('mod (-3)')
+    expect(() => numberMod(5, NaN)).toThrow('mod (NaN)')
+    expect(() => numberMod(5, Infinity)).toThrow('mod (Infinity)')
   })
 })

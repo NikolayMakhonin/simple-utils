@@ -8,11 +8,14 @@ export function min(
   a: number | null | undefined,
   b: number | null | undefined,
 ): number | null | undefined {
+  if (Number.isNaN(a) || Number.isNaN(b)) {
+    throw new Error(`[min] a (${a}) and b (${b}) should not be NaN`)
+  }
   if (a == null) {
-    return b as any
+    return b
   }
   if (b == null) {
-    return a as any
+    return a
   }
   return Math.min(a, b)
 }
@@ -27,11 +30,14 @@ export function max(
   a: number | null | undefined,
   b: number | null | undefined,
 ): number | null | undefined {
+  if (Number.isNaN(a) || Number.isNaN(b)) {
+    throw new Error(`[max] a (${a}) and b (${b}) should not be NaN`)
+  }
   if (a == null) {
-    return b as any
+    return b
   }
   if (b == null) {
-    return a as any
+    return a
   }
   return Math.max(a, b)
 }
@@ -61,5 +67,15 @@ export function minMax(
   _min: number | null | undefined,
   _max: number | null | undefined,
 ): number | null | undefined {
+  // min() and max() below throw for NaN too.
+  // Their message names their own arguments a and b, not the arguments of this call
+  if (Number.isNaN(value) || Number.isNaN(_min) || Number.isNaN(_max)) {
+    throw new Error(
+      `[minMax] value (${value}), min (${_min}), and max (${_max}) should not be NaN`,
+    )
+  }
+  if (_min != null && _max != null && _min > _max) {
+    throw new Error(`[minMax] min (${_min}) should be <= max (${_max})`)
+  }
   return min(max(value, _min), _max)
 }

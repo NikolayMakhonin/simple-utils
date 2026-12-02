@@ -1,4 +1,12 @@
-/** Wraps any value into a circular [0, mod) range, correctly handling negative numbers. */
+/**
+ * Like `value % mod`, but the result is always in [0, mod), also for a negative value.
+ * Throws for a value that is not finite and for a mod that is not a finite number > 0.
+ */
 export function numberMod(value: number, mod: number) {
+  if (!Number.isFinite(value) || !Number.isFinite(mod) || mod <= 0) {
+    throw new Error(
+      `[numberMod] value (${value}) should be finite, and mod (${mod}) a finite number > 0`,
+    )
+  }
   return ((value % mod) + mod) % mod
 }

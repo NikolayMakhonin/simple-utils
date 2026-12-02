@@ -37,13 +37,11 @@ describe('prime', () => {
     expect(nextPrime(1.5)).toBe(2)
     expect(nextPrime(2.5)).toBe(3)
     expect(nextPrime(7.5)).toBe(11)
-    expect(nextPrime(NaN)).toBe(2)
     expect(nextPrime(-3e9)).toBe(2)
 
     expect(prevPrime(2.5)).toBe(2)
     expect(prevPrime(7.5)).toBe(7)
     expect(prevPrime(8.5)).toBe(7)
-    expect(prevPrime(NaN)).toBe(null)
     expect(prevPrime(-3e9)).toBe(null)
   })
 
@@ -52,6 +50,12 @@ describe('prime', () => {
     expect(() => isPrime(Infinity)).toThrow()
     expect(() => nextPrime(2147483647)).toThrow()
     expect(() => prevPrime(2147483648)).toThrow()
+    expect(() => nextPrime(NaN)).toThrow(
+      '[nextPrime] n (NaN) should be < 2147483647',
+    )
+    expect(() => prevPrime(NaN)).toThrow(
+      '[prevPrime] n (NaN) should be <= 2147483647',
+    )
   })
 
   it('every number below 1000000 against trial division', () => {

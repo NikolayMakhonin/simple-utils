@@ -3,7 +3,7 @@ const MAX_NUMBER_PRIME = 2147483647
 
 export function isPrime(n: number) {
   if (n > MAX_NUMBER) {
-    throw new Error(`Number is too large: ${n}, max is ${MAX_NUMBER}`)
+    throw new Error(`[isPrime] n (${n}) should be <= ${MAX_NUMBER}`)
   }
   // non-integers and numbers below -2^31 are not primes
   if ((n | 0) !== n) {
@@ -29,11 +29,11 @@ export function isPrime(n: number) {
 }
 
 export function nextPrime(n: number) {
-  if (n >= MAX_NUMBER_PRIME) {
-    throw new Error(`Number is too large: ${n}, max is ${MAX_NUMBER_PRIME - 1}`)
+  // The negated comparison also rejects NaN, which has no next prime
+  if (!(n < MAX_NUMBER_PRIME)) {
+    throw new Error(`[nextPrime] n (${n}) should be < ${MAX_NUMBER_PRIME}`)
   }
-  // !(n >= 2) is also true for NaN
-  if (!(n >= 2)) {
+  if (n < 2) {
     return 2
   }
   // convert number to 32-bit integer for performance
@@ -46,11 +46,11 @@ export function nextPrime(n: number) {
 }
 
 export function prevPrime(n: number) {
-  if (n > MAX_NUMBER) {
-    throw new Error(`Number is too large: ${n}, max is ${MAX_NUMBER}`)
+  // The negated comparison also rejects NaN, which has no previous prime
+  if (!(n <= MAX_NUMBER)) {
+    throw new Error(`[prevPrime] n (${n}) should be <= ${MAX_NUMBER}`)
   }
-  // !(n > 2) is also true for NaN
-  if (!(n > 2)) {
+  if (n <= 2) {
     return null
   }
   // the largest prime below a fractional n is the largest prime below its ceiling
