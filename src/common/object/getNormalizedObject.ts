@@ -21,7 +21,6 @@ export function getNormalizedObject<T>(obj: T): T {
     const key = keys[i]
     const value = getNormalizedObject(obj[key])
     if (value != null) {
-      // && value !== '') {
       setOwnProperty(result, key, value)
     }
   }
