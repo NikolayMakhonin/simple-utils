@@ -1,4 +1,5 @@
 // noinspection PointlessBitwiseExpressionJS
+// | 0 and >>> 0 convert numbers to 32-bit integers here, which the inspection takes for no-ops
 
 // from here: https://stackoverflow.com/a/47593316/5221762
 /** @param seed - integer number; only its lowest 32 bits are used */
@@ -8,7 +9,6 @@ function mulberry32(seed: number): () => number {
     let t = seed
     t = Math.imul(t ^ (t >>> 15), t | 1)
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    // return ((t ^ (t >>> 14)) >>> 0) / 4294967296 + 0.5
     return (t ^ (t >>> 14)) / 4294967296 + 0.5
   }
 }
@@ -23,7 +23,13 @@ export function getRandomSeed(): number {
 }
 
 export function getRandomFunc(seed?: null | number) {
-  return seed != null ? mulberry32(seed) : randomWithoutSeed
+  if (seed == null) {
+    return randomWithoutSeed
+  }
+  if (!Number.isInteger(seed)) {
+    throw new Error(`[random][getRandomFunc] seed (${seed}) must be an integer`)
+  }
+  return mulberry32(seed)
 }
 
 /**
@@ -44,7 +50,6 @@ export class Random {
   }
 
   nextSeed(): number {
-    // return Math.floor(this.next() * (2 << 29)) // откуда здесь 29 - не помню
     // from: https://stackoverflow.com/a/47593316/5221762
     return (this.next() * 2 ** 32) >>> 0
   }

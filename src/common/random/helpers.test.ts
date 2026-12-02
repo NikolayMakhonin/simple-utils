@@ -77,6 +77,16 @@ describe('randomInt', () => {
     expect(randomInt(rnd, 3)).toBe(2)
     expect(randomInt(rnd, 2 ** 40, 2 ** 40 + 1)).toBe(2 ** 40)
   })
+
+  it('errors', () => {
+    const rnd = new Random(0)
+    expect(() => randomInt(rnd, 0.5, 3)).toThrow(
+      '[random][randomInt] from (0.5) and toExclusive (3) must be integers',
+    )
+    expect(() => randomInt(rnd, 0, 2.5)).toThrow('toExclusive (2.5)')
+    expect(() => randomInt(rnd, 2.5)).toThrow('from (2.5)')
+    expect(() => randomInt(rnd, NaN)).toThrow('from (NaN)')
+  })
 })
 
 describe('randomIndexWeighted', () => {
@@ -120,6 +130,11 @@ describe('randomIndexWeighted', () => {
     expect(() => randomIndexWeighted(rnd, [-Infinity])).toThrow(/negative/)
     expect(() => randomIndexWeighted(rnd, [NaN, 1])).toThrow()
     expect(() => randomIndexWeighted(rnd, [Infinity, 1])).toThrow()
+    expect(() => randomIndexWeighted(rnd, NaN, () => 1)).toThrow(
+      '[random][randomIndexWeighted] length (NaN) must be an integer >= 0',
+    )
+    expect(() => randomIndexWeighted(rnd, 1.5, () => 1)).toThrow('length (1.5)')
+    expect(() => randomIndexWeighted(rnd, -1, () => 1)).toThrow('length (-1)')
   })
 })
 
@@ -146,6 +161,15 @@ describe('randomBoolean', () => {
     test(RANDOM_MAX, 1, true)
     test(0.2, 0.3, true)
     test(0.3, 0.3, false)
+  })
+
+  it('errors', () => {
+    const rnd = new Random(0)
+    expect(() => randomBoolean(rnd, NaN)).toThrow(
+      '[random][randomBoolean] trueProbability (NaN) must be from 0 to 1',
+    )
+    expect(() => randomBoolean(rnd, -0.1)).toThrow('trueProbability (-0.1)')
+    expect(() => randomBoolean(rnd, 1.1)).toThrow('trueProbability (1.1)')
   })
 })
 
@@ -200,6 +224,11 @@ describe('randomItems', () => {
     const rnd = new Random(0)
     expect(() => randomItems(rnd, [], 1)).toThrow(/empty/)
     expect(() => randomItems(rnd, [1], 2, true)).toThrow(/empty/)
+    expect(() => randomItems(rnd, [1], NaN)).toThrow(
+      '[random][randomItems] count (NaN) must be an integer >= 0',
+    )
+    expect(() => randomItems(rnd, [1], -1)).toThrow('count (-1)')
+    expect(() => randomItems(rnd, [1], 1.5)).toThrow('count (1.5)')
   })
 })
 

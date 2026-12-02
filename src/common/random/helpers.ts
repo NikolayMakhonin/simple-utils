@@ -29,6 +29,16 @@ export function randomInt(
   from: number,
   toExclusive?: null | number,
 ): number {
+  // With a fractional from, the result can lie below it,
+  // and with a fractional toExclusive, the largest integer gets a smaller share
+  if (
+    !Number.isInteger(from) ||
+    (toExclusive != null && !Number.isInteger(toExclusive))
+  ) {
+    throw new Error(
+      `[random][randomInt] from (${from}) and toExclusive (${toExclusive}) must be integers`,
+    )
+  }
   return Math.floor(randomFloat(rnd, from, toExclusive))
 }
 
@@ -36,7 +46,14 @@ export function randomBoolean(
   rnd: Random,
   trueProbability?: null | number,
 ): boolean {
-  return rnd.next() < (trueProbability ?? 0.5)
+  const probability = trueProbability ?? 0.5
+  // The negated comparison also rejects NaN
+  if (!(probability >= 0 && probability <= 1)) {
+    throw new Error(
+      `[random][randomBoolean] trueProbability (${trueProbability}) must be from 0 to 1`,
+    )
+  }
+  return rnd.next() < probability
 }
 
 /** Returns -1 when there are no weights or all of them are 0 */
@@ -58,6 +75,11 @@ export function randomIndexWeighted(
   }
   if (!getWeight) {
     throw new Error('[random][randomIndexWeighted] getWeight is required')
+  }
+  if (!(Number.isInteger(length) && length >= 0)) {
+    throw new Error(
+      `[random][randomIndexWeighted] length (${length}) must be an integer >= 0`,
+    )
   }
 
   let totalWeight = 0
@@ -137,6 +159,11 @@ export function randomItems<T>(
   count: number,
   remove?: null | boolean,
 ): T[] {
+  if (!(Number.isInteger(count) && count >= 0)) {
+    throw new Error(
+      `[random][randomItems] count (${count}) must be an integer >= 0`,
+    )
+  }
   const result: T[] = []
   for (let i = 0; i < count; i++) {
     result.push(randomItem(rnd, items as Array<T>, remove))

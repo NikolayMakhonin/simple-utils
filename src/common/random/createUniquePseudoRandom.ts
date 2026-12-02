@@ -9,9 +9,9 @@ export function createUniquePseudoRandom(
   count: number = UNIQUE_PSEUDO_RANDOM_MAX_COUNT,
   startFrom?: null | number,
 ) {
-  if (count <= 0) {
+  if (!(Number.isInteger(count) && count > 0)) {
     throw new Error(
-      `[random][createUniquePseudoRandom] count (${count}) must be > 0`,
+      `[random][createUniquePseudoRandom] count (${count}) must be an integer > 0`,
     )
   }
   if (count > UNIQUE_PSEUDO_RANDOM_MAX_COUNT) {
@@ -22,9 +22,9 @@ export function createUniquePseudoRandom(
   if (startFrom == null) {
     startFrom = Math.floor(Math.random() * count)
   }
-  if (startFrom >= count) {
+  if (!(Number.isInteger(startFrom) && startFrom >= 0 && startFrom < count)) {
     throw new Error(
-      `[random][createUniquePseudoRandom] startFrom (${startFrom}) must be < count (${count})`,
+      `[random][createUniquePseudoRandom] startFrom (${startFrom}) must be an integer from 0 to count (${count}) - 1`,
     )
   }
   let value = startFrom

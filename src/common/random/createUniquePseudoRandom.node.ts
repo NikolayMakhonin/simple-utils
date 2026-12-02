@@ -21,7 +21,6 @@ describe('createUniquePseudoRandom', () => {
         const values = new Set<number>()
         for (let i = 0; i < count; i++) {
           const value = random()
-          // console.log(value)
           expect(values.has(value)).toBe(false)
           values.add(value)
         }
@@ -58,4 +57,17 @@ describe('createUniquePseudoRandom', () => {
     },
     60 * 1000,
   )
+
+  it('errors', () => {
+    expect(() => createUniquePseudoRandom(NaN)).toThrow(
+      '[random][createUniquePseudoRandom] count (NaN) must be an integer > 0',
+    )
+    expect(() => createUniquePseudoRandom(2.5)).toThrow('count (2.5)')
+    expect(() => createUniquePseudoRandom(3, 3)).toThrow(
+      '[random][createUniquePseudoRandom] startFrom (3) must be an integer from 0 to count (3) - 1',
+    )
+    expect(() => createUniquePseudoRandom(3, -1)).toThrow('startFrom (-1)')
+    expect(() => createUniquePseudoRandom(3, 0.5)).toThrow('startFrom (0.5)')
+    expect(() => createUniquePseudoRandom(3, NaN)).toThrow('startFrom (NaN)')
+  })
 })

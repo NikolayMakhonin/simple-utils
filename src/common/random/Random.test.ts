@@ -38,4 +38,12 @@ describe('Random', () => {
       expect(rnd.next()).toBe(rndExpected.next())
     }
   })
+
+  it('errors', () => {
+    expect(() => new Random(NaN)).toThrow(
+      '[random][getRandomFunc] seed (NaN) must be an integer',
+    )
+    expect(() => new Random(1.5)).toThrow('seed (1.5)')
+    expect(() => new Random(Infinity)).toThrow('seed (Infinity)')
+  })
 })
