@@ -303,36 +303,6 @@ async function test(options: TestOptions): Promise<void> {
   const { context, args } = options
   const { clock, task, execRecords, delayCallRecords, plan, log } = context
 
-  if (context.useImmediate) {
-    const runPromise = task.run().catch(EMPTY_FUNC)
-
-    task.run({ immediate: true }).catch(EMPTY_FUNC)
-
-    const maxTime =
-      (plan.iterations + 1) * (args.executionDuration + args.delayTimeMax + 10)
-    await waitClockTimeMock(clock.time, null, { timeout: maxTime })
-    await runPromise
-
-    if (log) {
-      console.log(`[test] IMMEDIATE execCount=${execRecords.length}`)
-    }
-
-    if (plan.skipRepeatAtIteration == null) {
-      const expectedExecCount = plan.iterations - plan.skipRunIndices.size
-      if (execRecords.length < expectedExecCount) {
-        throw new Error(
-          `immediate: execCount expected >= ${expectedExecCount}, actual ${execRecords.length}`,
-        )
-      }
-    }
-    if (execRecords.length > 0 && execRecords[0].start !== 0) {
-      throw new Error(
-        `immediate: start expected 0, actual ${execRecords[0].start}`,
-      )
-    }
-    return
-  }
-
   if (plan.iterations === 0) {
     let resolved = false
     let rejected = false
@@ -346,6 +316,9 @@ async function test(options: TestOptions): Promise<void> {
         rejected = true
       },
     )
+    if (context.useImmediate) {
+      task.run({ immediate: true }).catch(EMPTY_FUNC)
+    }
 
     await waitClockTimeMock(clock.time, null, { timeout: 100 })
 
@@ -377,6 +350,10 @@ async function test(options: TestOptions): Promise<void> {
   }
 
   const runPromise = task.run().catch(EMPTY_FUNC)
+  if (context.useImmediate) {
+    // The loop is in its first execution, or in the wait after a first iteration that skips its execution
+    task.run({ immediate: true }).catch(EMPTY_FUNC)
+  }
 
   const maxTime =
     (plan.iterations + 1) * (args.executionDuration + args.delayTimeMax + 10)
@@ -389,16 +366,42 @@ async function test(options: TestOptions): Promise<void> {
     console.log(`[test] DONE executions=${execRecords.length}`)
   }
 
-  if (plan.skipRepeatAtIteration != null) {
-    checkSkipRepeat(delayCallRecords, execRecords, plan)
+  const planExpected = context.useImmediate ? planWithImmediate(plan) : plan
+  if (planExpected.skipRepeatAtIteration != null) {
+    checkSkipRepeat(delayCallRecords, execRecords, planExpected)
   } else {
-    checkDelayCallCount(delayCallRecords, plan)
-    checkExecCount(execRecords, plan)
+    checkDelayCallCount(delayCallRecords, planExpected)
+    checkExecCount(execRecords, planExpected)
   }
   checkDelayCalledWhenIdle(delayCallRecords)
-  checkDelayReceivesCorrectStatus(delayCallRecords, execRecords, plan, args)
-  if (plan.skipRepeatAtIteration == null) {
-    checkExecTiming(execRecords, plan, args)
+  checkDelayReceivesCorrectStatus(
+    delayCallRecords,
+    execRecords,
+    planExpected,
+    args,
+  )
+  if (planExpected.skipRepeatAtIteration == null) {
+    checkExecTiming(execRecords, planExpected, args)
+  }
+}
+
+/**
+ * Returns the plan by which the loop runs when a call of run() with immediate follows its first call of run():
+ * the call ends exclusively the wait in progress, the delay of iteration 0 when that iteration skips its execution,
+ * and, as every call of run(), cancels a skipRepeat that the strategy requested before it,
+ * which happens exclusively when iteration 0 executes, because a skipRepeat of an iteration without an execution
+ * ends the loop before the call
+ */
+function planWithImmediate(plan: GeneratedDelayPlan): GeneratedDelayPlan {
+  if (plan.skipRunIndices.has(0)) {
+    const delays = plan.delays.slice()
+    delays[0] = 0
+    return { ...plan, delays }
+  }
+  return {
+    ...plan,
+    skipRepeatAtIteration:
+      plan.skipRepeatAtIteration === 0 ? null : plan.skipRepeatAtIteration,
   }
 }
 

@@ -42,4 +42,21 @@ describe('TaskRepeated', () => {
     await test(NaN)
     await test(() => NaN)
   })
+
+  it('immediate on an idle task executes it once, as a scheduled run does', async () => {
+    let executions = 0
+    const { repeated } = createTaskRepeated(
+      () => {
+        executions++
+        return executions
+      },
+      null,
+      {
+        // Stops after every execution, so an execution beyond the first is one out of turn
+        repeatStrategy: () => ({ delay: () => ({ stop: true }) }),
+      },
+    )
+    expect(await repeated.run({ immediate: true })).toBe(1)
+    expect(executions).toBe(1)
+  })
 })

@@ -223,10 +223,9 @@ export class TaskRepeated<
 
   run(options?: null | RunOptions): Promise<Result> {
     if (options?.immediate) {
-      // Abort pending delay to prevent a second execution after it completes
+      // The wait in progress ends, so that the loop starts its next execution at once.
+      // The loop runs every execution itself, so that the strategy decides the wait after each of them
       this.skipDelay()
-      // Execute immediately, bypassing repeatStrategy that may skip or stop
-      super.runInternal().catch(EMPTY_FUNC)
     }
     // Calling run() cancels any pending skipRepeat
     this.#skipRepeat = false

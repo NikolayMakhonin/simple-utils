@@ -106,6 +106,10 @@ export interface ITaskStatus<
 }
 
 export type TaskRunOptionsBase = {
+  /**
+   * Skips every wait of the task at the moment of the call, such as a throttle or a delay before a repetition,
+   * so that the next execution of the task starts without it, never an execution out of its turn
+   */
   readonly immediate?: null | boolean
 }
 
