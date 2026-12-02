@@ -11,7 +11,8 @@ export type TruncateStringOptions = {
 
 /**
  * Cuts str to at most maxLength code units. The ellipsis and the truncated length
- * are omitted when they do not fit. A surrogate pair is never cut in half
+ * are omitted when they do not fit. A surrogate pair is never cut in half.
+ * Throws for a maxLength below 0 or NaN
  */
 export function truncateString(
   str: string,
@@ -34,6 +35,10 @@ export function truncateString(
   if (maxLength == null || str.length <= maxLength) {
     return str
   }
+  // The negated comparison also rejects NaN
+  if (!(maxLength >= 0)) {
+    throw new Error(`[truncateString] maxLength (${maxLength}) should be >= 0`)
+  }
 
   const fromStart = options?.fromStart
   const ellipsis = options?.appendEllipsis ? '…' : ''
@@ -42,7 +47,7 @@ export function truncateString(
     : 0
   const contentLength = maxLength - ellipsis.length - tagLength
   if (contentLength < 0) {
-    return sliceSurrogateSafe(str, Math.max(0, maxLength), fromStart)
+    return sliceSurrogateSafe(str, maxLength, fromStart)
   }
 
   const content = sliceSurrogateSafe(str, contentLength, fromStart)

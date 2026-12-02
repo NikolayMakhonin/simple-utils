@@ -74,6 +74,13 @@ function formatAnyWithState(
     customToString,
     truncateOptions,
   } = options ?? {}
+  // The negated comparisons also reject NaN
+  if (maxDepth != null && !(maxDepth >= 0)) {
+    throw new Error(`[formatAny] maxDepth (${maxDepth}) should be >= 0`)
+  }
+  if (maxItems != null && !(maxItems >= 0)) {
+    throw new Error(`[formatAny] maxItems (${maxItems}) should be >= 0`)
+  }
   // These sets stay null until first needed, so that values that do not need them
   // allocate nothing. A Date needs no visited, most objects need no repeated
   let visited: Set<any> | null = null

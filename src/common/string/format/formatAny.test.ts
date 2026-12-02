@@ -331,7 +331,7 @@ describe('formatAny', () => {
     )
   })
 
-  it('errors', () => {
+  it('error text', () => {
     const error = new Error('msg')
     error.stack = 'Error: msg\n    at a\n    at b'
     test(error, 'Error: msg\n    at a\n    at b')
@@ -435,6 +435,20 @@ describe('formatAny', () => {
     test(
       [new Date('-000001-06-15T00:00:00.000Z')],
       '[-000001-06-15T00:00:00.000Z]',
+    )
+  })
+
+  it('errors', () => {
+    expect(() => formatAny({}, { maxDepth: -1 })).toThrow(
+      '[formatAny] maxDepth (-1) should be >= 0',
+    )
+    expect(() => formatAny({}, { maxDepth: NaN })).toThrow('maxDepth (NaN)')
+    expect(() => formatAny([], { maxItems: -1 })).toThrow(
+      '[formatAny] maxItems (-1) should be >= 0',
+    )
+    expect(() => formatAny([], { maxItems: NaN })).toThrow('maxItems (NaN)')
+    expect(() => formatAny('abc', { maxStringLength: -1 })).toThrow(
+      '[truncateString] maxLength (-1) should be >= 0',
     )
   })
 })

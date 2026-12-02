@@ -13,7 +13,7 @@ describe('truncateString', () => {
     const result = truncateString(str, maxLength, options)
     expect(result).toBe(expected)
     if (result != null && maxLength != null) {
-      expect(result.length).toBeLessThanOrEqual(Math.max(0, maxLength))
+      expect(result.length).toBeLessThanOrEqual(maxLength)
     }
   }
 
@@ -27,7 +27,7 @@ describe('truncateString', () => {
     test('abc', 4, null, 'abc')
     test('abc', 2, null, 'ab')
     test('abc', 0, null, '')
-    test('abc', -1, null, '')
+    test('abc', Infinity, null, 'abc')
   })
 
   it('fromStart', () => {
@@ -35,7 +35,6 @@ describe('truncateString', () => {
     test('abc', 3, options, 'abc')
     test('abc', 2, options, 'bc')
     test('abc', 0, options, '')
-    test('abc', -1, options, '')
   })
 
   it('appendEllipsis', () => {
@@ -99,5 +98,15 @@ describe('truncateString', () => {
     test('a\ud83d', 1, null, 'a')
     test('a\ud83db', 2, null, 'a')
     test('a\udc00b', 2, { fromStart: true }, 'b')
+  })
+
+  it('errors', () => {
+    expect(() => truncateString('abc', -1)).toThrow(
+      '[truncateString] maxLength (-1) should be >= 0',
+    )
+    expect(() => truncateString('abc', -1, { fromStart: true })).toThrow(
+      'maxLength (-1)',
+    )
+    expect(() => truncateString('', NaN)).toThrow('maxLength (NaN)')
   })
 })

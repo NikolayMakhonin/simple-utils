@@ -3,13 +3,26 @@ import { fixFloat } from 'src/common/number/round'
 // Это нужно было для кастомного редактора тем оформления,
 // нужно ли это сейчас?
 export function rgbaToHex(value: string) {
-  return value?.replace(
+  return value.replace(
     /\brgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)/g,
-    (_, r, g, b, a) => {
+    (match, r, g, b, a) => {
+      // The hex form holds a component of 0 to 255 and an alpha of 0 to 1
+      if (+r > 255 || +g > 255 || +b > 255) {
+        throw new Error(
+          `[rgbaToHex] color (${match}) has a component above 255`,
+        )
+      }
       let hex = `#${(+r).toString(16).padStart(2, '0')}${(+g).toString(16).padStart(2, '0')}${(+b).toString(16).padStart(2, '0')}`
       if (a != null) {
-        const alpha = Math.round(parseFloat(a) * 100)
-        hex += '/' + alpha
+        const alpha = Number(a)
+        // The negated comparison also rejects NaN,
+        // which Number gives for a malformed number, such as 0.5.5
+        if (!(alpha <= 1)) {
+          throw new Error(
+            `[rgbaToHex] color (${match}) has an alpha (${a}) outside 0 to 1`,
+          )
+        }
+        hex += '/' + Math.round(alpha * 100)
       }
       return hex
     },
@@ -17,11 +30,11 @@ export function rgbaToHex(value: string) {
 }
 
 export function hexToRgba(value: string) {
-  return value?.replace(
+  return value.replace(
     /#([a-f\d]{8}|[a-f\d]{6}|[a-f\d]{3,4})(?:\/(\d+))?\b/gi,
-    (_, hex, alpha) => {
+    (match, hex, alpha) => {
       if ((hex.length === 3 || hex.length === 6) && alpha == null) {
-        return _
+        return match
       }
       let r: number
       let g: number
@@ -42,8 +55,20 @@ export function hexToRgba(value: string) {
           a = fixFloat(parseInt(hex.slice(6, 8), 16) / 255)
         }
       }
-      if (a == null && alpha != null) {
-        a = fixFloat(parseInt(alpha) / 100)
+      if (alpha != null) {
+        // A color of 4 or 8 hex digits holds its alpha in them already
+        if (a != null) {
+          throw new Error(
+            `[hexToRgba] color (${match}) has an alpha both in its hex digits and after the slash`,
+          )
+        }
+        const percent = parseInt(alpha)
+        if (percent > 100) {
+          throw new Error(
+            `[hexToRgba] color (${match}) has an alpha (${alpha}) above 100`,
+          )
+        }
+        a = fixFloat(percent / 100)
       }
       return `rgba(${r}, ${g}, ${b}, ${a})`
     },

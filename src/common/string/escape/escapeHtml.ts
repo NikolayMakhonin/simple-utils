@@ -18,7 +18,11 @@ function escapeHtmlChar(char: string): string {
       return '&gt;'
     case '"':
       return '&quot;'
-    default:
+    case "'":
       return '&#039;'
+    default:
+      throw new Error(
+        `[escapeHtml][escapeHtmlChar] char (${char}) has no replacement`,
+      )
   }
 }
