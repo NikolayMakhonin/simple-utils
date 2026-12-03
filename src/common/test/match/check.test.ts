@@ -9,7 +9,6 @@ import {
 
 // check logs the report of every mismatch, and checkFunc logs every unexpected error
 beforeEach(() => {
-  vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 

@@ -15,7 +15,7 @@ export type MatchResult<T> = {
   error?: null | Error
 }
 
-export interface MatchResult2 {
+export type MatchResult2 = {
   result: boolean
   cause?: null | string
   nested?: null | MatchResultNested[]
@@ -26,5 +26,6 @@ export type MatchResult3 = boolean | string | MatchResult2
 export class MatchInternalError extends Error {
   constructor(message: string) {
     super(message)
+    this.name = 'MatchInternalError'
   }
 }

@@ -70,4 +70,16 @@ describe('match with an error of a nested matcher', () => {
       match(1, matchOrPipe(matchAny(), createMatcherThrowing())).result,
     ).toBe(true)
   })
+
+  it('a thrown value that is not an Error becomes the cause of the error of the result', () => {
+    const result = match(
+      1,
+      matchCustom<unknown>('throws', () => {
+        throw 'matcher value'
+      }),
+    )
+    expect(result.result).toBe(null)
+    expect(result.error).toBeInstanceOf(Error)
+    expect(result.error?.cause).toBe('matcher value')
+  })
 })

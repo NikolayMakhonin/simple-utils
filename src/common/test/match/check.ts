@@ -11,6 +11,7 @@ import { promiseLikeToPromise } from 'src/common/async/promise/promiseLikeToProm
 export class CheckError extends Error {
   constructor(message: string) {
     super(message)
+    this.name = 'CheckError'
   }
 }
 
@@ -29,7 +30,7 @@ export function check<T>(actual: T) {
     }
     // TODO: implement error message builder
     const log = matchResultToString(matchResultFiltered, '')
-    console.log('[test][check] CheckError:\n' + log)
+    console.error('[test][check] CheckError:\n' + log)
     const error = new CheckError(log)
     onError?.(error)
     throw error

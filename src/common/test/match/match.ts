@@ -116,8 +116,16 @@ export function createMatchResult<T>(
 export function match<T>(actual: T, expected: Expected<T>): MatchResult<T> {
   try {
     return matchNested(actual, expected)
-  } catch (error: any) {
-    return createMatchResultError(actual, expected, error)
+  } catch (error) {
+    // validateMatchResult rejects an error of a result that is not an Error.
+    // Another thrown value goes into an Error as its cause
+    return createMatchResultError(
+      actual,
+      expected,
+      error instanceof Error
+        ? error
+        : new Error(String(error), { cause: error }),
+    )
   }
 }
 
