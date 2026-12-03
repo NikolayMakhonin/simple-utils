@@ -1,4 +1,5 @@
 // noinspection EqualityComparisonWithCoercionJS
+// The option nonStrict compares with == on purpose, which the inspection reports
 
 import type { MatchResult3 } from '../types'
 import { Matcher, type MatcherArgs } from '../Matcher'

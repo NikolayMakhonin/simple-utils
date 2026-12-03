@@ -37,10 +37,12 @@ export class MatcherNumber extends Matcher<
     if (!float && Number.isFinite(actual) && !Number.isInteger(actual)) {
       return `Expected integer, got "${actual}"`
     }
-    if (min != null && actual < min) {
+    // The negated comparisons reject every number for a bound of NaN,
+    // which a plain comparison would let through
+    if (min != null && !(actual >= min)) {
       return `Expected number to be >= ${min}, got ${actual}`
     }
-    if (max != null && actual > max) {
+    if (max != null && !(actual <= max)) {
       return `Expected number to be <= ${max}, got ${actual}`
     }
     return true

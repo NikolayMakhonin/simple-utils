@@ -5,6 +5,7 @@ import {
   matchArrayBuffer,
   matchDeep,
   matchEnum,
+  matchInstanceOf,
   matchNumber,
   matchRef,
   matchString,
@@ -218,6 +219,11 @@ describe('matchNumber', () => {
     test(Infinity, { allowNaN: true }, false)
   })
 
+  it('a bound of NaN rejects every number', () => {
+    test(5, { min: NaN }, false)
+    test(5, { max: NaN }, false)
+  })
+
   it('name', () => {
     expect(matchNumber().toString()).toBe('number')
     expect(matchNumber({ min: 1 }).toString()).toBe('number({min: 1})')
@@ -296,5 +302,16 @@ describe('matchRef', () => {
     expect(match(undefined, matchRef()).error?.message).toMatch(
       /expected is not set/,
     )
+  })
+})
+
+describe('matchInstanceOf', () => {
+  function getCause(actual: unknown) {
+    return match(actual, matchInstanceOf(Date)).cause
+  }
+
+  it('a mismatch names the class, also for a symbol', () => {
+    expect(getCause({})).toBe('Expected instance of Date')
+    expect(getCause(Symbol('x'))).toBe('Expected instance of Date')
   })
 })

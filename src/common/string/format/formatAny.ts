@@ -1,4 +1,5 @@
 // noinspection JSUnfilteredForInLoop
+// The loops for...in print the inherited enumerable properties too, which the inspection reports
 
 import { formatDate } from './formatDate'
 import { getObjectId } from './getObjectId'

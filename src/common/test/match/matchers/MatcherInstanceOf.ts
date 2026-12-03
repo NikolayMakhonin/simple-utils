@@ -9,7 +9,7 @@ export class MatcherInstanceOf<T> extends Matcher<T, MatchInstanceOfArgs<T>> {
   match(actual: T): MatchResult3 {
     const expected = this._args.expected
     if (!(actual instanceof expected)) {
-      return `Expected instance of "${expected}", got "${actual}"`
+      return `Expected instance of ${expected.name}`
     }
     return true
   }
