@@ -29,10 +29,20 @@ describe('urlGet', () => {
     expect(urlParamToInt(null)).toBe(null)
     expect(urlParamToInt(' 12 ')).toBe(12)
     expect(urlParamToInt('x')).toBe(null)
+    expect(urlParamToInt('1e3')).toBe(1000)
+    // A text other than an integer gives null, never the integer at its start
+    expect(urlParamToInt('')).toBe(null)
+    expect(urlParamToInt('1.5')).toBe(null)
+    expect(urlParamToInt('12abc')).toBe(null)
+    // Number rounds an integer outside the safe integers
+    expect(urlParamToInt('9007199254740993')).toBe(null)
 
     expect(urlParamToFloat(null)).toBe(null)
     expect(urlParamToFloat(' 1.5 ')).toBe(1.5)
     expect(urlParamToFloat('x')).toBe(null)
+    // A text other than a number gives null, never the number at its start
+    expect(urlParamToFloat('')).toBe(null)
+    expect(urlParamToFloat('1,5')).toBe(null)
   })
 
   it('urlGet', () => {
@@ -41,6 +51,10 @@ describe('urlGet', () => {
     // so SomeName finds some-name
     expect(urlGetString('SomeName', url)).toBe('x')
     expect(urlGetString('absent', url)).toBe(null)
+    // Letters outside ASCII count, so a Cyrillic name finds its own param
+    expect(urlGetString('язык', 'https://example.test/?режим=a&язык=ru')).toBe(
+      'ru',
+    )
     expect(urlGetBoolean('flag', url)).toBe(true)
     expect(urlGetInt('count', url)).toBe(5)
     expect(urlGetFloat('rate', url)).toBe(0.5)

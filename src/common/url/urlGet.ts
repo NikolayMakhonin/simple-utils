@@ -1,7 +1,10 @@
 // TODO: использовать эти хэлперы везде где требуется брать параметры из URL
 
 function normalizeParamName(name: string): string {
-  return name.replace(/\W/g, '').toLowerCase()
+  // Keeps underscores and the letters, marks, and digits of every script.
+  // A replace of \W would keep the ASCII ones alone.
+  // Two different names in Cyrillic or another script would become equal
+  return name.replace(/[^\p{L}\p{M}\p{N}_]/gu, '').toLowerCase()
 }
 
 // TODO: write doc comments
@@ -42,12 +45,10 @@ export function urlParamToBoolean(
 export function urlParamToInt(
   paramValue: string | null | undefined,
 ): number | null {
-  if (paramValue == null) {
-    return null
-  }
-  paramValue = paramValue.trim()
-  const value = parseInt(paramValue, 10)
-  return isNaN(value) ? null : value
+  const value = urlParamToFloat(paramValue)
+  // An integer outside the safe integers can differ from the text
+  // of the param, because Number rounds it
+  return value != null && Number.isSafeInteger(value) ? value : null
 }
 
 // TODO: write doc comments
@@ -58,7 +59,13 @@ export function urlParamToFloat(
     return null
   }
   paramValue = paramValue.trim()
-  const value = parseFloat(paramValue)
+  // Number reads an empty text as 0, while an empty param holds no number
+  if (paramValue === '') {
+    return null
+  }
+  // Number gives NaN for a text that holds anything besides a number,
+  // while parseFloat would read 1 from 1,5
+  const value = Number(paramValue)
   return isNaN(value) ? null : value
 }
 
