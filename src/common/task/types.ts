@@ -207,7 +207,7 @@ export type TaskRepeatStrategyBefore<
  * - 0 - delay 0 ms, like setTimeout(func, 0)
  * - number - delay in ms
  *
- * @param status - status of inner task execution
+ * @param status - status of the executions of the current run, as the strategy gets it
  * @param delayAbortSignal - aborts when the wait ends early, by skipDelay(), by run() with immediate, or by an abort of the task;
  * a throw or a rejection of the function with its abort reason gives no decision, as the end of a numeric delay gives none
  */
@@ -240,11 +240,11 @@ export type TaskRepeatStrategyAfter = {
 
 /**
  * Controls repeated task behavior by deciding each iteration
- * Called before task execution with status reflecting all previous iterations
+ * Called before task execution with status reflecting all previous iterations of the current run
  *
  * null/undefined - not set and does not overwrite previous value when merging multiple strategies
  *
- * @param status - status of inner task execution
+ * @param status - status of the executions of the current run, which every run starts anew
  */
 export type TaskRepeatStrategy<
   Result = any,

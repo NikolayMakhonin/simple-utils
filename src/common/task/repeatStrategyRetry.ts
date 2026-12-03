@@ -7,7 +7,9 @@ export type RetryDelaysExponential = {
 }
 
 export type RepeatStrategyRetryOptions = {
+  /** How many times a failed execution repeats, an integer >= 0; null - without a limit */
   maxRetries?: null | number
+  /** The time since the first start of the current run (status.timeFirstStart) after which no execution repeats, >= 0; null - without a limit */
   maxTotalTime?: null | number
   delays: null | undefined | number[] | RetryDelaysExponential
   /**
@@ -25,6 +27,24 @@ export function repeatStrategyRetry({
   delays,
   jitter,
 }: RepeatStrategyRetryOptions): TaskRepeatStrategy {
+  if (
+    maxRetries != null &&
+    !(Number.isInteger(maxRetries) && maxRetries >= 0)
+  ) {
+    throw new Error(
+      `[repeatStrategyRetry] maxRetries (${maxRetries}) should be an integer >= 0`,
+    )
+  }
+  if (maxTotalTime != null && !(maxTotalTime >= 0)) {
+    throw new Error(
+      `[repeatStrategyRetry] maxTotalTime (${maxTotalTime}) should be >= 0`,
+    )
+  }
+  if (jitter != null && !(Number.isFinite(jitter) && jitter >= 1)) {
+    throw new Error(
+      `[repeatStrategyRetry] jitter (${jitter}) should be a finite number >= 1`,
+    )
+  }
   return function retryStrategy(status) {
     const failedRuns = status.lastFailedRuns ?? 0
 

@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { AbortControllerFast } from '@flemist/abort-controller-fast'
+import {
+  AbortControllerFast,
+  type IAbortSignalFast,
+} from '@flemist/abort-controller-fast'
 import { TaskStatusControllerBase } from './TaskStatusControllerBase'
 import type { TaskStatusBase } from './types'
 
@@ -8,7 +11,7 @@ describe('TaskStatusControllerBase', () => {
     vi.restoreAllMocks()
   })
 
-  it('a listener that throws never changes what the task does', async () => {
+  it('a listener that throws changes neither what the task does nor what the other listeners get', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const controller = new TaskStatusControllerBase<number>({}, null)
     const error = new Error('listener error')
@@ -20,24 +23,49 @@ describe('TaskStatusControllerBase', () => {
       }
     })
     isSubscribed = true
-    expect(await controller.run(() => 1)).toBe(1)
-    let statusLast: null | TaskStatusBase<number> = null
+    const reports: TaskStatusBase<number>[] = []
     controller.subscribe(status => {
-      statusLast = status
+      reports.push(status)
     })
-    expect(statusLast).toBe(controller.status)
-    expect(controller.status.isRunning).toBe(false)
+    expect(await controller.run(() => 1)).toBe(1)
+    // The status at the subscription, the start, and the end
+    expect(reports.map(o => o.isRunning)).toEqual([false, true, false])
+    expect(reports[2]).toBe(controller.status)
     // The reports of the start and of the end
     expect(consoleError.mock.calls).toEqual([
       [
-        '[TaskStatusControllerBase][report] a listener of the status failed',
+        '[TaskStatusControllerBase][subscribe] a listener of the status failed',
         error,
       ],
       [
-        '[TaskStatusControllerBase][report] a listener of the status failed',
+        '[TaskStatusControllerBase][subscribe] a listener of the status failed',
         error,
       ],
     ])
+  })
+
+  it('a listener that aborts the task during the report of the end of a run aborts its signal without an error', async () => {
+    const controller = new TaskStatusControllerBase<void>({}, null)
+    const reports: boolean[] = []
+    const abortSignals: IAbortSignalFast[] = []
+    const abortErrors: unknown[] = []
+    controller.subscribe(status => {
+      reports.push(status.isRunning)
+      if (status.timeLastEnd != null && abortSignals.length === 0) {
+        abortSignals.push(controller.abortSignal)
+        try {
+          controller.abort()
+        } catch (error) {
+          abortErrors.push(error)
+        }
+      }
+    })
+    await controller.run(() => {})
+    expect(abortErrors).toEqual([])
+    expect(abortSignals.length).toBe(1)
+    expect(abortSignals[0].aborted).toBe(true)
+    // An abort leaves the status object as it is, so the report of the end in progress carries it
+    expect(reports).toEqual([false, true, false])
   })
 
   it('a run executes func again for a pending run exclusively while the abort signal of the options is not aborted', async () => {

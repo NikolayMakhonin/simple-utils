@@ -64,6 +64,8 @@ export class TaskThrottled<
   #throttleTimeCurrent: number | null = null
   #throttleTimeMaxCurrent: number | null = null
   #throttleFromEnd: boolean = false
+  /** Whether the run in progress has executed the wrapped task, so that an execution that it plans now is a rerun */
+  #hasExecuted: boolean = false
 
   constructor(
     task: ITaskWrapperSource<Args, Result, RunOptions, Status>,
@@ -71,7 +73,6 @@ export class TaskThrottled<
   ) {
     super(task, {
       statusController: new TaskStatusControllerBase({}, options),
-      logLevel: options?.logLevel,
     })
     this.#options = options ?? null
     this.#throttleFromEnd = !!this.#options?.throttleFromEnd
@@ -130,68 +131,59 @@ export class TaskThrottled<
     this.updateTimeNextCall()
   }
 
-  #processPromise: Promise<void> | null = null
-
-  private async _process(): Promise<void> {
-    try {
+  private async process(): Promise<void> {
+    // The signal of this call of process(), which stays aborted after an abort(),
+    // while abort() gives the task a fresh signal for the calls after it
+    const abortSignal = this.status.abortSignal
+    while (true) {
       while (true) {
-        while (true) {
-          this.abortSignal.throwIfAborted()
+        abortSignal.throwIfAborted()
 
-          const time = this.clock.time.value()
-          // A null #throttleTimeCurrent means that no execution is pending.
-          // The method run() sets it, and abort() and the start of an execution
-          // set it to null
-          this.#timeTimerTarget =
-            this.#throttleTimeCurrent == null ? null : this.#timeNextCall
+        const time = this.clock.time.value()
+        // A null #throttleTimeCurrent means that no execution is pending.
+        // The method run() sets it, and abort(), skipRerun() and the start of an execution
+        // set it to null
+        this.#timeTimerTarget =
+          this.#throttleTimeCurrent == null ? null : this.#timeNextCall
 
-          if (this.#timeTimerTarget == null || this.#timeTimerTarget <= time) {
-            break
-          }
-
-          this.#timerAbortController = new AbortControllerFast()
-          const timerAbortSignal = combineAbortSignals(
-            this.#timerAbortController.signal,
-            this.abortSignal,
-          )
-          await delay(
-            this.#timeTimerTarget - time,
-            timerAbortSignal,
-            this.clock,
-          ).catch(EMPTY_FUNC)
-          this.abortDelay()
-        }
-
-        if (this.#timeTimerTarget == null) {
+        if (this.#timeTimerTarget == null || this.#timeTimerTarget <= time) {
           break
         }
 
-        this.#timeTimerTarget = null
-        this.#throttleTimeCurrent = null
-        this.#timeNextCall = null
+        this.#timerAbortController = new AbortControllerFast()
+        const timerAbortSignal = combineAbortSignals(
+          this.#timerAbortController.signal,
+          abortSignal,
+        )
+        await delay(
+          this.#timeTimerTarget - time,
+          timerAbortSignal,
+          this.clock,
+        ).catch(EMPTY_FUNC)
+        this.abortDelay()
+      }
 
-        if (!this.#throttleFromEnd) {
+      if (this.#timeTimerTarget == null) {
+        break
+      }
+
+      this.#timeTimerTarget = null
+      this.#throttleTimeCurrent = null
+      this.#timeNextCall = null
+
+      if (!this.#throttleFromEnd) {
+        this.#timeLastCall = this.clock.time.value()
+      }
+      this.#hasExecuted = true
+      try {
+        await super.runInternal()
+      } finally {
+        if (this.#throttleFromEnd) {
           this.#timeLastCall = this.clock.time.value()
         }
-        try {
-          await super.runInternal()
-        } finally {
-          if (this.#throttleFromEnd) {
-            this.#timeLastCall = this.clock.time.value()
-          }
-          this.updateTimeNextCall()
-        }
+        this.updateTimeNextCall()
       }
-    } finally {
-      this.#processPromise = null
     }
-  }
-
-  private process(): Promise<void> {
-    if (!this.#processPromise) {
-      this.#processPromise = this._process()
-    }
-    return this.#processPromise
   }
 
   private abortDelay(): void {
@@ -213,7 +205,22 @@ export class TaskThrottled<
     super.abort(reason)
   }
 
+  skipRerun(): void {
+    if (this.#hasExecuted) {
+      // An execution that the run plans after one of its executions is a rerun,
+      // while the first execution of a run that waits for its throttle time is not
+      this.#throttleTimeCurrent = null
+      this.#throttleTimeMaxCurrent = null
+      this.abortDelay()
+    }
+    super.skipRerun()
+  }
+
   run(options?: null | RunOptions): Promise<Result> {
+    if (!this.status.isRunning) {
+      // This call starts a new run, which has executed nothing yet
+      this.#hasExecuted = false
+    }
     const { immediate, throttleTime, throttleTimeMax, throttleFromEnd } =
       options ?? {}
     this.update(immediate ? 0 : throttleTime, throttleTimeMax, throttleFromEnd)
@@ -226,7 +233,7 @@ export class TaskThrottled<
   }
 
   protected hasPendingRun(): boolean {
-    // The method run() sets the throttle time of its call, and abort() and the start of an execution clear it
+    // The method run() sets the throttle time of its call, and abort(), skipRerun() and the start of an execution clear it
     return this.#throttleTimeCurrent != null
   }
 }

@@ -2,7 +2,6 @@ import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
 import { type Listener } from 'src/common/rx'
 import type { IClock } from 'src/common/time/clock'
 import { EMPTY_FUNC } from 'src/common/constants'
-import { LogLevel } from 'src/common/debug'
 import type { Unsubscribe } from 'src/common/types'
 import type {
   ArgsDefault,
@@ -46,7 +45,6 @@ export type TaskWrapperOptions<
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
 > = {
   statusController: ITaskStatusControllerBase<Result, Status>
-  logLevel?: null | LogLevel
 }
 
 export class TaskWrapper<
@@ -58,8 +56,6 @@ export class TaskWrapper<
 {
   protected readonly _task: ITaskWrapperSource<Args, Result, RunOptions, Status>
   readonly #statusController: ITaskStatusControllerBase<Result, Status>
-  // eslint-disable-next-line no-unused-private-class-members -- kept, because whether the wrapper writes logs at this level is not decided yet
-  readonly #logLevel: null | LogLevel
   readonly #supportsArgs: boolean
   readonly #supportsDelay: boolean
   readonly #supportsRepeat: boolean
@@ -67,6 +63,7 @@ export class TaskWrapper<
   #runOptions: null | RunOptions = null
   readonly #runInternal: () => Promise<Result>
   readonly #hasPendingRun: () => boolean
+  readonly #waitIdleTask: () => Promise<void>
 
   constructor(
     task: ITaskWrapperSource<Args, Result, RunOptions, Status>,
@@ -74,13 +71,13 @@ export class TaskWrapper<
   ) {
     this._task = task
     this.#statusController = options.statusController
-    this.#logLevel = options.logLevel ?? null
     this.#supportsArgs = 'args' in task
     this.#supportsDelay = 'skipDelay' in task
     this.#supportsRepeat = 'skipRepeat' in task
     this.#supportsRerun = 'skipRerun' in task
     this.#runInternal = () => this.runInternal()
     this.#hasPendingRun = () => this.hasPendingRun()
+    this.#waitIdleTask = () => this._task.waitIdle()
   }
 
   get supportsArgs(): boolean {
@@ -139,11 +136,15 @@ export class TaskWrapper<
   }
 
   protected runInternal(): Promise<Result> {
-    return this._task.run(this.#runOptions)
+    // The options of a call reach the wrapped task with its next execution only,
+    // so that an option of a call, such as immediate, never repeats on the later executions
+    const options = this.#runOptions
+    this.#runOptions = null
+    return this._task.run(options)
   }
 
   /**
-   * Whether the wrapper owes an execution to a call of run() that no execution has served yet,
+   * Whether the wrapper owes an execution to a call of run() that no execution has served and no abort() has cancelled yet,
    * so that its run executes runInternal again instead of ending,
    * also for a call that came after runInternal ended and before the run reported its end
    */
@@ -152,7 +153,10 @@ export class TaskWrapper<
   }
 
   run(options?: null | RunOptions): Promise<Result> {
-    this.#runOptions = options ?? null
+    // A call without options keeps the options of an earlier call until the next execution passes them on
+    if (options != null) {
+      this.#runOptions = options
+    }
     if (this.abortSignal.aborted) {
       const rejected = Promise.reject(this.abortSignal.reason)
       rejected.catch(EMPTY_FUNC)
@@ -166,7 +170,8 @@ export class TaskWrapper<
   }
 
   waitIdle(): Promise<void> {
-    return this._task.waitIdle()
+    // The run of this wrapper ends after the executions that it plans, a rerun included
+    return this.#statusController.wait().then(this.#waitIdleTask)
   }
 
   skipDelay(): void {

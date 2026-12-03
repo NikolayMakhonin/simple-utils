@@ -13,7 +13,7 @@ import {
 } from './types'
 import { type AbortControllerReusableOptions } from 'src/common/async/abort/AbortControllerReusable'
 import { TaskStatusControllerBase } from './TaskStatusControllerBase'
-import { AbortError } from '@flemist/abort-controller-fast'
+import { logTaskError } from './logTaskError'
 
 export type TaskOptionsBase<Result = void> = AbortControllerReusableOptions & {
   readonly clock?: null | IClock
@@ -84,25 +84,6 @@ export class TaskBase<
     return this.#statusController.subscribe(listener)
   }
 
-  private logError(error: any): void {
-    let level = this.#options?.logFuncError?.(error)
-    if (level === false) {
-      return
-    }
-    if (level == null) {
-      level = error instanceof AbortError ? LogLevel.debug : LogLevel.error
-    }
-    if (this.#options?.logLevel == null || this.#options.logLevel >= level) {
-      if (level <= LogLevel.error) {
-        console.error('[TaskBase] the task function failed', error)
-      } else if (level <= LogLevel.warn) {
-        console.warn('[TaskBase] the task function failed', error)
-      } else {
-        console.log('[TaskBase] the task function failed', error)
-      }
-    }
-  }
-
   private async execute(isFirst: boolean): Promise<Result> {
     try {
       return await this.#func(this.#args, {
@@ -111,7 +92,7 @@ export class TaskBase<
         isFirst,
       })
     } catch (error) {
-      this.logError(error)
+      logTaskError('[TaskBase] the task function failed', error, this.#options)
       throw error
     }
   }

@@ -1,4 +1,3 @@
-import { EMPTY_FUNC } from 'src/common/constants'
 import {
   type ArgsDefault,
   type ITaskBaseWithArgs,
@@ -28,8 +27,8 @@ export class TaskWithRerun<
   extends TaskWrapper<Args, Result, RunOptions>
   implements ITaskWithRerun<Args, Result, RunOptions>
 {
-  readonly #wait: () => Promise<void>
-  #rerunPromise: Promise<Result> | null = null
+  /** Whether the run owes the calls of run() so far an execution of the wrapped task that starts after them */
+  #isRunRequested: boolean = false
 
   constructor(
     task: ITaskWrapperSource<Args, Result, RunOptions, Status>,
@@ -37,55 +36,39 @@ export class TaskWithRerun<
   ) {
     super(task, {
       statusController: new TaskStatusControllerBase({}, options),
-      logLevel: options?.logLevel,
     })
-    this.#wait = () => this.wait()
   }
 
   protected runInternal(): Promise<Result> {
-    if (this.#rerunPromise) {
-      return this.#rerunPromise
+    // While the wrapped task runs an execution that another caller started,
+    // the calls of run() so far get another execution after it, also when it fails.
+    // Otherwise the execution that starts here serves them
+    this.#isRunRequested = this.statusInner.isRunning
+    return super.runInternal()
+  }
+
+  run(options?: null | RunOptions): Promise<Result> {
+    if (this.status.isRunning) {
+      // The run owes this call an execution of the wrapped task that starts after it
+      this.#isRunRequested = true
     }
-
-    const isRunning = this.statusInner.isRunning
-    const firstRunPromise = super.runInternal()
-
-    if (!isRunning) {
-      return firstRunPromise
-    }
-
-    const runPromise = firstRunPromise
-      .then(result => {
-        // If rerun was skipped
-        // return the result of the first run
-        if (runPromise !== this.#rerunPromise) {
-          return result
-        }
-        return super.runInternal()
-      })
-      .finally(() => {
-        if (runPromise === this.#rerunPromise) {
-          this.#rerunPromise = null
-        }
-      })
-    this.#rerunPromise = runPromise
-
-    return this.#rerunPromise
+    return super.run(options)
   }
 
   skipRerun(): void {
-    this.#rerunPromise = null
+    // The run no longer owes an execution to the calls of run() before this one
+    this.#isRunRequested = false
+    super.skipRerun()
   }
 
-  wait(): Promise<void> {
-    return this.#rerunPromise?.then(EMPTY_FUNC, EMPTY_FUNC) ?? super.wait()
+  abort(reason?: any): void {
+    // The abort cancels the execution that the calls of run() before it wait for
+    this.#isRunRequested = false
+    super.abort(reason)
   }
 
-  waitIdle(): Promise<void> {
-    if (this.#rerunPromise) {
-      return this.#rerunPromise.then(this.#wait, this.#wait)
-    }
-    return super.wait().then(this.#wait)
+  protected hasPendingRun(): boolean {
+    return this.#isRunRequested
   }
 }
 

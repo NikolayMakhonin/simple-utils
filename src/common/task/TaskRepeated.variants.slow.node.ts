@@ -477,7 +477,7 @@ function checkSkipRepeat(
 
   // skipRepeat is called inside delay function at iteration skipAt.
   // The delay function still returns its result, but after exec (if !skipRun),
-  // the _skipRepeat check breaks the loop.
+  // the #skipRepeat check breaks the loop.
   // So delay calls: 0..skipAt inclusive.
   // Execs: iterations 0..skipAt that don't have skipRun,
   // BUT iteration skipAt's exec still runs (skipRepeat is checked AFTER exec).

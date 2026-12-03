@@ -52,26 +52,40 @@ describe('TaskBase', () => {
     await checkRunAtEveryMoment(execute => createTask(execute, null), false)
   })
 
-  it('a run() that a listener starts during the report of the end rejects, and the task stays idle', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  it('a run() that a listener calls during the report of the end of a run starts a new run', async () => {
     let executions = 0
     const task = createTask(() => {
       executions++
     }, null)
+    const reports: boolean[] = []
     let runInListener: null | Promise<void> = null
     task.subscribe(status => {
+      reports.push(status.isRunning)
       if (status.timeLastEnd != null && runInListener == null) {
         runInListener = task.run()
       }
     })
     await task.run()
-    await expect(runInListener).rejects.toThrow(
-      '[TaskStatusControllerBase][run] a run cannot start while the status reports to its listeners',
-    )
-    // The call is refused before any report, so no listener fails
-    expect(consoleError.mock.calls).toEqual([])
-    expect(task.status.isRunning).toBe(false)
-    await task.run()
+    await runInListener
     expect(executions).toBe(2)
+    // The status at the subscription, the start and the end of the first run,
+    // then the start of the run of the listener, which comes after the report of that end, and its end
+    expect(reports).toEqual([false, true, false, true, false])
+  })
+
+  it('isAborted is true after abort() during a run', async () => {
+    const task = createTask(
+      (_, { abortSignal }) =>
+        new Promise<void>(resolve => {
+          abortSignal.subscribe(() => {
+            resolve()
+          })
+        }),
+      null,
+    )
+    const run = task.run()
+    task.abort()
+    await run
+    expect(task.status.isAborted).toBe(true)
   })
 })

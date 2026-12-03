@@ -4,9 +4,10 @@ import type { ITaskBase } from '../types'
 /**
  * Checks what a second call of run() gets at every moment of a run of a task:
  * on a new task each time, it calls run() again after 0, 1, 2, ... microtasks of the first run,
- * until a call finds that run ended, so that the calls meet every moment of the run, the report of its end included.
+ * until a call finds that run ended, so that the calls meet every moment between two microtasks of the run,
+ * also the moments after the end of its function and before the report of its end.
  * Each call must get exactly one more execution,
- * except that a call while the status reports the run gets that run, with no execution, for a task without a rerun
+ * except that a call while status.isRunning is true gets that run, with no execution, for a task without a rerun
  */
 export async function checkRunAtEveryMoment(
   createTask: (execute: () => void) => ITaskBase<unknown>,
