@@ -8,13 +8,16 @@ export function fixStackTrace<This, Args extends any[], Return>(
     const stack = getStackTrace()
     try {
       return func.apply(this, args)
-    } catch (error: any) {
-      if (!(error instanceof Error)) {
-        // eslint-disable-next-line no-ex-assign
-        error = new Error(String(error))
-      }
-      error.stack = error.stack ? error.stack + '\n' + stack : stack
-      throw error
+    } catch (error) {
+      // A thrown value other than an error has no stack to extend
+      const errorWithStack =
+        error instanceof Error
+          ? error
+          : new Error(String(error), { cause: error })
+      errorWithStack.stack = errorWithStack.stack
+        ? errorWithStack.stack + '\n' + stack
+        : stack
+      throw errorWithStack
     }
   }
 }

@@ -1,11 +1,3 @@
-// export function getCallerStackFrame(): string | undefined | null {
-//   const stack = new Error().stack
-//   const match = stack?.match(
-//     /(?:(?:^|[\r\n]+)[ \t]*at .*){2}(?:^|[\r\n]+)(^[ \t]*at .*)(?:(?:^|[\r\n]+)[ \t]*at .*)*\s*$/m,
-//   )
-//   return match?.[1]
-// }
-
 // TODO: write doc comments
 /** @deprecated Пока не ясно нужно ли это */
 export function getCallerStackFrame(): string | undefined | null {
