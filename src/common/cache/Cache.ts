@@ -110,6 +110,17 @@ export class Cache<
       StatStored
     >,
   ) {
+    const totalSize = options.totalSize
+    // The negated comparison also rejects NaN, with which freeUpSpace would never evict
+    if (
+      totalSize != null &&
+      !(totalSize[0] >= 0 && totalSize[0] <= totalSize[1])
+    ) {
+      throw new Error(
+        `[Cache] totalSize [${totalSize[0]}, ${totalSize[1]}]` +
+          ' should be [min, max] with 0 <= min <= max',
+      )
+    }
     this.#options = options
     this.#clock = options.clock ?? clockReal
     this.#locker = new LockerWithId()
@@ -131,6 +142,13 @@ export class Cache<
     const totalSizeMin = this.#options.totalSize[0]
     const totalSizeMax = this.#options.totalSize[1]
 
+    // The negated comparison also rejects NaN, which would turn the total size
+    // of the stats into NaN for good, so that the cache would never evict again
+    if (!(sizeNew >= 0)) {
+      throw new Error(
+        `[Cache][freeUpSpace] value size (${sizeNew}) should be a number >= 0`,
+      )
+    }
     if (sizeNew > totalSizeMax) {
       throw new Error(
         `[Cache][freeUpSpace] value size (${sizeNew}) exceeds maximum total size (${totalSizeMax})`,
@@ -282,32 +300,17 @@ export class Cache<
       }
 
       if (funcThrew) {
-        if (this.#options.storages.error == null) {
-          await promiseAllWait([
-            this.#options.storages.value.delete(key),
-            this.#stats.set(key, null),
-          ])
-          throw funcError
+        try {
+          await this.storeError(key, statOld?.size, funcError)
+        } catch (error) {
+          // The error of func is the result of this call.
+          // A failure to store that error must not take its place
+          console.warn(
+            '[Cache][getOrCreate] storing the error of func failed' +
+              ` for key (${String(key)})`,
+            error,
+          )
         }
-        const storedError = this.#options.converterError
-          ? await this.#options.converterError.to(funcError)
-          : (funcError as unknown as ErrorStored)
-        const size =
-          this.#options.getSize.error(storedError) +
-          this.#options.getSize.stat()
-        await this.freeUpSpace(key, statOld?.size, size)
-        await promiseAllWait([
-          this.#options.storages.error.set(key, storedError),
-          this.#options.storages.value.delete(key),
-        ])
-        const date = this.#clock.date.value()
-        const statNew: CacheStat = {
-          dateModified: date,
-          dateUsed: date,
-          size,
-          hasError: true,
-        }
-        await this.#stats.set(key, statNew)
         throw funcError
       }
 
@@ -330,6 +333,43 @@ export class Cache<
       await this.#stats.set(key, statNew)
       return value
     })
+  }
+
+  /**
+   * Stores the error of func as the cached result of the key.
+   * When the cache keeps no errors, deletes the value and the stat of the key,
+   * so that the next call for the key runs func again
+   */
+  private async storeError(
+    key: Key,
+    sizeOld: number | null | undefined,
+    funcError: Error,
+  ): Promise<void> {
+    if (this.#options.storages.error == null) {
+      await promiseAllWait([
+        this.#options.storages.value.delete(key),
+        this.#stats.set(key, null),
+      ])
+      return
+    }
+    const storedError = this.#options.converterError
+      ? await this.#options.converterError.to(funcError)
+      : (funcError as unknown as ErrorStored)
+    const size =
+      this.#options.getSize.error(storedError) + this.#options.getSize.stat()
+    await this.freeUpSpace(key, sizeOld, size)
+    await promiseAllWait([
+      this.#options.storages.error.set(key, storedError),
+      this.#options.storages.value.delete(key),
+    ])
+    const date = this.#clock.date.value()
+    const statNew: CacheStat = {
+      dateModified: date,
+      dateUsed: date,
+      size,
+      hasError: true,
+    }
+    await this.#stats.set(key, statNew)
   }
 
   async delete(input: Input): Promise<void> {
