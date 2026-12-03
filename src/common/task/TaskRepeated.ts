@@ -20,6 +20,7 @@ import {
   type TaskStatusBase,
 } from './types'
 import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
+import { callRepeatStrategyDelay } from './callRepeatStrategyDelay'
 import { createTaskRerun, type CreateTaskRerunResult } from './TaskWithRerun'
 import type { TaskOptionsBase } from './TaskBase'
 import { type ITaskWrapperSource, TaskWrapper } from './TaskWrapper'
@@ -61,6 +62,10 @@ export class TaskRepeated<
   readonly #options: TaskOptionsRepeated<Result>
   #delayAbortController: IAbortControllerFast | null = null
   #skipRepeat: boolean = false
+  /** Whether a call of run() during the run waits for an execution that starts after it */
+  #isRunRequested: boolean = false
+  /** Whether the wait that the run in progress begins before its next execution ends at once, for a call of run() with immediate made when no wait was in progress */
+  #isDelaySkipped: boolean = false
 
   constructor(
     task: ITaskWrapperSource<Args, Result, RunOptions, Status>,
@@ -82,6 +87,12 @@ export class TaskRepeated<
 
   private createDelayAbortSignal(): IAbortSignalFast {
     this.#delayAbortController = new AbortControllerFast()
+    if (this.#isDelaySkipped) {
+      // A call of run() with immediate came when no wait was in progress, so this wait ends at once,
+      // while a delay function still decides whether the loop stops
+      this.#isDelaySkipped = false
+      this.#delayAbortController.abort()
+    }
     return combineAbortSignals(
       this.#delayAbortController.signal,
       this.abortSignal,
@@ -98,6 +109,12 @@ export class TaskRepeated<
     this.abortDelay()
   }
 
+  skipRerun(): void {
+    // The run no longer owes an execution to the calls of run() before this one
+    this.#isRunRequested = false
+    super.skipRerun()
+  }
+
   private result(): Result {
     if (this.statusInner.timeLastEnd == null) {
       this.abortSignal.throwIfAborted()
@@ -110,6 +127,8 @@ export class TaskRepeated<
   }
 
   protected async runInternal(): Promise<Result> {
+    // A new loop answers every call of run() before it, because the strategy decides whether it executes
+    this.#isRunRequested = false
     try {
       let prevTotalStarts = this.statusInner.totalStarts
       let strategyResult:
@@ -141,6 +160,9 @@ export class TaskRepeated<
               !this.statusInner.isRunning &&
               prevTotalStarts === this.statusInner.totalStarts
             ) {
+              // This execution starts after every call of run() before it and after the wait that it skips
+              this.#isRunRequested = false
+              this.#isDelaySkipped = false
               await super.runInternal()
             }
             await this.waitIdle()
@@ -169,7 +191,8 @@ export class TaskRepeated<
           }
         } else if (typeof _delay === 'function') {
           const delayAbortSignal = this.createDelayAbortSignal()
-          const delayResultOrPromise = _delay(
+          const delayResultOrPromise = callRepeatStrategyDelay(
+            _delay,
             this.statusInner,
             delayAbortSignal,
           )
@@ -222,14 +245,31 @@ export class TaskRepeated<
   }
 
   run(options?: null | RunOptions): Promise<Result> {
+    if (this.status.isRunning) {
+      // The run owes this call an execution that starts after it: the next execution of the loop,
+      // or, when the loop ends before one, a new loop that asks the strategy as for a new run
+      this.#isRunRequested = true
+    } else {
+      // This call starts a new run.
+      // A skip of a wait that an earlier run ended without using must not shorten a wait of this run
+      this.#isDelaySkipped = false
+    }
     if (options?.immediate) {
-      // The wait in progress ends, so that the loop starts its next execution at once.
+      // The wait in progress ends at once, or, when none is in progress, the wait that the run begins
+      // before its next execution, so that the loop starts that execution without it.
       // The loop runs every execution itself, so that the strategy decides the wait after each of them
+      if (this.#delayAbortController == null) {
+        this.#isDelaySkipped = true
+      }
       this.skipDelay()
     }
     // Calling run() cancels any pending skipRepeat
     this.#skipRepeat = false
     return super.run(options)
+  }
+
+  protected hasPendingRun(): boolean {
+    return this.#isRunRequested
   }
 }
 

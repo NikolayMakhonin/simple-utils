@@ -65,7 +65,8 @@ export class TaskWrapper<
   readonly #supportsRepeat: boolean
   readonly #supportsRerun: boolean
   #runOptions: null | RunOptions = null
-  #runPromise: Promise<Result> | null = null
+  readonly #runInternal: () => Promise<Result>
+  readonly #hasPendingRun: () => boolean
 
   constructor(
     task: ITaskWrapperSource<Args, Result, RunOptions, Status>,
@@ -78,6 +79,8 @@ export class TaskWrapper<
     this.#supportsDelay = 'skipDelay' in task
     this.#supportsRepeat = 'skipRepeat' in task
     this.#supportsRerun = 'skipRerun' in task
+    this.#runInternal = () => this.runInternal()
+    this.#hasPendingRun = () => this.hasPendingRun()
   }
 
   get supportsArgs(): boolean {
@@ -139,6 +142,15 @@ export class TaskWrapper<
     return this._task.run(this.#runOptions)
   }
 
+  /**
+   * Whether the wrapper owes an execution to a call of run() that no execution has served yet,
+   * so that its run executes runInternal again instead of ending,
+   * also for a call that came after runInternal ended and before the run reported its end
+   */
+  protected hasPendingRun(): boolean {
+    return false
+  }
+
   run(options?: null | RunOptions): Promise<Result> {
     this.#runOptions = options ?? null
     if (this.abortSignal.aborted) {
@@ -146,22 +158,7 @@ export class TaskWrapper<
       rejected.catch(EMPTY_FUNC)
       return rejected
     }
-    if (!this.#runPromise) {
-      this.#runPromise = this.#statusController
-        .run(() => this.runInternal())
-        .then(
-          result => {
-            this.#runPromise = null
-            return result
-          },
-          error => {
-            this.#runPromise = null
-            throw error
-          },
-        )
-      this.#runPromise.catch(EMPTY_FUNC)
-    }
-    return this.#runPromise
+    return this.#statusController.run(this.#runInternal, this.#hasPendingRun)
   }
 
   wait(): Promise<void> {

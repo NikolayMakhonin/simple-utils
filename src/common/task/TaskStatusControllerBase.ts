@@ -13,12 +13,32 @@ import { type ISubject, type Listener, Subject } from '../rx'
 import type { Unsubscribe } from '../types'
 import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
 import type { PromiseLikeOrValue } from '../types/common'
+import { ManualPromise } from '../async/promise/ManualPromise'
+import { EMPTY_FUNC } from 'src/common/constants'
 
+/**
+ * Runs the executions of a task and reports its status, as ITaskStatus describes it.
+ * An error that a listener of the status throws is logged, and never changes what the task does
+ */
 export interface ITaskStatusControllerBase<
   Result = void,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
 > extends ITaskStatus<Result, Status> {
-  run(func: () => PromiseLikeOrValue<Result>): Promise<Result>
+  /**
+   * Starts a run that executes func, or returns the promise of the run in progress while the status reports it,
+   * so that a call after the status reports the end of a run always starts a new run.
+   * The run executes func again while hasPendingRun returns true when func ends and abortSignal is not aborted,
+   * so that a run requested between the end of func and the report of the end gets an execution.
+   * A call that a listener of the status makes during a report, such as the report of the end, starts no run and rejects,
+   * because the report of the start would come inside that report, while the status emits no event inside another.
+   * The argument of func is true exclusively for the first execution of this controller
+   */
+  run(
+    func: (isFirst: boolean) => PromiseLikeOrValue<Result>,
+    hasPendingRun?: null | (() => boolean),
+  ): Promise<Result>
+  /** Waits for the end of the run in progress, whatever its result */
+  wait(): Promise<void>
   abort(reason?: any): void
   readonly abortSignal: IAbortSignalFast
   readonly clock: IClock
@@ -52,6 +72,10 @@ export class TaskStatusControllerBase<
   readonly #events: ISubject<Status>
   readonly #clock: IClock
   #status: Status
+  /** The promise of the last run, which is the run in progress while the status reports one */
+  #runPromise: Promise<Result> = null!
+  /** Whether the status reports to its listeners at this moment */
+  #isReporting: boolean = false
 
   constructor(
     initialStatus: Omit<
@@ -101,7 +125,7 @@ export class TaskStatusControllerBase<
       last: this.#status,
     })
     this.#abortController.subscribe(() => {
-      this.#events.emit(this.#status)
+      this.report()
     })
   }
 
@@ -111,6 +135,29 @@ export class TaskStatusControllerBase<
 
   subscribe(listener: Listener<Status>): Unsubscribe {
     return this.#events.subscribe(listener)
+  }
+
+  /**
+   * Reports the status to its listeners, and logs an error of a listener in place of throwing it,
+   * so that a listener never changes what the task does, such as the result of a run or the abort of its signal
+   */
+  private report(): void {
+    if (this.#isReporting) {
+      // A listener aborted the task during this report, which already carries the status object,
+      // since an abort leaves it as it is, while the status emits no event inside another
+      return
+    }
+    this.#isReporting = true
+    try {
+      this.#events.emit(this.#status)
+    } catch (error) {
+      console.error(
+        '[TaskStatusControllerBase][report] a listener of the status failed',
+        error,
+      )
+    } finally {
+      this.#isReporting = false
+    }
   }
 
   protected onStart(): void {
@@ -124,7 +171,7 @@ export class TaskStatusControllerBase<
       timeLastStart: time,
       totalStarts: this.#status.totalStarts + 1,
     }
-    this.#events.emit(this.#status)
+    this.report()
   }
 
   protected onResult(result: Result): void {
@@ -176,20 +223,85 @@ export class TaskStatusControllerBase<
         lastFailedRuns: (this.#status.lastFailedRuns ?? 0) + 1,
       }
     }
-    // Abort emits status event, so we don't need to emit it here
-    this.abort()
+    if (this.#abortController.signal.aborted) {
+      // The signal stays aborted exclusively after the abort of the signal of the options,
+      // and abort() then emits no event, so the end of the run is reported here
+      this.report()
+    } else {
+      // Abort emits status event, so we don't need to emit it here
+      this.abort()
+    }
   }
 
-  async run(func: () => PromiseLikeOrValue<Result>): Promise<Result> {
+  run(
+    func: (isFirst: boolean) => PromiseLikeOrValue<Result>,
+    hasPendingRun?: null | (() => boolean),
+  ): Promise<Result> {
+    if (this.#status.isRunning) {
+      return this.#runPromise
+    }
+    if (this.#isReporting) {
+      // A listener calls run() during a report, and the report of the start would come inside that report,
+      // while the status emits no event inside another.
+      // The rejection stays unhandled, so that a caller that drops it still shows the error
+      return Promise.reject(
+        new Error(
+          '[TaskStatusControllerBase][run] a run cannot start while the status reports to its listeners',
+        ),
+      )
+    }
+    const isFirst = this.#status.timeFirstStart == null
+    const run = new ManualPromise<Result>()
+    run.promise.catch(EMPTY_FUNC)
+    // Set before func starts, so that every call during the run, also a call that func makes, gets this run
+    this.#runPromise = run.promise
     this.onStart()
-    try {
-      const result = await func()
-      this.onResult(result)
-      return result
-    } catch (error) {
+    void this.execute(func, isFirst, hasPendingRun).then(
+      run.resolve,
+      run.reject,
+    )
+    return run.promise
+  }
+
+  /**
+   * Executes func, again while hasPendingRun returns true when an execution ends and the abort signal is not aborted,
+   * and reports the end of the run by its last execution right after that check, with no wait between them,
+   * so that no call of run() falls between the decision to end and the report
+   */
+  private async execute(
+    func: (isFirst: boolean) => PromiseLikeOrValue<Result>,
+    isFirst: boolean,
+    hasPendingRun: undefined | null | (() => boolean),
+  ): Promise<Result> {
+    let isFirstExecution = isFirst
+    let result: Result = null!
+    let hasError: boolean
+    let error: unknown
+    do {
+      hasError = false
+      try {
+        result = await func(isFirstExecution)
+      } catch (err) {
+        hasError = true
+        error = err
+      }
+      isFirstExecution = false
+      // The signal stays aborted exclusively after the abort of the signal of the options, which ends the task for good.
+      // A pending run that a wrapper keeps after that abort would otherwise repeat executions that fail at once, without end
+    } while (!this.#abortController.signal.aborted && hasPendingRun?.())
+    if (hasError) {
       this.onError(error)
       throw error
     }
+    this.onResult(result)
+    return result
+  }
+
+  wait(): Promise<void> {
+    if (!this.#status.isRunning) {
+      return Promise.resolve()
+    }
+    return this.#runPromise.then(EMPTY_FUNC, EMPTY_FUNC)
   }
 
   abort(reason?: any): void {

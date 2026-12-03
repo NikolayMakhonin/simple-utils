@@ -108,6 +108,12 @@ type GeneratedDelayPlan = {
   funcDelayIndices: Set<number>
   errorExecIndices: Set<number>
   skipRepeatAtIteration: number | null
+  /**
+   * Count of the calls of the strategy that return stop: one, or two when the loop stops
+   * while a call of run() waits for an execution that starts after it,
+   * because such a call gets a new loop, which asks the strategy again
+   */
+  stopCalls: number
 }
 
 type TestContext = {
@@ -181,6 +187,7 @@ function generateDelayPlan(options: {
     funcDelayIndices,
     errorExecIndices,
     skipRepeatAtIteration,
+    stopCalls: 1,
   }
 }
 
@@ -302,6 +309,7 @@ type TestOptions = {
 async function test(options: TestOptions): Promise<void> {
   const { context, args } = options
   const { clock, task, execRecords, delayCallRecords, plan, log } = context
+  const planExpected = context.useImmediate ? planWithImmediate(plan) : plan
 
   if (plan.iterations === 0) {
     let resolved = false
@@ -328,14 +336,7 @@ async function test(options: TestOptions): Promise<void> {
       )
     }
 
-    if (delayCallRecords.length !== 1) {
-      throw new Error(
-        `stop-immediately: expected 1 delay call, actual ${delayCallRecords.length}`,
-      )
-    }
-    if (!delayCallRecords[0].result.stop) {
-      throw new Error(`stop-immediately: first delay should have stop: true`)
-    }
+    checkDelayCallCount(delayCallRecords, planExpected)
     if (execRecords.length !== 0) {
       throw new Error(
         `stop-immediately: expected 0 executions, actual ${execRecords.length}`,
@@ -351,7 +352,7 @@ async function test(options: TestOptions): Promise<void> {
 
   const runPromise = task.run().catch(EMPTY_FUNC)
   if (context.useImmediate) {
-    // The loop is in its first execution, or in the wait after a first iteration that skips its execution
+    // The loop executes iteration 0, waits after it, or has just ended at it by its skipRepeat
     task.run({ immediate: true }).catch(EMPTY_FUNC)
   }
 
@@ -366,7 +367,6 @@ async function test(options: TestOptions): Promise<void> {
     console.log(`[test] DONE executions=${execRecords.length}`)
   }
 
-  const planExpected = context.useImmediate ? planWithImmediate(plan) : plan
   if (planExpected.skipRepeatAtIteration != null) {
     checkSkipRepeat(delayCallRecords, execRecords, planExpected)
   } else {
@@ -386,22 +386,48 @@ async function test(options: TestOptions): Promise<void> {
 }
 
 /**
- * Returns the plan by which the loop runs when a call of run() with immediate follows its first call of run():
- * the call ends exclusively the wait in progress, the delay of iteration 0 when that iteration skips its execution,
- * and, as every call of run(), cancels a skipRepeat that the strategy requested before it,
- * which happens exclusively when iteration 0 executes, because a skipRepeat of an iteration without an execution
- * ends the loop before the call
+ * Returns the plan by which the loop runs when a call of run() with immediate follows its first call of run(),
+ * while the loop executes iteration 0, waits after it, or has just ended at it.
+ * The call ends the wait before the next execution: the wait in progress,
+ * or else the first wait that begins after the call before an execution.
+ * As every call of run(), it cancels a skipRepeat that the strategy requested before it.
+ * The call waits for an execution that starts after it,
+ * and a loop that ends before such an execution starts a new loop, which asks the strategy again
  */
 function planWithImmediate(plan: GeneratedDelayPlan): GeneratedDelayPlan {
-  if (plan.skipRunIndices.has(0)) {
-    const delays = plan.delays.slice()
-    delays[0] = 0
-    return { ...plan, delays }
+  if (plan.iterations === 0) {
+    // The loop has stopped before the call, and the new loop that the call gets stops too
+    return { ...plan, stopCalls: plan.stopCalls + 1 }
   }
+  const delays = plan.delays.slice()
+  // The wait of iteration 0 ends at once, or never begins when the skipRepeat of iteration 0 has ended the loop
+  delays[0] = 0
+  if (plan.skipRunIndices.has(0) && plan.skipRepeatAtIteration === 0) {
+    // The call gets a new loop from iteration 1, in which the first wait before an execution ends at once
+    if (plan.skipRunIndices.has(1)) {
+      delays[1] = 0
+    }
+    return { ...plan, delays, skipRepeatAtIteration: null }
+  }
+  const skipRepeatAtIteration =
+    plan.skipRepeatAtIteration === 0 ? null : plan.skipRepeatAtIteration
+  for (let i = 1; i < plan.iterations; i++) {
+    if (!plan.skipRunIndices.has(i)) {
+      // The execution that the call waits for
+      return { ...plan, delays, skipRepeatAtIteration }
+    }
+    if (skipRepeatAtIteration === i) {
+      // The loop ends before the wait of this iteration, and the call gets a new loop from the next iteration
+      delays[i] = 0
+      return { ...plan, delays, skipRepeatAtIteration: null }
+    }
+  }
+  // The loop stops before the execution that the call waits for, and the new loop that the call gets stops too
   return {
     ...plan,
-    skipRepeatAtIteration:
-      plan.skipRepeatAtIteration === 0 ? null : plan.skipRepeatAtIteration,
+    delays,
+    skipRepeatAtIteration,
+    stopCalls: plan.stopCalls + 1,
   }
 }
 
@@ -409,15 +435,16 @@ function checkDelayCallCount(
   delayCallRecords: DelayCallRecord[],
   plan: GeneratedDelayPlan,
 ): void {
-  const expectedDelayCalls = plan.iterations + 1
+  const expectedDelayCalls = plan.iterations + plan.stopCalls
   if (delayCallRecords.length !== expectedDelayCalls) {
     throw new Error(
       `delay call count: expected ${expectedDelayCalls}, actual ${delayCallRecords.length}`,
     )
   }
-  const lastDelayCall = delayCallRecords[delayCallRecords.length - 1]
-  if (!lastDelayCall.result.stop) {
-    throw new Error(`last delay call should have stop: true`)
+  for (let i = plan.iterations; i < expectedDelayCalls; i++) {
+    if (!delayCallRecords[i].result.stop) {
+      throw new Error(`delay[${i}] should have stop: true`)
+    }
   }
 }
 

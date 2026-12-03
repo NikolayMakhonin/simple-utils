@@ -107,8 +107,9 @@ export interface ITaskStatus<
 
 export type TaskRunOptionsBase = {
   /**
-   * Skips every wait of the task at the moment of the call, such as a throttle or a delay before a repetition,
-   * so that the next execution of the task starts without it, never an execution out of its turn
+   * Ends one wait of the task at once: the wait in progress, or, when none is in progress,
+   * the first wait that begins after the call before an execution, such as a throttle or a delay before a repetition,
+   * and never starts an execution out of its turn
    */
   readonly immediate?: null | boolean
 }
@@ -207,6 +208,8 @@ export type TaskRepeatStrategyBefore<
  * - number - delay in ms
  *
  * @param status - status of inner task execution
+ * @param delayAbortSignal - aborts when the wait ends early, by skipDelay(), by run() with immediate, or by an abort of the task;
+ * a throw or a rejection of the function with its abort reason gives no decision, as the end of a numeric delay gives none
  */
 export type TaskRepeatStrategyDelay<
   Result = any,

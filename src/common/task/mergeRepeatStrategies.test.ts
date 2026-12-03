@@ -62,4 +62,17 @@ describe('mergeRepeatStrategies', () => {
     delayAbortController.abort()
     await waitMicrotasks()
   })
+
+  it('a delay function that rejects when its wait ends early gives no decision, and the others decide', async () => {
+    const mergedDelay = getMergedDelay(
+      () => ({ delay: () => ({ stop: true }) }),
+      () => ({ delay: (_, delayAbortSignal) => delay(1000, delayAbortSignal) }),
+    )
+    const delayAbortController = new AbortControllerFast()
+    delayAbortController.abort()
+    expect(await mergedDelay(status, delayAbortController.signal)).toEqual({
+      stop: true,
+      stopReason: undefined,
+    })
+  })
 })

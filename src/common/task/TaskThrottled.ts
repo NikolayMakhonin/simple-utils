@@ -224,6 +224,11 @@ export class TaskThrottled<
     await this.process()
     return this.statusInner.lastResult!
   }
+
+  protected hasPendingRun(): boolean {
+    // The method run() sets the throttle time of its call, and abort() and the start of an execution clear it
+    return this.#throttleTimeCurrent != null
+  }
 }
 
 export type CreateTaskThrottledResult<

@@ -45,8 +45,8 @@ export class TaskBase<
     Result,
     TaskStatusBase<Result>
   >
+  readonly #execute: (isFirst: boolean) => Promise<Result>
   #args: Args
-  #runPromise: Promise<Result> | null = null
 
   constructor(
     func: TaskFunc<Args, Result>,
@@ -57,6 +57,7 @@ export class TaskBase<
     this.#func = func
     this.#args = args
     this.#wait = () => this.wait()
+    this.#execute = isFirst => this.execute(isFirst)
     this.#statusController = new TaskStatusControllerBase<
       Result,
       TaskStatusBase<Result>
@@ -102,52 +103,34 @@ export class TaskBase<
     }
   }
 
+  private async execute(isFirst: boolean): Promise<Result> {
+    try {
+      return await this.#func(this.#args, {
+        abortSignal: this.#statusController.abortSignal,
+        clock: this.#statusController.clock,
+        isFirst,
+      })
+    } catch (error) {
+      this.logError(error)
+      throw error
+    }
+  }
+
   run(): Promise<Result> {
     if (this.#statusController.abortSignal.aborted) {
       const rejected = Promise.reject(this.#statusController.abortSignal.reason)
       rejected.catch(EMPTY_FUNC)
       return rejected
     }
-    if (this.#runPromise) {
-      return this.#runPromise
-    }
-
-    const isFirst = this.#statusController.status.timeFirstStart == null
-
-    this.#runPromise = this.#statusController
-      .run(() =>
-        this.#func(this.#args, {
-          abortSignal: this.#statusController.abortSignal,
-          clock: this.#statusController.clock,
-          isFirst,
-        }),
-      )
-      .then(
-        result => {
-          this.#runPromise = null
-          return result
-        },
-        error => {
-          this.#runPromise = null
-          this.logError(error)
-          throw error
-        },
-      )
-
-    this.#runPromise.catch(EMPTY_FUNC)
-
-    return this.#runPromise
+    return this.#statusController.run(this.#execute)
   }
 
   wait(): Promise<void> {
-    return this.#runPromise?.then(EMPTY_FUNC, EMPTY_FUNC) ?? Promise.resolve()
+    return this.#statusController.wait()
   }
 
   waitIdle(): Promise<void> {
-    if (this.#runPromise) {
-      return this.#runPromise.then(this.#wait, this.#wait)
-    }
-    return Promise.resolve()
+    return this.#statusController.wait().then(this.#wait)
   }
 }
 

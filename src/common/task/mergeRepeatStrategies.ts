@@ -5,6 +5,7 @@ import type {
   TaskStatusBase,
 } from './types'
 import type { PromiseLikeOrValue } from 'src/common/types/common'
+import { callRepeatStrategyDelay } from './callRepeatStrategyDelay'
 
 /**
  * Merges multiple repeat strategies into one applying sequentially
@@ -85,11 +86,13 @@ function mergeDelays<
       const _delay = delays[i]
       if (typeof _delay === 'function') {
         try {
-          promises.push(_delay(status, delayAbortSignal))
+          promises.push(
+            callRepeatStrategyDelay(_delay, status, delayAbortSignal),
+          )
         } catch (error) {
           // A throw would leave the promises of the delay functions
           // started before this one without a handler.
-          // Such a promise can reject when the caller aborts delayAbortSignal.
+          // Such a promise can still reject with an error of its own, though not with the abort reason of delayAbortSignal.
           // Promise.all below handles them together with this error
           promises.push(Promise.reject(error))
           break
