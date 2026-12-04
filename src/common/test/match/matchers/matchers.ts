@@ -82,6 +82,12 @@ export function matchIs<T>(expected: T) {
   return new MatcherIs<T>({ expected, nonStrict: false })
 }
 
+/**
+ * Matches a number, like typeof actual === 'number',
+ * but rejects a fraction unless float is true,
+ * NaN unless allowNaN is true,
+ * and an infinite number unless allowInfinity is true
+ */
 export function matchNumber(args?: null | MatchNumberArgs) {
   return new MatcherNumber(args)
 }
@@ -414,10 +420,7 @@ export function matchRange(options?: null | MatchRangeOptions) {
     optional: options?.to?.optional ?? options?.common?.optional,
   }
   return matchAndPipe(
-    matchArray([
-      fromOptions.optional ? matchOptional(matchIntDate()) : matchIntDate(),
-      toOptions.optional ? matchOptional(matchIntDate()) : matchIntDate(),
-    ]),
+    matchArray([matchRangeValue(fromOptions), matchRangeValue(toOptions)]),
     matchCustom('min <= max', (actual: NumberRangeOptional) => {
       if (actual[0] != null && actual[1] != null && actual[0] > actual[1]) {
         return `Expected range to be [min, max], got [${actual.join(', ')}]`
@@ -425,6 +428,15 @@ export function matchRange(options?: null | MatchRangeOptions) {
       return true
     }),
   ).name('range')
+}
+
+function matchRangeValue(options: MatchRangeValueOptions) {
+  const matcher = matchNumber({
+    min: options.min,
+    max: options.max,
+    float: options.float,
+  })
+  return options.optional ? matchOptional(matcher) : matcher
 }
 
 export function matchRangeDate(args?: null | MatchRangeOptions) {

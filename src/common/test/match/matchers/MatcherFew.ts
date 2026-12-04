@@ -13,6 +13,8 @@ export type MatchFewArgs<T> = MatcherArgs<T> & {
 export class MatcherFew<T> extends Matcher<T, MatchFewArgs<T>> {
   match(actual: T): MatchResult3 {
     const { type, expecteds, pipe } = this._args
+    // As Array.prototype.every for and, and some for or,
+    // an empty and matches every value, and an empty or matches none
     let result: boolean = type === 'and'
     const nested: MatchResultNested[] = []
     for (let i = 0; i < expecteds.length; i++) {
@@ -43,7 +45,7 @@ export class MatcherFew<T> extends Matcher<T, MatchFewArgs<T>> {
     }
 
     return {
-      result: expecteds.length === 0 || result,
+      result,
       nested,
     }
   }

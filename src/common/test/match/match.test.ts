@@ -23,6 +23,9 @@ describe('match', () => {
     test(null, undefined, false)
     test(1, 1, true)
     test(1, 2, false)
+    // As in a Set, NaN matches NaN, and -0 matches 0
+    test(NaN, NaN, true)
+    test(-0, 0, true)
     test('a', 'a', true)
     const object = {}
     test(object, object, true)

@@ -24,16 +24,16 @@ export class MatcherNumber extends Matcher<
     if (typeof actual !== 'number') {
       return `Expected number, got "${typeof actual}"`
     }
-    if (this._args == null) {
-      return Number.isFinite(actual) ? true : 'Expected finite number'
-    }
+    const args = this._args
     if (Number.isNaN(actual)) {
-      return this._args.allowNaN ? true : `Expected not NaN`
+      return args?.allowNaN ? true : `Expected not NaN`
     }
-    if (!this._args.allowInfinity && !Number.isFinite(actual)) {
+    if (!args?.allowInfinity && !Number.isFinite(actual)) {
       return `Expected not Infinity`
     }
-    const { min, max, float } = this._args
+    const min = args?.min
+    const max = args?.max
+    const float = args?.float
     if (!float && Number.isFinite(actual) && !Number.isInteger(actual)) {
       return `Expected integer, got "${actual}"`
     }

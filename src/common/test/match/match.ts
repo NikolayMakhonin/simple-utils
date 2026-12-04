@@ -142,5 +142,11 @@ export function matchNested<T>(
     const result = expected.match(actual)
     return createMatchResult(actual, expected, result)
   }
-  return createMatchResultBoolean(actual, expected, actual === expected)
+  // Compares as Set does, by SameValueZero.
+  // NaN matches NaN, and -0 matches 0
+  return createMatchResultBoolean(
+    actual,
+    expected,
+    actual === expected || (actual !== actual && expected !== expected),
+  )
 }

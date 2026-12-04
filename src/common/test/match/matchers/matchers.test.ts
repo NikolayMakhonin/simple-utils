@@ -1,16 +1,25 @@
 import { describe, it, expect } from 'vitest'
 import { match } from '../match'
 import {
+  matchAnd,
+  matchAndPipe,
   matchArray,
   matchArrayBuffer,
   matchConstructor,
   matchDeep,
   matchEnum,
   matchInstanceOf,
+  matchIs,
+  matchIsNonStrict,
   matchNumber,
+  matchOr,
+  matchOrPipe,
+  matchRange,
+  matchRangeDate,
   matchRef,
   matchString,
   matchUuid,
+  type MatchRangeOptions,
 } from './matchers'
 import { MatcherArray } from './MatcherArray'
 import type { MatchNumberArgs } from './MatcherNumber'
@@ -203,7 +212,7 @@ describe('matchNumber', () => {
     test(null, null, false)
     test('1', null, false)
     test(1, null, true)
-    test(1.5, null, true)
+    test(1.5, null, false)
     test(NaN, null, false)
     test(Infinity, null, false)
     test(1, { float: false }, true)
@@ -331,5 +340,57 @@ describe('matchConstructor', () => {
     test({}, false)
     test(null, false)
     test(undefined, false)
+  })
+})
+
+describe('matchIs', () => {
+  it('NaN matches NaN in both modes, and -0 matches 0', () => {
+    expect(match(NaN, matchIs(NaN)).result).toBe(true)
+    expect(match(NaN, matchIsNonStrict(NaN)).result).toBe(true)
+    expect(match(-0, matchIs(0)).result).toBe(true)
+  })
+})
+
+describe('matchOr and matchAnd', () => {
+  it('an empty list matches as Array.prototype.some and every do', () => {
+    expect(match(1, matchOr<number>()).result).toBe(false)
+    expect(match(1, matchOrPipe<number>()).result).toBe(false)
+    expect(match(1, matchAnd<number>()).result).toBe(true)
+    expect(match(1, matchAndPipe<number>()).result).toBe(true)
+  })
+})
+
+describe('matchRange', () => {
+  function test(
+    actual: unknown,
+    options: MatchRangeOptions | null,
+    result: boolean,
+  ) {
+    expect(match(actual, matchRange(options)).result).toBe(result)
+  }
+
+  it('base', () => {
+    test([5, 10], null, true)
+    test([10, 5], null, false)
+    test([5.5, 10], null, false)
+    test([5.5, 10], { common: { float: true } }, true)
+    test([5, 10], { common: { min: 0, max: 100 } }, true)
+    test([5, 200], { common: { min: 0, max: 100 } }, false)
+    test([5, 10], { from: { min: 6 } }, false)
+    test([5, 10], { to: { max: 9 } }, false)
+    test([5, 10], { common: { min: 6 }, from: { min: 0 } }, true)
+    test([null, 10], null, false)
+    test([null, 10], { from: { optional: true } }, true)
+  })
+})
+
+describe('matchRangeDate', () => {
+  it('checks its bounds from 2020-01-01 to 15 minutes after the call', () => {
+    const date = Date.now()
+    const date2019 = new Date(2019, 0, 1).getTime()
+    const dateHourLater = date + 60 * 60 * 1000
+    expect(match([date - 1000, date], matchRangeDate()).result).toBe(true)
+    expect(match([date2019, date], matchRangeDate()).result).toBe(false)
+    expect(match([date, dateHourLater], matchRangeDate()).result).toBe(false)
   })
 })

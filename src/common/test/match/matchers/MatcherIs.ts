@@ -13,7 +13,11 @@ export type MatchIsArgs<T> = MatcherArgs<T> & {
 export class MatcherIs<T> extends Matcher<T, MatchIsArgs<T>> {
   match(actual: T): MatchResult3 {
     const { expected, nonStrict } = this._args
-
+    // NaN matches NaN, as in a Set, which compares by SameValueZero,
+    // and as match compares a plain expected value
+    if (actual !== actual && expected !== expected) {
+      return true
+    }
     return nonStrict ? actual == expected : actual === expected
   }
 
