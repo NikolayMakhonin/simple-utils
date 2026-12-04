@@ -1,5 +1,11 @@
-import { ChildProcess, spawn } from 'child_process'
+import { type ChildProcess, spawn } from 'child_process'
 
+/**
+ * Plays a short beep of the system and resolves when it ends.
+ * On Linux it runs the program beep, which most distributions do not install,
+ * so there it rejects unless beep is installed and works.
+ * It rejects on platforms other than macOS, Linux, and Windows
+ */
 export async function nodeBeep(): Promise<void> {
   let child: ChildProcess
 
@@ -25,9 +31,13 @@ export async function nodeBeep(): Promise<void> {
 
   await new Promise<void>((resolve, reject) => {
     child.on('error', reject)
-    child.on('close', code => {
+    child.on('close', (code, signal) => {
       if (code !== 0) {
-        reject(new Error(`[nodeBeep] Beep process exited with code ${code}`))
+        reject(
+          new Error(
+            `[nodeBeep] Beep process exited with ${code != null ? 'code ' + code : 'signal ' + signal}`,
+          ),
+        )
       } else {
         resolve()
       }

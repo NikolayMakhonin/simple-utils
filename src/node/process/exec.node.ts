@@ -14,10 +14,10 @@ describe('exec', () => {
     },
   )
 
-  it('rejects with the command, the exit code, and the stderr of a failed command', async () => {
-    const command = `node -e "process.stderr.write('stderr text'); process.exit(3)"`
+  it('rejects with the command, the exit code, the stdout, and the stderr of a failed command', async () => {
+    const command = `node -e "process.stdout.write('stdout text'); process.stderr.write('stderr text'); process.exit(3)"`
     await expect(exec(command)).rejects.toThrow(
-      `[exec] command (${command}) exited with code 3\nstderr:\nstderr text\n`,
+      `[exec] command (${command}) exited with code 3\nstdout:\nstdout text\n\nstderr:\nstderr text\n`,
     )
   })
 })

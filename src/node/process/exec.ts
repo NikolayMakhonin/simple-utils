@@ -1,10 +1,18 @@
 import { spawn, type SpawnOptions } from 'child_process'
 
-export function exec(command: string, params: SpawnOptions = {}) {
+/**
+ * Like the promise form of exec of child_process, but resolves with the stdout
+ * alone, decoded as UTF-8, and takes the options of spawn, with shell on by default.
+ * The output has no size limit, unlike maxBuffer of exec.
+ * For an exit code other than 0, or an end by a signal, it rejects with an error
+ * whose message holds the command, the code or the signal, the stdout, and the stderr.
+ * The option stdio must keep stdout and stderr as pipes, because exec reads both
+ */
+export function exec(command: string, options?: null | SpawnOptions) {
   return new Promise<string>((resolve, reject) => {
     const proc = spawn(command, {
       shell: true,
-      ...params,
+      ...options,
     })
 
     const chunks: Buffer[] = []
@@ -31,6 +39,7 @@ export function exec(command: string, params: SpawnOptions = {}) {
         reject(
           new Error(
             `[exec] command (${command}) exited with ${code != null ? 'code ' + code : 'signal ' + signal}` +
+              `\nstdout:\n${result}\n` +
               `\nstderr:\n${stderr}\n`,
           ),
         )
