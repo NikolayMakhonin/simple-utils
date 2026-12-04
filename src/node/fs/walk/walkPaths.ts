@@ -24,6 +24,15 @@ type WalkPathOptionsCommon = {
   log?: null | WalkPathLogOptions
   handlePath?: null | WalkPathHandlePath
   handleError?: null | WalkPathHandleError
+  /**
+   * Gets the absolute path of each item before the walk reads the item.
+   * With true the walk includes the item, and with false it skips the item
+   * with everything inside it.
+   * With null it includes a folder, or a link that the walk follows,
+   * exclusively when it holds an included item, and skips any other item.
+   * The items inside a folder get results of their own.
+   * Without matchPath the walk includes every item
+   */
   matchPath?: null | MatchPath
 }
 
@@ -56,14 +65,21 @@ export type WalkPathHandlePathArg = {
   path: string
   stat: fs.Stats
   itemStat: WalkPathStat
+  /**
+   * The totals of the items of the same folder counted so far,
+   * or of the given paths at level 0
+   */
   totalStat: WalkPathStat
   abortSignal: IAbortSignalFast
 }
 
 /**
- * Handler function for processing each discovered path.
- * @param arg - The path processing arguments
- * @returns boolean - true to include this item in totalStat, false to exclude it
+ * Called for each item that the walk includes,
+ * for a folder after the items inside it, so that itemStat holds their totals.
+ * @returns true to count the item in the totals of the walk, false to leave it out.
+ * A result of false cannot skip the items inside a folder,
+ * because they are handled before it.
+ * The option matchPath can skip a folder with everything inside it
  */
 export type WalkPathHandlePath = (
   arg: WalkPathHandlePathArg,
@@ -251,7 +267,7 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
       walkedIds.add(itemId)
 
       let itemStat: WalkPathStat = {
-        totalSize: stat.size,
+        totalSize: stat.isDirectory() ? 0 : stat.size,
         maxFileDateModified: stat.isDirectory() ? 0 : stat.mtimeMs,
         countFiles: 0,
         countDirs: 0,
@@ -265,17 +281,14 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
 
       if (stat.isSymbolicLink()) {
         if (walkLinks) {
-          const link: string = (await poolRunWait({
+          const link = await poolRunWait({
             pool,
             func: () =>
-              fs.promises
-                .readlink(resolvedItemPath)
-                .catch(_handleError)
-                .then(link => link ?? null),
+              fs.promises.readlink(resolvedItemPath).catch(_handleError),
             count: 1,
             priority: _priority,
             abortSignal: abortSignalCombined,
-          })) as string
+          })
 
           if (link) {
             // A relative target counts from the folder of the link read here.

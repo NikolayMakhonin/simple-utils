@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
+import * as path from 'path'
 import { walkPaths } from './walkPaths'
 
 const DIR_TMP = '-tmp/-test/walkPaths'
@@ -10,6 +11,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await fs.promises.rm(DIR_TMP, { recursive: true, force: true })
 })
 
@@ -44,5 +46,28 @@ describe('walkPaths', () => {
         log: { handleLog: () => Promise.reject(error) },
       }),
     ).rejects.toBe(error)
+  })
+
+  it('a folder whose read fails with a handled error adds no size of its own', async () => {
+    await fs.promises.mkdir(DIR_TMP + '/dir')
+    const dirPath = path.resolve(DIR_TMP + '/dir')
+    // A folder entry has the size 4096 on most file systems of Linux and 0 on NTFS
+    const lstat = fs.promises.lstat
+    vi.spyOn(fs.promises, 'lstat').mockImplementation(async filePath => {
+      const stat = await lstat(filePath)
+      if (filePath === dirPath) {
+        stat.size = 4096
+      }
+      return stat
+    })
+    vi.spyOn(fs.promises, 'readdir').mockRejectedValue(
+      Object.assign(new Error('[test] access denied'), { code: 'EACCES' }),
+    )
+    const result = await walkPaths({
+      paths: [dirPath],
+      handleError: err => err.code === 'EACCES',
+    })
+    expect(result.countDirs).toBe(1)
+    expect(result.totalSize).toBe(0)
   })
 })

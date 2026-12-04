@@ -38,8 +38,7 @@ export type CreateMatchPathOptions = {
  * Matches paths by globs, where a later glob that matches a path overrides
  * an earlier one, as in .gitignore. Each glob is a glob of picomatch,
  * relative to rootDir when it is given. So `*.log` matches only at the top,
- * while the same line of a .gitignore file matches at any depth.
- * loadGlobs converts the lines of such a file into the globs of this function
+ * while the same line of a .gitignore file matches at any depth
  */
 export function createMatchPath({
   globs,
