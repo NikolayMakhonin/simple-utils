@@ -29,4 +29,11 @@ describe('ClockDateMock', () => {
     expect(clockDateMock.value()).toBe(1050)
     expect(clockDateMock.valueUnique()).toBe(1051)
   })
+
+  it('errors', () => {
+    const clockDateMock = new ClockDateMock()
+    expect(() => clockDateMock.setValue(NaN)).toThrow(
+      '[ClockDateMock][setValue] date (NaN) should be a finite number',
+    )
+  })
 })

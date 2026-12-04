@@ -48,6 +48,11 @@ export class ClockDateReal implements IClockDate {
    */
   updateDate(range: NumberRange): void {
     const [from, to] = range
+    if (!(Number.isFinite(from) && Number.isFinite(to) && from <= to)) {
+      throw new Error(
+        `[ClockDateReal][updateDate] range ([${from}, ${to}]) should hold two finite numbers with from <= to`,
+      )
+    }
     const date = this.value()
     this.#setValue(date < from || date > to ? (from + to) / 2 : date)
     this.#dateMinimum = from

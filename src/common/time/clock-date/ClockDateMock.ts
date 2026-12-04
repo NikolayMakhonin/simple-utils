@@ -18,6 +18,11 @@ export class ClockDateMock implements IClockDate {
   }
 
   setValue(date: number): void {
+    if (!Number.isFinite(date)) {
+      throw new Error(
+        `[ClockDateMock][setValue] date (${date}) should be a finite number`,
+      )
+    }
     this.#dateSet = date
     this.#timeSet = this.#clockTime.value()
   }

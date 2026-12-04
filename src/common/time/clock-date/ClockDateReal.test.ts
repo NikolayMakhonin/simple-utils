@@ -122,5 +122,11 @@ describe('ClockDateReal', () => {
     expect(() => clockDateReal.updateOffset(0, Infinity)).toThrow(
       /dateMinimum \(Infinity\) should be a finite number or null/,
     )
+    expect(() => clockDateReal.updateDate([NaN, 0])).toThrow(
+      /range \(\[NaN, 0\]\) should hold two finite numbers with from <= to/,
+    )
+    expect(() => clockDateReal.updateDate([2, 1])).toThrow(
+      /range \(\[2, 1\]\) should hold two finite numbers with from <= to/,
+    )
   })
 })
