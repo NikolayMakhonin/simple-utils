@@ -137,6 +137,8 @@ function applyExcludeFiltersToPages(
  * an empty object when there are none.
  * `init` opens `about:blank` in its page,
  * and `handlePage` adds a style that stops animations and transitions to its page.
+ * `init` must run before `handlePage` and `end`, because it loads the expected result.
+ * Without it, `end` takes the expected result for missing and overwrites it.
  */
 export function createPagesElementsChangesTest({
   actualResultFile,

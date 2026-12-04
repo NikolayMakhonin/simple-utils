@@ -5,7 +5,7 @@ import type { TElement, TGetAllElementsArgs, TNameValue, TStyle } from './types'
  * passed to page.evaluate, because it reads document and getComputedStyle there.
  * Each element gets its tag, its selector through its ancestors, its classes,
  * its attributes, and the computed styles of itself and of ::before and ::after
- * that differ from defaultStyle, with the filters applied.
+ * that differ from defaultStyle, without custom properties, with the filters applied.
  * With shouldEqualResult it keeps exclusively what equals that snapshot
  */
 export function getAllElements(args: TGetAllElementsArgs) {
@@ -65,6 +65,12 @@ export function getAllElements(args: TGetAllElementsArgs) {
     const result: [string, string][] = []
     for (let i = 0, len = style.length; i < len; i++) {
       const name = style[i]
+      // Custom properties are left out. Every element inherits the variables of the page,
+      // so they would repeat in the snapshot of each element,
+      // while the styles that use them show their changes
+      if (name.startsWith('--')) {
+        continue
+      }
       if (excludeStyles && excludeStyles[name]) {
         continue
       }
