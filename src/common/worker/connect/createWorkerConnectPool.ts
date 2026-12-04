@@ -17,12 +17,16 @@ export type WorkerConnectPoolOptions = {
    * otherwise the first messages may be lost.
    */
   createWorker: (index: number) => PromiseLikeOrValue<IWorker>
-  /** The most workers that the pool creates */
+  /** The most workers that the pool creates, an integer >= 1 */
   maxCount: number
 }
 
 export type WorkerConnectPool = {
   connect: WorkerConnect
+  /**
+   * Ends every worker of the pool and the connections that they hold.
+   * A later connection starts a new worker
+   */
   terminate(): Promise<void>
 }
 
@@ -61,6 +65,11 @@ type PoolConnection = {
 export function createWorkerConnectPool(
   options: WorkerConnectPoolOptions,
 ): WorkerConnectPool {
+  if (!Number.isInteger(options.maxCount) || options.maxCount < 1) {
+    throw new Error(
+      `[createWorkerConnectPool] maxCount (${options.maxCount}) should be an integer >= 1`,
+    )
+  }
   const workers: PoolWorker[] = []
 
   function getWorker(): PoolWorker {

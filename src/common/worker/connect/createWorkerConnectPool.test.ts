@@ -225,6 +225,22 @@ describe('createWorkerConnectPool', () => {
     await pool.terminate()
     expect(terminateErrors).toStrictEqual([workerError, undefined])
   })
+
+  it('errors', () => {
+    function createPool(maxCount: number) {
+      return () =>
+        createWorkerConnectPool({
+          maxCount,
+          createWorker: index => new WorkerMock(index, [], []),
+        })
+    }
+    expect(createPool(0)).toThrow(
+      '[createWorkerConnectPool] maxCount (0) should be an integer >= 1',
+    )
+    expect(createPool(1.5)).toThrow('maxCount (1.5)')
+    expect(createPool(NaN)).toThrow('maxCount (NaN)')
+    expect(createPool(Infinity)).toThrow('maxCount (Infinity)')
+  })
 })
 
 /**
