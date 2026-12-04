@@ -20,14 +20,19 @@ export type GetPageHttpErrorsArgs = {
   timeouts?: null | GetPageHttpErrorsTimeouts
 }
 
+/**
+ * Gives the resources of the page that failed to load, each with its status or error,
+ * or null when none failed.
+ * A resource whose entry of the Performance API holds no status, such as the page itself,
+ * is fetched again with HEAD exclusively in Chromium, and is not checked in other browsers
+ */
 export async function getPageHttpErrors({
   page,
   urlFilters,
   timeouts,
 }: GetPageHttpErrorsArgs): Promise<UrlWithError[] | undefined | null> {
-  if (!timeouts) {
-    timeouts = {}
-  }
+  // A copy, so that the defaults below never change the object of the caller
+  timeouts = { ...timeouts }
   if (!timeouts.downloadInternal) {
     timeouts.downloadInternal = 10 * 1000
   }
@@ -90,7 +95,7 @@ export async function getPageHttpErrors({
                   if ((resource as any).responseStatus >= 400) {
                     return Promise.resolve({
                       url: resource.name,
-                      error: (resource as any).responseStatus,
+                      error: String((resource as any).responseStatus),
                     })
                   }
                   return null

@@ -2,6 +2,13 @@ import type { Page } from 'playwright'
 import type { OnError } from './types'
 import { getStackTrace } from 'src/common/debug/stack-trace/getStackTrace'
 
+/**
+ * Calls onError for each error of the page from its next navigation on:
+ * an error that its scripts do not catch, a rejection that they do not handle,
+ * and each call of console.error and console.warn.
+ * The error has the stack of the call of subscribeJsErrors.
+ * The option filter can leave an error out, and an error of filter itself is reported
+ */
 export async function subscribeJsErrors({
   page,
   filter,
