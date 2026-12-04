@@ -1,5 +1,13 @@
 import type { TElement, TGetAllElementsArgs, TNameValue, TStyle } from './types'
 
+/**
+ * Takes a snapshot of the elements of the current document. It runs inside the page,
+ * passed to page.evaluate, because it reads document and getComputedStyle there.
+ * Each element gets its tag, its selector through its ancestors, its classes,
+ * its attributes, and the computed styles of itself and of ::before and ::after
+ * that differ from defaultStyle, with the filters applied.
+ * With shouldEqualResult it keeps exclusively what equals that snapshot
+ */
 export function getAllElements(args: TGetAllElementsArgs) {
   function nameValueToObject(nameValue: [string, string][]): TNameValue {
     return nameValue
