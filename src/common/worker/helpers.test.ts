@@ -40,3 +40,32 @@ describe('deserializeError', () => {
     expect(result.message).toBe('msg')
   })
 })
+
+describe('serializeError', () => {
+  it('an error crosses a structured clone without its properties that the clone cannot take', () => {
+    const error: any = new Error('msg')
+    error.code = 5
+    error.callback = () => {}
+    const result = deserializeError(structuredClone(serializeError(error)))
+    expect(result).toBeInstanceOf(Error)
+    expect(result.message).toBe('msg')
+    expect(result.code).toBe(5)
+    expect(result.callback).toBeUndefined()
+  })
+
+  it('an error whose cause a structured clone cannot take crosses as an error built from its props', () => {
+    const error: any = new Error('msg', { cause: () => {} })
+    error.code = 5
+    const result = deserializeError(structuredClone(serializeError(error)))
+    expect(result).toBeInstanceOf(Error)
+    expect(result.message).toBe('msg')
+    expect(result.code).toBe(5)
+    expect(result.stack).toBe(error.stack)
+  })
+
+  it('a thrown value that a structured clone cannot take crosses as its text', () => {
+    function thrown() {}
+    const result = deserializeError(structuredClone(serializeError(thrown)))
+    expect(result).toBe(String(thrown))
+  })
+})

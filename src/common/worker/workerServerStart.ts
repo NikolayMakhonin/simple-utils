@@ -26,34 +26,39 @@ export function workerServerRegister(handlers: WorkerServerRegisterOptions) {
   }
 }
 
+/**
+ * Like listen of a server, serves the connections that connectors request
+ * from this thread, by the handlers of workerServerRegister.
+ * Call it once per thread. Each call adds a listener of the messages of the thread.
+ * With two listeners, each connection is served twice
+ */
 export function workerServerStart() {
-  function onMessage(data: WorkerConnectRequest) {
+  function onMessage(data: WorkerConnectRequest | null | undefined) {
+    // The channel can also carry the messages of other code, such as null,
+    // for which a read of a field would throw
+    if (data?.type !== 'connect') {
+      return
+    }
     const {
-      type,
       connectionName,
       messagePort,
       clockDateRealOffset,
       clockDateRealDateMinimum,
     } = data
-    if (type === 'connect') {
-      if (clockDateRealOffset != null) {
-        clockDateReal.updateOffset(
-          clockDateRealOffset,
-          clockDateRealDateMinimum,
-        )
-      }
-      const handler = workerServerHandlers.get(connectionName)
-      if (!handler) {
-        refuseWorkerConnection(
-          messagePort,
-          new Error(
-            `[workerServerStart] no handler for connectionName ${connectionName}`,
-          ),
-        )
-        return
-      }
-      handler(messagePort)
+    if (clockDateRealOffset != null) {
+      clockDateReal.updateOffset(clockDateRealOffset, clockDateRealDateMinimum)
     }
+    const handler = workerServerHandlers.get(connectionName)
+    if (!handler) {
+      refuseWorkerConnection(
+        messagePort,
+        new Error(
+          `[workerServerStart] no handler for connectionName ${connectionName}`,
+        ),
+      )
+      return
+    }
+    handler(messagePort)
   }
 
   // Checks self instead of isWebWorker(), because a page also has self.

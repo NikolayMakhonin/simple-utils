@@ -29,18 +29,47 @@ export function serializeError(error: any): ErrorSerialized {
         ? ErrorSerializedType.abort
         : ErrorSerializedType.generic
 
+  if (!(error instanceof Error)) {
+    return {
+      type,
+      // A thrown value that a structured clone cannot take, such as a function,
+      // goes as its text, because postMessage would throw for it
+      error: canStructuredClone(error) ? error : String(error),
+      props: void 0,
+    }
+  }
+
+  const props: Record<string, unknown> = {}
+  for (const key in error) {
+    if (Object.prototype.hasOwnProperty.call(error, key)) {
+      const value = error[key]
+      // A property that a structured clone cannot take, such as a function,
+      // stays behind. With it, postMessage would throw,
+      // and the error would not reach the other side
+      if (canStructuredClone(value)) {
+        setOwnProperty(props, key, value)
+      }
+    }
+  }
+  props.name = error.name
+  props.message = error.message
+  props.stack = error.stack
+
   return {
     type,
-    error,
-    props:
-      error instanceof Error
-        ? {
-            ...error,
-            name: error.name,
-            message: error.message,
-            stack: error.stack,
-          }
-        : void 0,
+    // A structured clone also takes the cause of an error, which can hold a function.
+    // Without the error, deserializeError builds an error from props
+    error: canStructuredClone(error) ? error : null,
+    props,
+  }
+}
+
+function canStructuredClone(value: unknown): boolean {
+  try {
+    structuredClone(value)
+    return true
+  } catch {
+    return false
   }
 }
 
