@@ -19,6 +19,7 @@ import {
 import { serializeError } from '../helpers'
 import { WorkerServer, WorkerServerStatus } from '../WorkerServer'
 import { Subject } from 'src/common/rx'
+import { emitHandlingErrors } from './emitHandlingErrors'
 
 export type CreateWorkerFunctionServerOptions<
   Input,
@@ -133,7 +134,11 @@ export function createWorkerFunctionServer<
               )
               break
             case WorkerFunctionRequestType.event:
-              eventBus.emit(event.data.data.data)
+              // An error of a listener of the function ends its call with that error,
+              // as an error of the function does.
+              // Thrown into the code that receives the messages of the connection,
+              // it would be an error that nothing catches, which fails every call of the worker
+              emitHandlingErrors(eventBus, event.data.data.data, closeWithError)
               break
             default:
               closeWithError(
@@ -171,10 +176,10 @@ export function createWorkerFunctionServer<
     })
 
     /**
-     * Ends the connection at a request that the protocol does not allow,
-     * after which the call cannot go on
+     * Sends the error to the client, aborts the function,
+     * and closes the connection, after which the call cannot go on
      */
-    function closeWithError(error: Error): void {
+    function closeWithError(error: unknown): void {
       if (server.status !== WorkerServerStatus.closed) {
         server.emit({
           type: WorkerServerResponseType.error,

@@ -12,6 +12,7 @@ import type {
   WorkerFunctionTestOutput,
 } from './types'
 import { workerServerRegister, workerServerStart } from '../workerServerStart'
+import type { WorkerEventFire } from '../types'
 import { delay } from 'src/common/async/wait/delay'
 
 const workerId = Math.random().toString(36).substring(2)
@@ -99,10 +100,31 @@ const fatal = createWorkerFunctionServer<null, null>({
   },
 })
 
+/**
+ * Throws from its listener of the events of the client, and waits for the end of its call,
+ * so that exclusively the error of the listener ends the call
+ */
+const listenerThrows = createWorkerFunctionServer<
+  null,
+  null,
+  WorkerEventFire<null>,
+  never
+>({
+  func({ eventBus, abortSignal }) {
+    eventBus.subscribe(() => {
+      throw new Error('[test] listener')
+    })
+    return new Promise<never>((_resolve, reject) => {
+      abortSignal.subscribe(reject)
+    })
+  },
+})
+
 workerServerRegister({
   sum,
   busy,
   fatal,
+  listenerThrows,
 })
 
 workerServerStart()

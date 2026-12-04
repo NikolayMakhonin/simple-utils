@@ -29,6 +29,7 @@ import {
   type WorkerConnect,
   type WorkerError,
   WorkerErrorType,
+  type WorkerEventFire,
 } from './types'
 import { WorkerClient } from './WorkerClient'
 import { createConnectDirect } from './-test/createConnectDirect'
@@ -435,5 +436,42 @@ describe('workerFunction', { timeout: 60 * 1000 }, () => {
     const busy = createBusy(pool.connect)
     await busy({ data: { data: { holdTime: 0 } }, abortSignal }).end()
     expect(abortSignal.subscriptionCount).toBe(0)
+  })
+
+  it('an error of a listener of the function ends its call with that error, and the worker serves the next call', async () => {
+    const poolSingle = createWorkerConnectPool({
+      createWorker: createTestWorker,
+      maxCount: 1,
+    })
+    try {
+      const busy = createBusy(poolSingle.connect)
+      const listenerThrows = createWorkerFunctionClient<
+        null,
+        null,
+        WorkerEventFire<null>,
+        never
+      >({ connect: poolSingle.connect, connectionName: 'listenerThrows' })
+      const resultBefore = await busy({ data: { data: { holdTime: 0 } } }).end()
+      const call = listenerThrows({ data: { data: null } })
+      await call.start()
+      call.emit({ type: 'event', data: { data: null } })
+      await expect(call.end()).rejects.toThrow('[test] listener')
+      const resultAfter = await busy({ data: { data: { holdTime: 0 } } }).end()
+      expect(resultAfter.data.workerId).toBe(resultBefore.data.workerId)
+    } finally {
+      await poolSingle.terminate()
+    }
+  })
+
+  it('an error of a listener of the call ends the call with that error', async () => {
+    const call = sum({
+      data: {
+        data: { a: 1, b: 2, steps: TOTAL_STEPS, stepTime: STEP_TIME },
+      },
+    })
+    call.subscribe(() => {
+      throw new Error('[test] listener of the call')
+    })
+    await expect(call.end()).rejects.toThrow('[test] listener of the call')
   })
 })

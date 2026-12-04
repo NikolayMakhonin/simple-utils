@@ -24,6 +24,7 @@ import {
 } from '../types'
 import { type IWorkerClient, WorkerClient } from '../WorkerClient'
 import { type Listener, Subject } from 'src/common/rx'
+import { emitHandlingErrors } from './emitHandlingErrors'
 import type { PromiseOrValue, Unsubscribe } from 'src/common/types'
 
 export type CreateWorkerFunctionClientOptions = {
@@ -119,7 +120,9 @@ export class WorkerFunctionCall<
     })
     this.#resolveEnd = resolveEnd!
     this.#rejectEnd = rejectEnd!
-    // Prevent unhandled rejection in case the caller doesn't run end()
+    // A caller gets the rejection of the call from end(), also when it calls end()
+    // after the call has failed. Until then the rejection must not count as unhandled,
+    // which ends a Node.js process by default
     this.#endPromise.catch(EMPTY_FUNC)
   }
 
@@ -134,7 +137,7 @@ export class WorkerFunctionCall<
     this.#completed = true
     this.#unsubscribeAbort?.()
     this.#abortController.abort()
-    this.#client.close().catch(EMPTY_FUNC)
+    void this.#client.close()
     this.#resolveEnd(data)
   }
 
@@ -145,7 +148,7 @@ export class WorkerFunctionCall<
     this.#completed = true
     this.#unsubscribeAbort?.()
     this.#abortController.abort(reason)
-    this.#client.close().catch(EMPTY_FUNC)
+    void this.#client.close()
     this.#rejectEnd(reason)
   }
 
@@ -169,7 +172,12 @@ export class WorkerFunctionCall<
               })
               break
             case WorkerFunctionResponseType.event:
-              this.#events.emit(response.data)
+              // An error of a listener of the call ends the call with that error.
+              // Thrown into the code that receives the messages of the connection,
+              // it would be an error that nothing catches, while the call went on
+              emitHandlingErrors(this.#events, response.data, error => {
+                this.onReject(error)
+              })
               break
             default:
               this.onReject(
