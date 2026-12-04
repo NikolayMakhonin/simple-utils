@@ -70,4 +70,16 @@ describe('walkPaths', () => {
     expect(result.countDirs).toBe(1)
     expect(result.totalSize).toBe(0)
   })
+
+  it('rejects for a given path that does not exist, unless handleError handles it', async () => {
+    const missingPath = DIR_TMP + '/missing'
+    await expect(walkPaths({ paths: [missingPath] })).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    const result = await walkPaths({
+      paths: [missingPath],
+      handleError: err => err.code === 'ENOENT',
+    })
+    expect(result.countFiles + result.countDirs + result.countLinks).toBe(0)
+  })
 })

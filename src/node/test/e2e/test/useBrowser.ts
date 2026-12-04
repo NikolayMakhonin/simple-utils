@@ -1,5 +1,6 @@
 import { Browser, BrowserType, LaunchOptions } from 'playwright'
 import type { PromiseLikeOrValue } from 'src/common/types/common'
+import { delayOnErrorWait } from './delayOnError'
 
 export function useBrowser<T = void>({
   browserType,
@@ -15,6 +16,9 @@ export function useBrowser<T = void>({
     try {
       return await func(browser)
     } finally {
+      // A delay on error keeps the page of a failed test open,
+      // which a close of the browser would end at once
+      await delayOnErrorWait()
       await browser.close()
     }
   }

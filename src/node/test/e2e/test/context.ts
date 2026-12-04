@@ -7,18 +7,6 @@ import { delayOnErrorCall } from './delayOnError'
  * @see setPlaywrightPriorityLow
  * @see contextClose
  * @see contextCloseOnError
- *
- * Usage:
- * ```ts
- * const context = await contextCreate(browser, options)
- * try {
- *   // do something with context
- *   contextClose(context)
- * } catch (err) {
- *   await contextCloseOnError(context)
- *   throw err
- * }
- * ```
  */
 export async function contextCreate(
   browser: Browser,
@@ -40,7 +28,9 @@ export async function contextClose(context: BrowserContext) {
 }
 
 /**
- * Close context with delay if any error happened
+ * Closes the context after a failed test. With a delay on error set,
+ * it returns at once and closes the context after the delay,
+ * so that the page stays open for a look while the error is reported
  *
  * @see delayOnErrorSet
  * @see contextCreate
@@ -49,7 +39,18 @@ export async function contextClose(context: BrowserContext) {
 export async function contextCloseOnError(context: BrowserContext) {
   const delayPromise = delayOnErrorCall()
   if (delayPromise) {
-    void delayPromise.finally(() => context.close())
+    void delayPromise.finally(() =>
+      context.close().catch(error => {
+        // A browser that closes after the delay closes the context too,
+        // and the close of the context then rejects
+        if (context.browser()?.isConnected()) {
+          console.error(
+            '[test][contextCloseOnError] the context did not close',
+            error,
+          )
+        }
+      }),
+    )
   } else {
     await context.close()
   }

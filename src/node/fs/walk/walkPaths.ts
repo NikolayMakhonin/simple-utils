@@ -16,6 +16,12 @@ import { type MatchPath } from 'src/node/fs/glob/createMatchPath'
 
 // TODO: write doc comments
 type WalkPathOptionsCommon = {
+  /**
+   * The files and folders to walk, resolved against the current folder
+   * and taken as they are, without globs.
+   * One that does not exist rejects the walk with its ENOENT,
+   * unless handleError returns true for that error
+   */
   paths: string[]
   walkLinks?: null | boolean
   abortSignal?: null | IAbortSignalFast
@@ -141,13 +147,15 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
   const handlePath = options.handlePath
   const matchPath = options.matchPath
 
-  async function _handleError(err: any) {
+  async function _handleError(err: any, isGivenPath?: null | boolean) {
     if (handleError) {
       if (await handleError(err)) {
         return undefined
       }
     }
-    if (walkPathHandleErrorDefault(err)) {
+    // A given path that does not exist is a mistake of the caller,
+    // while an item can disappear from a folder during the walk
+    if (!isGivenPath && walkPathHandleErrorDefault(err)) {
       return undefined
     }
     throw err
@@ -239,13 +247,18 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
       /** Original item path before resolving symbolic links */
       originalItemPath?: null | string,
     ): Promise<WalkPathStat | null> {
+      // An item of paths, as opposed to an item inside a folder or the target of a link
+      const isGivenPath = level === 0 && !originalItemPath
       if (!originalItemPath) {
         originalItemPath = resolvedItemPath
       }
 
       const stat = await poolRunWait({
         pool,
-        func: () => fs.promises.lstat(resolvedItemPath).catch(_handleError),
+        func: () =>
+          fs.promises
+            .lstat(resolvedItemPath)
+            .catch(err => _handleError(err, isGivenPath)),
         count: 1,
         priority: priorityCreate(index, priorityCreate(1, priority)),
         abortSignal: abortSignalCombined,
