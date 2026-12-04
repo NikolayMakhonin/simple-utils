@@ -3,6 +3,7 @@ import { match } from '../match'
 import {
   matchArray,
   matchArrayBuffer,
+  matchConstructor,
   matchDeep,
   matchEnum,
   matchInstanceOf,
@@ -183,6 +184,10 @@ describe('matchArrayBuffer', () => {
     test(new Uint8Array([0x61, 0x63]), 'ab', false)
     test(new Uint8Array([0xc3, 0xa9]), 'é', true)
   })
+
+  it('a symbol is a mismatch, not an error of the matcher', () => {
+    test(Symbol('x'), null, false)
+  })
 })
 
 describe('matchNumber', () => {
@@ -313,5 +318,18 @@ describe('matchInstanceOf', () => {
   it('a mismatch names the class, also for a symbol', () => {
     expect(getCause({})).toBe('Expected instance of Date')
     expect(getCause(Symbol('x'))).toBe('Expected instance of Date')
+  })
+})
+
+describe('matchConstructor', () => {
+  function test(actual: unknown, result: boolean) {
+    expect(match(actual, matchConstructor(Date)).result).toBe(result)
+  }
+
+  it('base', () => {
+    test(new Date(1), true)
+    test({}, false)
+    test(null, false)
+    test(undefined, false)
   })
 })

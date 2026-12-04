@@ -186,7 +186,9 @@ export function matchTypeOf(expected: Expected<string>) {
 export function matchConstructor<T>(expected: { new (...args: any[]): T }) {
   return matchConvert(
     'constructor',
-    (actual: T) => actual!.constructor,
+    // A null or undefined actual has no constructor.
+    // It is compared as it is, which gives a mismatch in place of a TypeError
+    (actual: T) => (actual == null ? actual : actual.constructor),
     expected,
   )
 }
@@ -482,7 +484,8 @@ export function matchArrayBuffer<
       typeof actual !== 'object' ||
       typeof actual.byteLength !== 'number'
     ) {
-      return `Expected array buffer, got "${actual}"`
+      // String converts a symbol too, for which a template literal throws
+      return `Expected array buffer, got "${String(actual)}"`
     }
     if (expectedBytes == null) {
       return true
