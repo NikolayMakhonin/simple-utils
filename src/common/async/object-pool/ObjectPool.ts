@@ -93,6 +93,11 @@ export type ObjectPoolArgs<TObject extends object> = {
   destroy?: null | ((obj: TObject) => PromiseLikeOrValue<void>)
 }
 
+/**
+ * An object pool whose objects take the slots of pool:
+ * a call holds a slot for each object that it uses,
+ * and the pool keeps at most pool.heldCountMax available objects for reuse
+ */
 export class ObjectPool<TObject extends object>
   implements IObjectPool<TObject>
 {

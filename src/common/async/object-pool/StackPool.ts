@@ -10,6 +10,7 @@ export interface IStackPool<TObject> {
   readonly objects: ReadonlyArray<TObject>
   readonly size: number
 
+  /** Takes up to count objects from the top, fewer when fewer are stored */
   get(count: number): TObject[]
 
   release(objects: TObject[], start?: null | number, end?: null | number): void
