@@ -9,6 +9,10 @@ export async function saveJson(filePath: string, json) {
   })
 }
 
+/**
+ * Reads a JSON file and parses it, or gives null when the file does not exist.
+ * Every other error of the read rejects
+ */
 export async function loadJson(filePath: string) {
   let jsonStr: string
   try {

@@ -4,6 +4,14 @@ import { setOwnProperty } from 'src/common/object/setOwnProperty'
 export const DIFF_OLD = '-'
 export const DIFF_NEW = '+'
 
+/**
+ * Compares two JSON-like values and gives null when they are equal.
+ * For a changed value it gives { '-': old, '+': new }.
+ * For two plain objects it gives an object of the differences of the keys that changed,
+ * and for two arrays the list of the differences of the changed items, without their indexes.
+ * Other objects, such as a Date, are equal exclusively when they are the same object.
+ * handleDiff can replace each difference, or drop it by returning null
+ */
 export function getObjectsDiff(
   valueOld,
   valueNew,
