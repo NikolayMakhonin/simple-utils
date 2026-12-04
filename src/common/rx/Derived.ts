@@ -111,54 +111,7 @@ function startStopNotifier<S extends Stores, T>(
     }
   }
 
-  for (let i = 0, len = sources.length; i < len; i++) {
-    const source = sources[i]
-    if (!isObservable(source)) {
-      values[i] = source
-      continue
-    }
-    // An observable source is pending until its first delivery,
-    // so the computation never runs from a source that delivered nothing
-    isPending[i] = true
-    pendingCount++
-    unsubscribes.push(
-      source.subscribe(
-        value => {
-          values[i] = value
-          if (isPending[i]) {
-            isPending[i] = false
-            pendingCount--
-          }
-          if (isStarted && pendingCount === 0) {
-            run()
-          }
-        },
-        () => {
-          if (!isPending[i]) {
-            isPending[i] = true
-            pendingCount++
-          }
-          invalidate()
-          // Dispose the in-flight async func so no value computed from
-          // a stale source generation reaches downstream
-          if (asyncUnsubscribe != null) {
-            const prevUnsubscribe = asyncUnsubscribe
-            asyncUnsubscribe = null
-            prevUnsubscribe()
-          }
-        },
-      ),
-    )
-  }
-
-  isStarted = true
-  if (pendingCount === 0) {
-    run()
-  } else {
-    invalidate()
-  }
-
-  return () => {
+  function unsubscribeAll() {
     if (unsubscribed) {
       return
     }
@@ -172,6 +125,62 @@ function startStopNotifier<S extends Stores, T>(
     }
     prevUnsubscribe?.()
   }
+
+  try {
+    for (let i = 0, len = sources.length; i < len; i++) {
+      const source = sources[i]
+      if (!isObservable(source)) {
+        values[i] = source
+        continue
+      }
+      // An observable source is pending until its first delivery,
+      // so the computation never runs from a source that delivered nothing
+      isPending[i] = true
+      pendingCount++
+      unsubscribes.push(
+        source.subscribe(
+          value => {
+            values[i] = value
+            if (isPending[i]) {
+              isPending[i] = false
+              pendingCount--
+            }
+            if (isStarted && pendingCount === 0) {
+              run()
+            }
+          },
+          () => {
+            if (!isPending[i]) {
+              isPending[i] = true
+              pendingCount++
+            }
+            invalidate()
+            // Dispose the in-flight async func so no value computed from
+            // a stale source generation reaches downstream
+            if (asyncUnsubscribe != null) {
+              const prevUnsubscribe = asyncUnsubscribe
+              asyncUnsubscribe = null
+              prevUnsubscribe()
+            }
+          },
+        ),
+      )
+    }
+
+    isStarted = true
+    if (pendingCount === 0) {
+      run()
+    } else {
+      invalidate()
+    }
+  } catch (error) {
+    // The subject gets no unsubscribe from a start that throws.
+    // The sources must not stay subscribed without one
+    unsubscribeAll()
+    throw error
+  }
+
+  return unsubscribeAll
 }
 
 /**

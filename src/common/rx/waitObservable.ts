@@ -37,7 +37,15 @@ export function waitObservable<T>(
       if (resolved) {
         return
       }
-      if (!predicate || predicate(value, first)) {
+      let isMatched: boolean | null | undefined
+      // An error of predicate belongs to the waiter, not to the code that emits
+      try {
+        isMatched = !predicate || predicate(value, first)
+      } catch (error) {
+        _reject(error)
+        return
+      }
+      if (isMatched) {
         _resolve(value)
       }
       first = false

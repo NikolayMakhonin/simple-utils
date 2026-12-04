@@ -139,4 +139,19 @@ describe('Subject', () => {
     ])
     unsubscribeRestarted()
   })
+
+  it('a listener that throws on the last value stays unsubscribed', () => {
+    const subject = new Subject<number>({
+      emitLastEvent: true,
+      hasLast: true,
+      last: 1,
+    })
+    const error = new Error('listener error')
+    expect(() =>
+      subject.subscribe(() => {
+        throw error
+      }),
+    ).toThrow(error)
+    expect(subject.hasListeners).toBe(false)
+  })
 })

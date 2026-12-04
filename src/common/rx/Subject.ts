@@ -98,33 +98,7 @@ export class Subject<From = void> implements ISubject<From> {
     if (invalidate != null) {
       this.#invalidates.set(id, invalidate)
     }
-    if (
-      this.#hasLast ||
-      // Even if there is no hasLast we should send something, even undefined
-      (this.#subscribing && this.#actionOnCircular === 'emitLast')
-    ) {
-      listener(this.#last!)
-    }
-    if (invalidate != null && this.#invalidated) {
-      invalidate()
-    }
-    if (
-      this.#startStopNotifier &&
-      this.#listeners.size + this.#listenersAdd.size === 1
-    ) {
-      try {
-        this.#subscribing = true
-        this.#unsubscribeNotifier =
-          this.#startStopNotifier(
-            this.#emit!,
-            this.#update!,
-            this.#invalidate!,
-          ) ?? null
-      } finally {
-        this.#subscribing = false
-      }
-    }
-    return () => {
+    const unsubscribe = () => {
       this.#listeners.delete(id)
       this.#listenersAdd.delete(id)
       this.#invalidates.delete(id)
@@ -141,6 +115,40 @@ export class Subject<From = void> implements ISubject<From> {
         }
       }
     }
+    try {
+      if (
+        this.#hasLast ||
+        // Even if there is no hasLast we should send something, even undefined
+        (this.#subscribing && this.#actionOnCircular === 'emitLast')
+      ) {
+        listener(this.#last!)
+      }
+      if (invalidate != null && this.#invalidated) {
+        invalidate()
+      }
+      if (
+        this.#startStopNotifier &&
+        this.#listeners.size + this.#listenersAdd.size === 1
+      ) {
+        try {
+          this.#subscribing = true
+          this.#unsubscribeNotifier =
+            this.#startStopNotifier(
+              this.#emit!,
+              this.#update!,
+              this.#invalidate!,
+            ) ?? null
+        } finally {
+          this.#subscribing = false
+        }
+      }
+    } catch (error) {
+      // The caller of a subscribe that throws gets no unsubscribe.
+      // The listener must not stay subscribed without one
+      unsubscribe()
+      throw error
+    }
+    return unsubscribe
   }
 
   /** Marks the value as stale and notifies invalidate callbacks */
