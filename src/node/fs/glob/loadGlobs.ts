@@ -8,6 +8,11 @@ import { poolFs } from 'src/node/fs/pools'
 // see CreateMatchPathOptions['globs'] for glob syntax
 export type Glob = {
   value: string
+  /**
+   * With 'pattern', value is a glob of createMatchPath.
+   * With 'file-contains-patterns', value is the path of a file, relative to rootDir,
+   * whose lines are globs of .gitignore, relative to the folder of that file
+   */
   valueType: 'file-contains-patterns' | 'pattern'
   /**
    * exclude like .gitignore by adding ^ prefix to glob.
@@ -58,6 +63,10 @@ export async function loadGlobs(options: LoadGlobsOptions): Promise<string[]> {
       filesContainsGlobs.push(glob)
     } else if (glob.valueType === 'pattern') {
       result.push(glob.exclude ? globExclude(glob.value) : glob.value)
+    } else {
+      throw new Error(
+        `[loadGlobs] valueType (${glob.valueType}) of glob (${glob.value}) should be 'file-contains-patterns' or 'pattern'`,
+      )
     }
   })
   if (filesContainsGlobs.length) {

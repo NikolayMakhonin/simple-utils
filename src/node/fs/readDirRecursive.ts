@@ -17,7 +17,11 @@ function readDir(dir: string, pool?: null | IPool): Promise<Dirent[]> {
 }
 
 /**
- * @return [normalized subPath, Dirent][]
+ * Like fs.promises.readdir with recursive and withFileTypes,
+ * but gives each entry with its path relative to dir, with forward slashes,
+ * and reads the folders through the pool, poolFs by default.
+ * The entries come in no fixed order.
+ * A subfolder that disappears during the read is left out, while a missing dir rejects
  */
 export async function readDirRecursive(
   dir: string,

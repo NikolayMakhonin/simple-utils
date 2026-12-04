@@ -1,11 +1,11 @@
 import { poolRunWait } from 'src/common/async/pool/poolRunWait'
-import { LockerWithId } from 'src/common/async/Locker'
+import { type ILockerWithId, LockerWithId } from 'src/common/async/Locker'
 import { poolFs } from './pools'
 import { pathNormalize } from './pathNormalize'
 import * as path from 'path'
 import type { PromiseLikeOrValue } from 'src/common/types/common'
 
-const fileLocker = new LockerWithId<string>()
+const fileLocker: ILockerWithId<string> = new LockerWithId<string>()
 
 export type FileLockOptions<Result> = {
   filePath: string
@@ -25,13 +25,11 @@ export function fileLock<Result>(
 ): Promise<Result> {
   const { filePath, func } = options
 
-  return fileLocker.lock(
-    pathNormalize(path.resolve(filePath)),
-    () =>
-      poolRunWait({
-        pool: poolFs,
-        count: 1,
-        func,
-      }) as any,
-  ) as Promise<Result>
+  return fileLocker.lock(pathNormalize(path.resolve(filePath)), () =>
+    poolRunWait({
+      pool: poolFs,
+      count: 1,
+      func,
+    }),
+  )
 }

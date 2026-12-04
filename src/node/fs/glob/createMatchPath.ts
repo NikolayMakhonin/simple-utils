@@ -25,14 +25,22 @@ export type CreateMatchPathOptions = {
    *
    * result = exclude ? false : include
    * so the result is null when no glob matched
+   *
+   * A backslash counts as a path separator, as in a path of Windows,
+   * so it cannot escape a special character of a glob
    */
   globs: string[]
   rootDir?: null | string
   noCase?: null | boolean
 }
 
-// TODO: write doc comments
-/** .gitignore-like path matching function */
+/**
+ * Matches paths by globs, where a later glob that matches a path overrides
+ * an earlier one, as in .gitignore. Each glob is a glob of picomatch,
+ * relative to rootDir when it is given. So `*.log` matches only at the top,
+ * while the same line of a .gitignore file matches at any depth.
+ * loadGlobs converts the lines of such a file into the globs of this function
+ */
 export function createMatchPath({
   globs,
   rootDir,

@@ -277,6 +277,15 @@ describe('loadGlobs - New Exclude Syntax Implementation', () => {
       expect(result).toEqual(['*.js', '^*.ts'])
     })
 
+    it('should throw for a valueType that is neither file-contains-patterns nor pattern', async () => {
+      const globs: Glob[] = [
+        { value: '*.js', valueType: 'patterns' as any, exclude: false },
+      ]
+      await expect(loadGlobs({ globs })).rejects.toThrow(
+        "[loadGlobs] valueType (patterns) of glob (*.js) should be 'file-contains-patterns' or 'pattern'",
+      )
+    })
+
     it('should handle empty files gracefully', async () => {
       const globs: Glob[] = [
         {
