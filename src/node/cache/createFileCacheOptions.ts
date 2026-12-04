@@ -15,10 +15,10 @@ import type { CompressGzipOptions } from 'src/common/gzip/compressGzip'
 export function createFileCacheOptions<Input, Value>(options: {
   dir: string
   /**
-   * Temp dir should be on the same device as dir to be meaningful
-   * The cache writes files via atomic rename from tmp to target,
-   * which requires same device.
-   * The temp dir can be shared between multiple cache instances
+   * The folder of the temporary files, which must be on the device of dir.
+   * A file is written there first and then renamed into dir,
+   * which fails with EXDEV between devices.
+   * Several caches can share one tmpDir
    */
   tmpDir: string
   totalSize?: null | NumberRange

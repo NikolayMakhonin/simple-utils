@@ -80,4 +80,18 @@ describe('FileStatStorage', () => {
       hasError: false,
     })
   })
+
+  it('set of a stat with an error throws when no error storage is set', async () => {
+    const statStorage = new FileStatStorage({
+      storages: { value: createStorage() },
+    })
+    await expect(
+      statStorage.set('key', {
+        dateModified: 1,
+        dateUsed: 1,
+        size: 1,
+        hasError: true,
+      }),
+    ).rejects.toThrow('[FileStatStorage][set]')
+  })
 })

@@ -36,7 +36,9 @@ export class FileStatStorage implements IStorageDb<string, CacheStat> {
       ? this.#options.storages.error
       : this.#options.storages.value
     if (storage == null) {
-      return
+      throw new Error(
+        `[FileStatStorage][set] the stat of key (${key}) has an error, while no error storage is set`,
+      )
     }
     const filePath = getFileStoragePath(storage.options, key)
     await poolRunWait({
