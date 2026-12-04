@@ -18,6 +18,13 @@ export type WaitClockTimeMockOptions = {
   awaitsPerIteration?: null | number
 }
 
+/**
+ * Runs the timers of a ClockTimeMock as real time would: it sets the clock to each next timer,
+ * and before each step lets pending code run, as awaitsPerIteration sets.
+ * With a promise, it stops when the promise settles and settles as the promise does.
+ * With an abort signal, it resolves when the signal aborts.
+ * It also stops when no timer is left and no promise waits, or after timeout
+ */
 export async function waitClockTimeMock<T = any>(
   clockTimeMock: ClockTimeMock,
   abortSignalOrPromise: PromiseLike<T>,

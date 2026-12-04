@@ -6,14 +6,22 @@ import {
 } from '@flemist/abort-controller-fast'
 import { type IClock, clockReal } from 'src/common/time/clock'
 
-// TODO: write doc comments
+/** A timeout and an outer abort signal, each of which aborts the operation that takes them */
 export type TimeoutArgs = {
   abortSignal?: null | IAbortSignalFast
+  /** Milliseconds counted by clock. Without it there is no timeout */
   timeout?: null | number
+  /** Counts the timeout. Default: clockReal */
   clock?: null | IClock
 }
 
-// TODO: write doc comments
+/**
+ * Creates an abort controller that aborts with an AbortError when timeout passes,
+ * or with the reason of abortSignal when that signal aborts.
+ * Its abort stops its timer and its subscription to abortSignal,
+ * so abort it when the operation ends.
+ * Without timeout it gives null, and the caller uses abortSignal directly
+ */
 export function timeoutAbortController(
   args: undefined | null | TimeoutArgs,
 ): IAbortControllerFast | null {

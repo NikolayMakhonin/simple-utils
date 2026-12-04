@@ -1,6 +1,11 @@
 import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
 import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
 
+/**
+ * Resolves when no microtasks are left in the queue, a macrotask later.
+ * With an abort signal it rejects when the signal aborts first.
+ * With a promise it settles as soon as the promise settles, if that comes first
+ */
 export function waitMicrotasks(
   abortSignalOrPromise?: null | IAbortSignalFast | PromiseLike<any>,
 ): Promise<void> {

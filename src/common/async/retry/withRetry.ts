@@ -20,6 +20,11 @@ export type WithRetryOptions<T> = {
   | TaskOptionsRepeated<T>
 )
 
+/**
+ * Calls func and calls it again by repeatStrategy, as createTaskRepeated does,
+ * and gives the result of the last call. Without repeatStrategy it calls func once.
+ * An abort of abortSignal between two calls rejects with the reason of the abort
+ */
 export async function withRetry<T>(options: WithRetryOptions<T>): Promise<T> {
   if (options.repeatStrategy == null) {
     const abortSignal = options.abortSignal ?? new AbortControllerFast().signal
