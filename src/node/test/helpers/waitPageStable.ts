@@ -1,4 +1,4 @@
-import { Page } from 'playwright'
+import { type Page } from 'playwright'
 
 /** At least one of `childList`, `attributes`, or `characterData` must be `true` */
 export type WaitPageStableMutationOptions = {
@@ -36,6 +36,12 @@ export type WaitPageStableOptions = {
   resource?: null | WaitPageStableResourceOptions
 }
 
+/**
+ * Resolves once the page has shown no change for stableTime milliseconds,
+ * and rejects when that has not happened within timeout milliseconds.
+ * A change is what the observers that mutation and resource turn on report,
+ * so without both options it resolves after stableTime
+ */
 export function waitPageStable(page: Page, options: WaitPageStableOptions) {
   const stableTime = options.stableTime
   const timeout = options.timeout

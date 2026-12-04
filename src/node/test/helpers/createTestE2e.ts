@@ -117,7 +117,9 @@ export function createTestE2e<Args extends Obj>(
             })
 
             try {
-              console.log(`START ${name} (${browserName}): ${url}`)
+              console.log(
+                `[test][createTestE2e] START ${name} (${browserName}): ${url}`,
+              )
               await testPage({
                 browser,
                 context,
@@ -148,16 +150,19 @@ export function createTestE2e<Args extends Obj>(
                 },
               })
               console.log(
-                `END [${countCompleted++}] ${name} (${browserName}): ${url}`,
+                `[test][createTestE2e] END [${countCompleted++}] ${name} (${browserName}): ${url}`,
               )
             } catch (error: any) {
               if (abortSignal!.aborted || error instanceof AbortError) {
-                console.log(`ABORTED ${name} (${browserName}): ${url}`)
+                console.log(
+                  `[test][createTestE2e] ABORTED ${name} (${browserName}): ${url}`,
+                )
                 return
               }
-              console.log(`ERROR ${name} (${browserName}): ${url}`)
+              console.log(
+                `[test][createTestE2e] ERROR ${name} (${browserName}): ${url}`,
+              )
               if (!abortControllerGlobal.signal.aborted) {
-                console.log('unsubscribe on first error')
                 unsubscribe()
               }
               abortControllerGlobal.abort()
