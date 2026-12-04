@@ -7,6 +7,10 @@ type WithAbortSignalOptions<T> = {
   onAbort?: null | ((reason: any) => void)
 }
 
+/**
+ * Calls func with abortSignal and gives its result. It throws the reason at once
+ * for a signal that is already aborted, and calls onAbort when the signal aborts while func runs
+ */
 export function withAbortSignal<T>({
   func,
   abortSignal,

@@ -5,6 +5,10 @@ import {
 import { runWithFinally } from 'src/common/async/runWithFinally'
 import type { PromiseLikeOrValue, PromiseOrValue } from 'src/common/types'
 
+/**
+ * Calls func with a new abort signal and aborts it when func ends, with its result or its error,
+ * so that the work that func started with the signal stops
+ */
 export function useAbortController<T>(
   func: (abortSignal: IAbortSignalFast) => PromiseLike<T>,
 ): Promise<T>

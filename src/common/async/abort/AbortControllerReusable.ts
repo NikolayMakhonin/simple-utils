@@ -2,12 +2,9 @@ import {
   AbortControllerFast,
   type IAbortControllerFast,
   type IAbortSignalFast,
+  type IUnsubscribe,
 } from '@flemist/abort-controller-fast'
 import { combineAbortSignals } from './combineAbortSignals'
-import type {
-  IUnsubscribe,
-  TAbortReason,
-} from '@flemist/abort-controller-fast/dist/lib/contracts'
 import { type IObservable, type ISubject, Subject } from 'src/common/rx'
 
 export type AbortControllerReusableOptions = {
@@ -19,13 +16,13 @@ export type AbortControllerReusableOptions = {
  * Reusable abort controller that creates a new abort signal after each abort
  */
 export class AbortControllerReusable
-  implements IAbortControllerFast, IObservable<TAbortReason>
+  implements IAbortControllerFast, IObservable<any>
 {
   readonly #options: null | AbortControllerReusableOptions
   // A listener can abort again during the notification of an abort.
   // The Subject cannot deliver the notification of that abort inside the one in progress.
   // With false it skips that notification, while its default action, a throw, would make that abort() throw
-  readonly #events: ISubject<TAbortReason> = new Subject({
+  readonly #events: ISubject<any> = new Subject({
     actionOnCircular: false,
   })
   #abortController: IAbortControllerFast = null!
@@ -47,7 +44,7 @@ export class AbortControllerReusable
     })
   }
 
-  abort(reason?: TAbortReason): void {
+  abort(reason?: any): void {
     if (this.#options?.abortSignal?.aborted) {
       return
     }
@@ -64,7 +61,7 @@ export class AbortControllerReusable
    * Calls callback with the reason of each abort, and at once when signal is aborted already.
    * An abort that a listener makes during the notification of another abort gets no notification
    */
-  subscribe(callback: (reason: TAbortReason) => void): IUnsubscribe {
+  subscribe(callback: (reason: any) => void): IUnsubscribe {
     if (this.#abortSignal.aborted) {
       callback(this.#abortSignal.reason)
     }
