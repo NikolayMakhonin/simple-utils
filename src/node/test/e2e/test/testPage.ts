@@ -1,13 +1,13 @@
-import { TestFuncArgs } from './types'
-import { Filters, initPage } from './initPage'
-import path from 'path'
-import {
+import type { TestFuncArgs } from './types'
+import { type Filters, initPage } from './initPage'
+import * as path from 'path'
+import type {
   Browser,
   BrowserContext,
   BrowserContextOptions,
   Page,
 } from 'playwright'
-import { IAbortSignalFast } from '@flemist/abort-controller-fast'
+import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
 import type { PromiseLikeOrValue } from 'src/common/types/common'
 
 export type TestPageFuncArgs = TestFuncArgs & {
@@ -65,7 +65,6 @@ export async function testPage({
     }
     error.stack = prefix + (error.stack || error.message)
     error.message = prefix + error.message
-    // console.error(error)
     throw error
   }
 }

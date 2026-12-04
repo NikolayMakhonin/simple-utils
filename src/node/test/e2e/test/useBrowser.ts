@@ -1,4 +1,4 @@
-import { Browser, BrowserType, LaunchOptions } from 'playwright'
+import type { Browser, BrowserType, LaunchOptions } from 'playwright'
 import type { PromiseLikeOrValue } from 'src/common/types/common'
 import { delayOnErrorWait } from './delayOnError'
 

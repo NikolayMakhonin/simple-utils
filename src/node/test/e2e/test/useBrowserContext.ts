@@ -1,4 +1,4 @@
-import { Browser, BrowserContext, BrowserContextOptions } from 'playwright'
+import type { Browser, BrowserContext, BrowserContextOptions } from 'playwright'
 import { contextClose, contextCloseOnError, contextCreate } from './context'
 import type { PromiseLikeOrValue } from 'src/common/types/common'
 

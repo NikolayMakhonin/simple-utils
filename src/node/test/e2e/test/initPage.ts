@@ -4,13 +4,13 @@ import {
   type UrlWithError,
 } from '../check/checkPageHttpErrors'
 import { subscribeJsErrors } from '../check/subscribeJsErrors'
-import { Page } from 'playwright'
+import type { Page } from 'playwright'
 import {
   AbortControllerFast,
-  IAbortSignalFast,
+  type IAbortSignalFast,
 } from '@flemist/abort-controller-fast'
 import { combineAbortSignals } from 'src/common/async/abort/combineAbortSignals'
-import path from 'path'
+import * as path from 'path'
 
 export type Filters = {
   js?: null | {
