@@ -88,6 +88,11 @@ export function resolveValueStatesFunc<
   return state as ValueState<TResult>
 }
 
+/**
+ * Sets loading on the state, waits for valueAsync, and writes its value or its error
+ * into the state, through the updater when one is given.
+ * An error of valueAsync goes into the state, so the returned promise resolves with it
+ */
 export async function asyncToValueState<TValue>(
   valueAsync: AsyncOrValue<TValue>,
   stateOrUpdater?:

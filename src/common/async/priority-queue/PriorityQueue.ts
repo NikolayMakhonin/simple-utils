@@ -35,6 +35,14 @@ function queueItemLessThan(o1: QueueItem<any>, o2: QueueItem<any>): boolean {
   return priorityCompare(o1.priority, o2.priority) < 0
 }
 
+/**
+ * Runs functions one at a time, the one with the lowest priority first,
+ * and among equal priorities in the order of the calls.
+ * A run without a priority takes its call number as the first part of its priority,
+ * so it competes with the first parts of the given priorities.
+ * A run of runTask waits until setReadyToRun(true).
+ * An abort of the signal of a waiting run takes it out of the queue and rejects it
+ */
 export class PriorityQueue implements IPriorityQueue, IPriorityQueueRunTask {
   readonly #queue: PairingHeap<QueueItem<any>>
   #nextOrder: number = 1
