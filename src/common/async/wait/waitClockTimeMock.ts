@@ -12,7 +12,8 @@ export type WaitClockTimeMockOptions = {
    */
   timeout?: null | number
   /**
-   * - `number` - N `await Promise.resolve().then()` per iteration, an integer >= 1
+   * - `number` - N `await Promise.resolve().then()` per iteration, an integer >= 1,
+   *   and 1 macrotask in an iteration that finds no timer to advance while the promise waits
    * - `null` - wait 1 macrotask per iteration
    */
   awaitsPerIteration?: null | number
@@ -99,6 +100,12 @@ export async function waitClockTimeMock<T = any>(
     }
     if (timeNext != null) {
       clockTimeMock.setValue(timeNext)
+    } else if (options?.awaitsPerIteration != null) {
+      // No timer is left to advance while the promise waits,
+      // so the promise waits for something other than the clock,
+      // such as input and output or a timer of the platform.
+      // Microtasks alone would never let it settle, nor the timeout of a test fire
+      await waitMicrotasks(abortSignal).catch(EMPTY_FUNC)
     }
   }
 

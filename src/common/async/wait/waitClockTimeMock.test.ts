@@ -47,6 +47,18 @@ describe('waitClockTimeMock', () => {
     assert.strictEqual(clockTimeMock.value(), 2022)
   })
 
+  it('with awaitsPerIteration, a promise that settles through a macrotask ends the wait', async () => {
+    const clockTimeMock = new ClockTimeMock()
+    // A timer of the platform runs as a macrotask, which no timer of the clock gives
+    const promise = new Promise<number>(resolve => {
+      setTimeout(() => resolve(1), 0)
+    })
+    const result = await waitClockTimeMock(clockTimeMock, promise, {
+      awaitsPerIteration: 1,
+    })
+    assert.strictEqual(result, 1)
+  })
+
   it('stress', async () => {
     const clockTimeMock = new ClockTimeMock()
     let resolvedActual = 0
