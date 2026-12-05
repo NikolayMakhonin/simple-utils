@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   consoleIntercept,
   getConsoleMessages,
@@ -49,5 +49,47 @@ describe('consoleIntercept', () => {
     expect(getMessages(() => console.assert(false, 'failed'))).toEqual([
       ['assert', 'false', 'failed'],
     ])
+  })
+
+  it('every method of the console other than error, warn, and assert prints nothing', () => {
+    // The methods of the Console Standard, listed apart from the code under test,
+    // so that a method that the code misses fails the test
+    const methods = [
+      'log',
+      'info',
+      'debug',
+      'trace',
+      'dir',
+      'dirxml',
+      'table',
+      'group',
+      'groupCollapsed',
+      'groupEnd',
+      'time',
+      'timeEnd',
+      'timeLog',
+      'count',
+      'countReset',
+      'clear',
+    ] as const
+    const spies = methods.map(method =>
+      vi.spyOn(console, method).mockImplementation(() => {}),
+    )
+    const calledMethods: string[] = []
+    const restoreIntercept = consoleIntercept()
+    try {
+      for (let i = 0, len = methods.length; i < len; i++) {
+        console[methods[i]]()
+      }
+    } finally {
+      restoreIntercept()
+      for (let i = 0, len = methods.length; i < len; i++) {
+        if (spies[i].mock.calls.length > 0) {
+          calledMethods.push(methods[i])
+        }
+        spies[i].mockRestore()
+      }
+    }
+    expect(calledMethods).toEqual([])
   })
 })

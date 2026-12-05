@@ -6,8 +6,8 @@ import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
 import type { EnumOf } from 'src/common/types/common'
 
 // TODO: write doc comments
-export type ConsoleMessageLevel = EnumOf<typeof ConsoleMessageLevel>
-export const ConsoleMessageLevel = {
+export type ConsoleMethod = EnumOf<typeof ConsoleMethod>
+export const ConsoleMethod = {
   log: 'log',
   warn: 'warn',
   error: 'error',
@@ -15,23 +15,35 @@ export const ConsoleMessageLevel = {
   debug: 'debug',
   trace: 'trace',
   assert: 'assert',
+  dir: 'dir',
+  dirxml: 'dirxml',
+  table: 'table',
+  group: 'group',
+  groupCollapsed: 'groupCollapsed',
+  groupEnd: 'groupEnd',
+  time: 'time',
+  timeEnd: 'timeEnd',
+  timeLog: 'timeLog',
+  count: 'count',
+  countReset: 'countReset',
+  clear: 'clear',
 } as const
 
-const consoleMethods: ConsoleMessageLevel[] =
-  /* @__PURE__ */ Object.values(ConsoleMessageLevel)
+const consoleMethods: ConsoleMethod[] =
+  /* @__PURE__ */ Object.values(ConsoleMethod)
 
 // TODO: write doc comments
-export type Console = Record<ConsoleMessageLevel, (...args: any[]) => void>
+export type ConsoleMethods = Record<ConsoleMethod, (...args: any[]) => void>
 
 // TODO: write doc comments
 export function consoleReplace(
-  handler: (console: Console, level: ConsoleMessageLevel, args: any[]) => void,
+  handler: (console: ConsoleMethods, level: ConsoleMethod, args: any[]) => void,
 ): () => void {
-  const methodsPrev = {} as Console
-  const consolePrev = {} as Console
+  const methodsPrev = {} as ConsoleMethods
+  const consolePrev = {} as ConsoleMethods
   for (let i = 0, len = consoleMethods.length; i < len; i++) {
     const level = consoleMethods[i]
-    const method: Console[ConsoleMessageLevel] = console[level]
+    const method: ConsoleMethods[ConsoleMethod] = console[level]
     methodsPrev[level] = method
     consolePrev[level] = (...args: any[]) => method.apply(console, args)
     console[level] = (...args: any[]) => {
@@ -52,8 +64,8 @@ export type WithConsoleReplaceFunc = <T>(
 ) => T
 
 export type WithConsoleReplaceHandler = (
-  console: Console,
-  level: ConsoleMessageLevel,
+  console: ConsoleMethods,
+  level: ConsoleMethod,
   args: any[],
 ) => void
 

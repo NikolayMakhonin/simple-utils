@@ -39,10 +39,12 @@ export type CacheOptions<
   converterStat?: null | ConverterAsync<Stat, StatStored>
   storages: CacheStorages<Key, ValueStored, ErrorStored, StatStored>
   /**
-   * 1) When adding a new value to the cache, the cache size should not exceed totalSize[1]
-   * 2) After freeing up space, the cache size should not become less than totalSize[0]
-   * If both conditions cannot be met at the same time, priority is given to the first condition
-   * If it is not possible to meet even the first condition, an error is thrown
+   * When an added value brings the size of the cache above totalSize[1],
+   * the cache evicts its least recently used values until the size is at most totalSize[1],
+   * and then evicts each further value whose removal leaves the size above totalSize[0].
+   * It keeps the values whose keys are in use, so while many values are in use,
+   * or several values are added at the same time, the size can go above totalSize[1].
+   * A single value larger than totalSize[1] throws an error
    */
   totalSize?: null | NumberRange
   getSize: {

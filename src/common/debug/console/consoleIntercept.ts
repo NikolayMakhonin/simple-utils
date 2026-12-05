@@ -2,7 +2,7 @@ import {
   formatAny,
   type FormatAnyOptions,
 } from 'src/common/string/format/formatAny'
-import { ConsoleMessageLevel, consoleReplace } from './consoleReplace'
+import { ConsoleMethod, consoleReplace } from './consoleReplace'
 import { Subject } from 'src/common/rx/Subject'
 import type { Emit, IObservable } from 'src/common/rx/types'
 import { formatDateFileName } from 'src/common/string/format/formatDateFileName'
@@ -24,7 +24,7 @@ const CONSOLE_MESSAGE_FORMAT_OPTIONS: FormatAnyOptions = {
 
 export type ConsoleMessage = {
   date: number
-  level: ConsoleMessageLevel
+  level: ConsoleMethod
   args: string[]
 }
 
@@ -61,13 +61,13 @@ export function getConsoleMessages(): IObservable<ConsoleMessage> {
  */
 export function consoleIntercept() {
   return consoleReplace((console, level, args) => {
-    if (level === ConsoleMessageLevel.assert && args[0]) {
+    if (level === ConsoleMethod.assert && args[0]) {
       return
     }
     if (
-      level === ConsoleMessageLevel.error ||
-      level === ConsoleMessageLevel.warn ||
-      level === ConsoleMessageLevel.assert
+      level === ConsoleMethod.error ||
+      level === ConsoleMethod.warn ||
+      level === ConsoleMethod.assert
     ) {
       if (consoleMessagesEmit) {
         consoleMessagesEmit({
@@ -107,7 +107,7 @@ export function alertConsole(options?: null | AlertConsoleOptions) {
 }
 
 export type AlertConsoleOptions = {
-  levels?: null | ConsoleMessageLevel[]
+  levels?: null | ConsoleMethod[]
   predicate?:
     | null
     | ((args: { text: string; message: ConsoleMessage }) => boolean)
