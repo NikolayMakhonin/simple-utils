@@ -24,6 +24,13 @@ type WalkPathOptionsCommon = {
    * unless handleError returns true for that error
    */
   paths: string[]
+  /**
+   * Follows symbolic links: the walk reads the final target of a link,
+   * also a folder with everything inside it, under the path of the link.
+   * handlePath gets the path of the link once, with the stat of the link
+   * and the totals of its target, which the walk counts once.
+   * Without walkLinks, a link counts as an entry of its own
+   */
   walkLinks?: null | boolean
   abortSignal?: null | IAbortSignalFast
   pool?: null | IPool
@@ -248,6 +255,8 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
       /** Original item path before resolving symbolic links */
       originalItemPath?: null | string,
     ): Promise<WalkPathStat | null> {
+      // Only the branch of a followed link passes originalItemPath, the path of the link
+      const isLinkTarget = originalItemPath != null
       // An item of paths, as opposed to an item inside a folder or the target of a link
       const isGivenPath = level === 0 && !originalItemPath
       if (!originalItemPath) {
@@ -295,23 +304,30 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
 
       if (stat.isSymbolicLink) {
         if (walkLinks) {
-          const link = await poolRunWait({
+          // A followed link counts the totals of its target in place of its own size.
+          // It counts nothing else when the walk cannot reach the target
+          // or has counted the target already
+          itemStat = {
+            totalSize: 0,
+            maxFileDateModified: 0,
+            countFiles: 0,
+            countDirs: 0,
+            countLinks: 0,
+          }
+          // realpath follows a chain of links and resolves a relative target
+          // against the real folder of each link, as the file system does
+          const linkTarget = await poolRunWait({
             pool,
             func: () =>
-              fs.promises.readlink(resolvedItemPath).catch(_handleError),
+              fs.promises.realpath(resolvedItemPath).catch(_handleError),
             count: 1,
             priority: _priority,
             abortSignal: abortSignalCombined,
           })
 
-          if (link) {
-            // A relative target counts from the folder of the link read here.
-            // In a chain of links, that folder can differ from the one of originalItemPath
-            const resolvedLink = path.isAbsolute(link)
-              ? link
-              : path.resolve(path.dirname(resolvedItemPath), link)
+          if (linkTarget) {
             const linkedItemStat = await processItem(
-              resolvedLink,
+              linkTarget,
               index,
               matchResult,
               originalItemPath,
@@ -373,6 +389,11 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
           itemStat.countDirs += 1
         } else if (stat.isFile) {
           itemStat.countFiles += 1
+        }
+        // The link that leads here passes these totals to handlePath
+        // with its own stat, and counts them once
+        if (isLinkTarget) {
+          return itemStat
         }
         const shouldInclude = await _handlePath(
           originalItemPath,

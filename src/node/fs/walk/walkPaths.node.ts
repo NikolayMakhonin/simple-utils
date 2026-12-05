@@ -16,25 +16,50 @@ afterEach(async () => {
 })
 
 describe('walkPaths', () => {
-  it('follows a chain of relative links from the folder of each link', async () => {
+  it('follows a chain of relative links and counts its target once, under the path of the first link with its stat', async () => {
     await fs.promises.mkdir(DIR_TMP + '/a')
     await fs.promises.mkdir(DIR_TMP + '/b')
     await fs.promises.writeFile(DIR_TMP + '/b/target.txt', 'xyz')
     await fs.promises.symlink('target.txt', DIR_TMP + '/b/l2', 'file')
     await fs.promises.symlink('../b/l2', DIR_TMP + '/a/l1', 'file')
 
-    const fileSizes: number[] = []
-    await walkPaths({
+    const calls: unknown[] = []
+    const result = await walkPaths({
       paths: [DIR_TMP + '/a'],
       walkLinks: true,
-      handlePath: ({ stat }) => {
-        if (stat.isFile) {
-          fileSizes.push(stat.size)
-        }
+      handlePath: ({ path: itemPath, stat, itemStat }) => {
+        calls.push([
+          itemPath,
+          stat.isSymbolicLink,
+          itemStat.totalSize,
+          itemStat.countFiles,
+          itemStat.countLinks,
+        ])
         return true
       },
     })
-    expect(fileSizes).toEqual([3])
+    expect(calls).toEqual([
+      [path.resolve(DIR_TMP + '/a/l1'), true, 3, 1, 1],
+      [path.resolve(DIR_TMP + '/a'), false, 3, 1, 1],
+    ])
+    expect(result).toMatchObject({
+      totalSize: 3,
+      countFiles: 1,
+      countDirs: 1,
+      countLinks: 1,
+    })
+  })
+
+  it('a link to a file that the walk counts anyway adds only its countLinks', async () => {
+    await fs.promises.writeFile(DIR_TMP + '/file.txt', 'xyz')
+    await fs.promises.symlink('file.txt', DIR_TMP + '/link', 'file')
+    const result = await walkPaths({ paths: [DIR_TMP], walkLinks: true })
+    expect(result).toMatchObject({
+      totalSize: 3,
+      countFiles: 1,
+      countDirs: 1,
+      countLinks: 1,
+    })
   })
 
   it('a handleLog that rejects rejects the walk', async () => {
