@@ -19,79 +19,54 @@ type PackageJson = {
   [key: string]: unknown
 }
 
-type NpmMeta = {
+type NpmMetadata = {
   time: Record<string, string>
 }
 
-type FixedDeps = Record<string, string>
+type FixedDependencies = Record<string, string>
 
-const PKG_PATH: string = path.join(process.cwd(), 'package.json')
+const PACKAGE_JSON_PATH: string = path.join(process.cwd(), 'package.json')
 const WORKSPACE_PATH: string = path.join(process.cwd(), 'pnpm-workspace.yaml')
-const debug = true
 
-function log(...args: unknown[]): void {
-  if (!debug) {
-    return
-  }
-  console.log(...args)
-}
-
-function parseArgs(): Options {
-  const [daysArg, flag] = process.argv.slice(2)
-  const maxAgeDays = daysArg == null ? 365 : Number(daysArg)
+function parseArguments(): Options {
+  const [daysArgument, flag] = process.argv.slice(2)
+  const maxAgeDays = daysArgument == null ? 365 : Number(daysArgument)
   if (!(Number.isFinite(maxAgeDays) && maxAgeDays >= 0)) {
     throw new Error(
-      `[dep-fix][parseArgs] the number of days (${daysArg}) must be a number of 0 or more`,
+      `[dep-fix][parseArguments] the number of days (${daysArgument}) must be a number of 0 or more`,
     )
   }
   if (flag != null && flag !== 'all') {
     throw new Error(
-      `[dep-fix][parseArgs] the second argument (${flag}) can be exclusively all`,
+      `[dep-fix][parseArguments] the second argument (${flag}) can be exclusively all`,
     )
   }
   const updateAll = flag === 'all'
-  if (debug) {
-    log('Args parsed:', { maxAgeDays, updateAll })
-  }
+  console.log(
+    `[dep-fix][parseArguments] options of the run; maxAgeDays: ${maxAgeDays}; updateAll: ${updateAll}`,
+  )
   return { maxAgeDays, updateAll }
 }
 
 async function readJson(filePath: string): Promise<PackageJson> {
-  if (debug) {
-    log('Reading JSON:', filePath)
-  }
   const text = await fs.promises.readFile(filePath, 'utf8')
-  const data = JSON.parse(text) as PackageJson
-  if (debug) {
-    log('Read JSON complete:', Object.keys(data))
-  }
-  return data
+  return JSON.parse(text) as PackageJson
 }
 
 async function writeJson(filePath: string, data: PackageJson): Promise<void> {
-  if (debug) {
-    log('Writing JSON:', filePath)
-  }
   const text = JSON.stringify(data, null, 2) + '\n'
   await fs.promises.writeFile(filePath, text)
-  if (debug) {
-    log('Write complete')
-  }
 }
 
-async function fetchMeta(name: string): Promise<NpmMeta> {
-  if (debug) {
-    log('Fetching meta for', name)
+async function fetchMetadata(name: string): Promise<NpmMetadata> {
+  const response = await fetch(`https://registry.npmjs.org/${name}`)
+  if (!response.ok) {
+    throw new Error(
+      `[dep-fix][fetchMetadata] the registry returned status ${response.status} ${response.statusText}` +
+        ` for package (${name})`,
+    )
   }
-  const res = await fetch(`https://registry.npmjs.org/${name}`)
-  if (!res.ok) {
-    throw new Error(`${name}: ${res.status} ${res.statusText}`)
-  }
-  const meta = (await res.json()) as NpmMeta
-  if (debug) {
-    log('Fetched meta keys for', name, Object.keys(meta.time).length)
-  }
-  return meta
+  return (await response.json()) as NpmMetadata
 }
 
 function isOlderThan(date: string, days: number): boolean {
@@ -99,24 +74,20 @@ function isOlderThan(date: string, days: number): boolean {
 }
 
 function isStableVersion(version: string): boolean {
-  // any version with '-' after digits is pre-release
-  const hasDash = version.includes('-')
-  if (debug && hasDash) {
-    log('Skipping pre-release version:', version)
-  }
-  return !hasDash
+  // A pre-release has a part after a dash, such as 1.0.0-beta.1
+  return !version.includes('-')
 }
 
-function latestOlderThan(meta: NpmMeta, days: number): null | string {
+function latestOlderThan(metadata: NpmMetadata, days: number): null | string {
   let latest: null | string = null
-  const versions = Object.keys(meta.time)
+  const versions = Object.keys(metadata.time)
   for (let i = 0, len = versions.length; i < len; i++) {
     const version = versions[i]
     if (
       version !== 'created' &&
       version !== 'modified' &&
       isStableVersion(version) &&
-      isOlderThan(meta.time[version], days) &&
+      isOlderThan(metadata.time[version], days) &&
       (latest == null || compareVersions(version, latest) > 0)
     ) {
       latest = version
@@ -142,115 +113,93 @@ function compareVersions(a: string, b: string): -1 | 0 | 1 {
   return 0
 }
 
-async function fixDepsGroup(
-  deps: Record<string, string>,
+async function fixDependenciesGroup(
+  dependencies: Record<string, string>,
   options: Options,
-  groupName: string,
   exclusions: string[],
-): Promise<FixedDeps> {
-  if (debug) {
-    log(`Fixing ${groupName}:`, Object.keys(deps))
-  }
-  const fixed: FixedDeps = {}
-  const keys = Object.keys(deps)
+): Promise<FixedDependencies> {
+  const fixed: FixedDependencies = {}
+  const keys = Object.keys(dependencies)
 
   for (let i = 0, len = keys.length; i < len; i++) {
     const name = keys[i]
     if (isExcludedFromAge(name, exclusions)) {
-      log(
-        `[dep-fix][fixDepsGroup] ${name} is in minimumReleaseAgeExclude` +
+      console.log(
+        `[dep-fix][fixDependenciesGroup] ${name} is in minimumReleaseAgeExclude` +
           ' of pnpm-workspace.yaml, so it keeps its version',
       )
       continue
     }
-    const verRaw = deps[name]
-    const current = verRaw.replace(/^[^\d]*/, '')
-    if (debug) {
-      log(`Processing ${groupName} ${name}@${current}`)
-    }
-    const meta = await fetchMeta(name)
-    const time = meta.time
-    const currentTime = time?.[current]
+    const versionSpec = dependencies[name]
+    const current = versionSpec.replace(/^[^\d]*/, '')
+    const metadata = await fetchMetadata(name)
+    const dateRelease = metadata.time[current]
 
     const isTooNew =
-      !currentTime || !isOlderThan(currentTime, options.maxAgeDays)
-    const needs = options.updateAll || isTooNew
-    if (!needs) {
-      if (debug) {
-        log('No update needed for', name)
-      }
+      dateRelease == null || !isOlderThan(dateRelease, options.maxAgeDays)
+    const isUpdateNeeded = options.updateAll || isTooNew
+    if (!isUpdateNeeded) {
+      console.log(
+        `[dep-fix][fixDependenciesGroup] ${name}@${current} was released` +
+          ` ${options.maxAgeDays} or more days ago, so it keeps its version`,
+      )
       continue
     }
 
-    const latest = latestOlderThan(meta, options.maxAgeDays)
-    if (latest) {
-      fixed[name] = `${latest}`
-      if (debug) {
-        log('Will fix', name, '→', latest)
-      }
+    const latest = latestOlderThan(metadata, options.maxAgeDays)
+    if (latest != null) {
+      fixed[name] = latest
+      console.log(
+        `[dep-fix][fixDependenciesGroup] ${name}: ${current} → ${latest}`,
+      )
     } else {
-      log(
-        `[dep-fix][fixDepsGroup] no stable version of ${name} was released` +
+      console.log(
+        `[dep-fix][fixDependenciesGroup] no stable version of ${name} was released` +
           ` ${options.maxAgeDays} or more days ago`,
       )
     }
   }
 
-  if (debug) {
-    log(`Finished ${groupName}. Fixed:`, fixed)
-  }
   return fixed
 }
 
 async function main(): Promise<void> {
-  const start = Date.now()
-  if (debug) {
-    log('--- dep-fix started ---', new Date(start).toISOString())
-  }
-
-  const options = parseArgs()
-  const pkg = await readJson(PKG_PATH)
+  const options = parseArguments()
+  const packageJson = await readJson(PACKAGE_JSON_PATH)
   const exclusions = await readAgeExclusions()
 
   // peerDependencies hold the ranges that the users of the package must satisfy,
   // never a version that this project installs, so the script leaves them as they are
-  const allGroups: Record<string, Record<string, string>> = {
-    dependencies: pkg.dependencies || {},
-    devDependencies: pkg.devDependencies || {},
-    optionalDependencies: pkg.optionalDependencies || {},
-  }
-
-  const totalFixed: Record<string, FixedDeps> = {}
-  for (const [group, deps] of Object.entries(allGroups)) {
-    if (!Object.keys(deps).length) {
+  const groups = [
+    'dependencies',
+    'devDependencies',
+    'optionalDependencies',
+  ] as const
+  const totalFixed: Record<string, FixedDependencies> = {}
+  let changed = false
+  for (let i = 0, len = groups.length; i < len; i++) {
+    const group = groups[i]
+    const dependencies = packageJson[group]
+    if (dependencies == null) {
       continue
     }
-    totalFixed[group] = await fixDepsGroup(deps, options, group, exclusions)
-  }
-
-  let changed = false
-  for (const [group, fixed] of Object.entries(totalFixed)) {
+    const fixed = await fixDependenciesGroup(dependencies, options, exclusions)
     if (Object.keys(fixed).length) {
-      ;(pkg as any)[group] = { ...(pkg as any)[group], ...fixed }
+      packageJson[group] = { ...dependencies, ...fixed }
+      totalFixed[group] = fixed
       changed = true
     }
   }
 
   if (changed) {
-    await writeJson(PKG_PATH, pkg)
-    log('Dependencies fixed:', totalFixed)
+    await writeJson(PACKAGE_JSON_PATH, packageJson)
+    console.log(
+      '[dep-fix][main] package.json updated' +
+        `\nchanges: ${JSON.stringify(totalFixed, null, 2)}\n`,
+    )
   } else {
-    log('No dependencies need fixing')
-  }
-
-  const end = Date.now()
-  if (debug) {
-    log(
-      '--- dep-fix finished ---',
-      new Date(end).toISOString(),
-      '| Duration:',
-      end - start,
-      'ms',
+    console.log(
+      '[dep-fix][main] package.json unchanged, no dependency needs a change',
     )
   }
 }
