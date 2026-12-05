@@ -28,7 +28,7 @@ describe('walkPaths', () => {
       paths: [DIR_TMP + '/a'],
       walkLinks: true,
       handlePath: ({ stat }) => {
-        if (stat.isFile()) {
+        if (stat.isFile) {
           fileSizes.push(stat.size)
         }
         return true
@@ -54,9 +54,9 @@ describe('walkPaths', () => {
     // A folder entry has the size 4096 on most file systems of Linux and 0 on NTFS
     const lstat = fs.promises.lstat
     vi.spyOn(fs.promises, 'lstat').mockImplementation(async filePath => {
-      const stat = await lstat(filePath)
+      const stat = await lstat(filePath, { bigint: true })
       if (filePath === dirPath) {
-        stat.size = 4096
+        stat.size = BigInt(4096)
       }
       return stat
     })

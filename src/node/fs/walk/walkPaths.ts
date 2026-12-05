@@ -12,6 +12,7 @@ import type { PromiseLikeOrValue } from 'src/common/types/common'
 import * as path from 'path'
 import { getFileId, pathResolve } from './helpers'
 import { poolFs } from 'src/node/fs/pools'
+import { fsStats, type FsStats } from 'src/node/fs/fsStats'
 import { type MatchPath } from 'src/node/fs/glob/createMatchPath'
 
 // TODO: write doc comments
@@ -69,7 +70,7 @@ export type WalkPathStat = {
 export type WalkPathHandlePathArg = {
   level: number
   path: string
-  stat: fs.Stats
+  stat: FsStats
   itemStat: WalkPathStat
   /**
    * The totals of the items of the same folder counted so far,
@@ -209,7 +210,7 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
 
     async function _handlePath(
       itemPath: string,
-      stat: fs.Stats,
+      stat: FsStats,
       itemStat: WalkPathStat,
       priority: Priority | null,
     ): Promise<boolean> {
@@ -256,9 +257,9 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
       const stat = await poolRunWait({
         pool,
         func: () =>
-          fs.promises
-            .lstat(resolvedItemPath)
-            .catch(err => _handleError(err, isGivenPath)),
+          fsStats(resolvedItemPath).catch(err =>
+            _handleError(err, isGivenPath),
+          ),
         count: 1,
         priority: priorityCreate(index, priorityCreate(1, priority)),
         abortSignal: abortSignalCombined,
@@ -268,20 +269,20 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
         return null
       }
 
-      if (!matchResult && stat.isFile()) {
+      if (!matchResult && stat.isFile) {
         return null
       }
 
       // Check if the file has been walked already
-      const itemId = getFileId(resolvedItemPath, stat)
+      const itemId = getFileId(stat)
       if (walkedIds.has(itemId)) {
         return null
       }
       walkedIds.add(itemId)
 
       let itemStat: WalkPathStat = {
-        totalSize: stat.isDirectory() ? 0 : stat.size,
-        maxFileDateModified: stat.isDirectory() ? 0 : stat.mtimeMs,
+        totalSize: stat.isDirectory ? 0 : stat.size,
+        maxFileDateModified: stat.isDirectory ? 0 : stat.mtimeMs,
         countFiles: 0,
         countDirs: 0,
         countLinks: 0,
@@ -289,10 +290,10 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
 
       const _priority = priorityCreate(
         index,
-        priorityCreate(stat.isDirectory() ? 2 : 3, priority),
+        priorityCreate(stat.isDirectory ? 2 : 3, priority),
       )
 
-      if (stat.isSymbolicLink()) {
+      if (stat.isSymbolicLink) {
         if (walkLinks) {
           const link = await poolRunWait({
             pool,
@@ -339,7 +340,7 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
         }
 
         return itemStat
-      } else if (stat.isDirectory()) {
+      } else if (stat.isDirectory) {
         // Get items from the directory
         const dirItems = await poolRunWait({
           pool,
@@ -368,9 +369,9 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
         matchResult ||
         itemStat.countFiles + itemStat.countDirs + itemStat.countLinks >= 1
       ) {
-        if (stat.isDirectory()) {
+        if (stat.isDirectory) {
           itemStat.countDirs += 1
-        } else if (stat.isFile()) {
+        } else if (stat.isFile) {
           itemStat.countFiles += 1
         }
         const shouldInclude = await _handlePath(

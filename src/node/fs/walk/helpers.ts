@@ -1,14 +1,17 @@
-import * as fs from 'fs'
 import * as path from 'path'
+import type { FsStats } from 'src/node/fs/fsStats'
 
 // TODO: write doc comments
 export function getDrive(path: string): string {
   return path.match(/^[/\\]?[^/\\]*/)![0]
 }
 
-// TODO: write doc comments
-export function getFileId(path: string, stat: fs.Stats): string {
-  return getDrive(path) + '|' + stat.ino
+/**
+ * The device and the inode number of an entry as one string,
+ * equal exactly for the stats of one entry, whatever path reached it
+ */
+export function getFileId(stat: FsStats): string {
+  return stat.dev + '|' + stat.ino
 }
 
 // TODO: write doc comments

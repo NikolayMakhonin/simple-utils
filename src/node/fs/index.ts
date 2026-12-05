@@ -1,4 +1,5 @@
 export * from './fileLock'
+export * from './fsStats'
 export * from './pathNormalize'
 export * from './pools'
 export * from './walk'
