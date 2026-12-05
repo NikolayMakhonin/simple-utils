@@ -39,7 +39,9 @@ type WalkPathOptionsCommon = {
   handlePath?: null | WalkPathHandlePath
   handleError?: null | WalkPathHandleError
   /**
-   * Gets the absolute path of each item before the walk reads the item.
+   * Gets the absolute path of each item, and whether the item is a folder,
+   * before the walk reads the item, except a given path,
+   * whose stat the walk reads first to learn whether it is a folder.
    * With true the walk includes the item, and with false it skips the item
    * with everything inside it.
    * With null it includes a folder, or a link that the walk follows,
@@ -54,6 +56,11 @@ type WalkPathOptionsCommon = {
 type WalkPathPrivate = WalkPathOptionsCommon & {
   level?: null | number
   walkedIds?: null | Set<string>
+  /**
+   * For each item of paths, whether it is a folder, as the read of their folder gives it.
+   * The given paths have none, so the walk reads their stat before it matches them
+   */
+  pathsIsDirectory?: null | boolean[]
 }
 
 // TODO: write doc comments
@@ -278,6 +285,15 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
         return null
       }
 
+      if (isGivenPath) {
+        matchResult = matchPath
+          ? matchPath(originalItemPath, stat.isDirectory)
+          : true
+        if (matchResult === false) {
+          return null
+        }
+      }
+
       if (!matchResult && stat.isFile) {
         return null
       }
@@ -357,22 +373,29 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
 
         return itemStat
       } else if (stat.isDirectory) {
-        // Get items from the directory
-        const dirItems = await poolRunWait({
+        // Get items from the directory, with the kinds that matchPath needs
+        const dirEntries = await poolRunWait({
           pool,
-          func: () => fs.promises.readdir(resolvedItemPath).catch(_handleError),
+          func: () =>
+            fs.promises
+              .readdir(resolvedItemPath, { withFileTypes: true })
+              .catch(_handleError),
           count: 1,
           priority,
           abortSignal: abortSignalCombined,
         })
 
-        if (dirItems) {
-          for (let i = 0, len = dirItems.length; i < len; i++) {
-            dirItems[i] = path.join(originalItemPath, dirItems[i])
+        if (dirEntries) {
+          const dirItems: string[] = []
+          const dirItemsIsDirectory: boolean[] = []
+          for (let i = 0, len = dirEntries.length; i < len; i++) {
+            dirItems.push(path.join(originalItemPath, dirEntries[i].name))
+            dirItemsIsDirectory.push(dirEntries[i].isDirectory())
           }
           itemStat = await _walkPaths({
             ...options,
             paths: dirItems,
+            pathsIsDirectory: dirItemsIsDirectory,
             abortSignal: abortSignalCombined,
             priority: _priority,
             level: level + 1,
@@ -410,10 +433,18 @@ function _walkPaths(options: WalkPathPrivate): Promise<WalkPathStat> {
       return itemStat
     }
 
+    const pathsIsDirectory = options.pathsIsDirectory
     const promises: Promise<WalkPathStat | null>[] = []
     for (let i = 0, len = items.length; i < len; i++) {
       const itemPath = pathResolve(items[i])
-      const matchResult = matchPath ? matchPath(itemPath) : true
+      // A given path has no known kind yet, so processItem matches it after its stat
+      if (!pathsIsDirectory) {
+        promises.push(processItem(itemPath, i, null))
+        continue
+      }
+      const matchResult = matchPath
+        ? matchPath(itemPath, pathsIsDirectory[i])
+        : true
       if (matchResult === false) {
         continue
       }

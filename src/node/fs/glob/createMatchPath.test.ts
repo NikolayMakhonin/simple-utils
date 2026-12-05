@@ -288,6 +288,42 @@ describe('createMatchPath - New Syntax Implementation', () => {
       expect(createMatchPath({ globs: ['!'], rootDir })(rootDir)).toBe(null)
     })
 
+    it('should match under a rootDir whose folders hold characters of glob syntax', () => {
+      const rootDir = path.resolve('a (x86)/[old]/{b}')
+      const matchPath = createMatchPath({ globs: ['**/*.js'], rootDir })
+      expect(matchPath(path.join(rootDir, 'x.js'))).toBe(true)
+      expect(matchPath(path.join(rootDir, 'sub', 'y.js'))).toBe(true)
+      // The brackets of rootDir are no class of characters
+      const matchPathClass = createMatchPath({
+        globs: ['**/*.js'],
+        rootDir: path.resolve('a[bc]'),
+      })
+      expect(matchPathClass(path.resolve('a[bc]/x.js'))).toBe(true)
+      expect(matchPathClass(path.resolve('ab/x.js'))).toBe(null)
+      // A glob that moves up from rootDir keeps the escape of the folder above it
+      const matchPathUp = createMatchPath({
+        globs: ['../other/*.js'],
+        rootDir: path.resolve('a (x86)/sub'),
+      })
+      expect(matchPathUp(path.resolve('a (x86)/other/x.js'))).toBe(true)
+    })
+
+    it('should match a glob with a trailing slash exclusively to a folder', () => {
+      const matchPath = createMatchPath({ globs: ['**/build/'] })
+      expect(matchPath('a/build', true)).toBe(true)
+      expect(matchPath('a/build', false)).toBe(null)
+      expect(matchPath('a/build')).toBe(null)
+      // A glob without the slash matches a folder as well as a file
+      const matchPathAny = createMatchPath({ globs: ['**/node_modules'] })
+      expect(matchPathAny('a/node_modules', true)).toBe(true)
+      expect(matchPathAny('a/node_modules', false)).toBe(true)
+      // With rootDir the glob keeps its trailing slash, which path.resolve drops
+      const rootDir = path.resolve('root')
+      const matchPathRoot = createMatchPath({ globs: ['build/'], rootDir })
+      expect(matchPathRoot(path.join(rootDir, 'build'), true)).toBe(true)
+      expect(matchPathRoot(path.join(rootDir, 'build'), false)).toBe(null)
+    })
+
     it('should handle only exclude patterns', () => {
       const matchPath = createMatchPath({ globs: ['^*.test.js'] })
 

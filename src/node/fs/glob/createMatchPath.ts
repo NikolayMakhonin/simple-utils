@@ -6,8 +6,14 @@ import { pathNormalize } from 'src/node/fs/pathNormalize'
  * true - include the path
  * false - exclude the path
  * null - no match, do default action
+ *
+ * isDirectory tells that the path is a folder, which a glob with a trailing slash
+ * requires, as in .gitignore; without isDirectory such a glob matches nothing
  */
-export type MatchPath = (path: string) => boolean | null
+export type MatchPath = (
+  path: string,
+  isDirectory?: null | boolean,
+) => boolean | null
 // TODO: write doc comments
 export type CreateMatchPathOptions = {
   /**
@@ -38,7 +44,9 @@ export type CreateMatchPathOptions = {
  * Matches paths by globs, where a later glob that matches a path overrides
  * an earlier one, as in .gitignore. Each glob is a glob of picomatch,
  * relative to rootDir when it is given. So `*.log` matches only at the top,
- * while the same line of a .gitignore file matches at any depth
+ * while the same line of a .gitignore file matches at any depth.
+ * A glob with a trailing slash matches exclusively a folder, as in .gitignore,
+ * which the caller of matchPath marks by isDirectory
  */
 export function createMatchPath({
   globs,
@@ -83,7 +91,7 @@ export function createMatchPath({
     }
 
     const globAbsolute = rootDir
-      ? pathNormalize(path.resolve(rootDir, glob))
+      ? globResolve(rootDir, glob)
       : pathNormalize(glob)
 
     let matcher: (path: string) => boolean
@@ -107,13 +115,21 @@ export function createMatchPath({
     })
   })
 
-  return function matchPath(_path: string) {
+  return function matchPath(_path: string, isDirectory?: null | boolean) {
     _path = pathNormalize(_path)
+    // picomatch matches a glob with a trailing slash exclusively to a path that ends
+    // with a slash, and a glob without it to no such path, so a folder tests both forms
+    let pathFolder: string | null = null
+    if (isDirectory) {
+      pathFolder = _path.endsWith('/') ? _path : _path + '/'
+    }
     let include: boolean | null = null
     let exclude = false
     for (let i = 0, len = conditions.length; i < len; i++) {
       const condition = conditions[i]
-      const conditionResult = condition.match(_path)
+      const conditionResult =
+        condition.match(_path) ||
+        (pathFolder != null && condition.match(pathFolder))
       if (conditionResult) {
         if (condition.exclude) {
           exclude = !condition.negative
@@ -125,4 +141,37 @@ export function createMatchPath({
     }
     return exclude ? false : include
   }
+}
+
+/**
+ * Resolves the glob against rootDir as path.resolve does, and escapes the characters
+ * of glob syntax in the part of the result that comes from rootDir or a folder above it,
+ * so that a folder such as `Program Files (x86)` matches itself
+ */
+function globResolve(rootDir: string, glob: string): string {
+  let globResolved = pathNormalize(path.resolve(rootDir, glob))
+  // path.resolve drops the trailing slash that marks a glob for folders
+  if (glob.endsWith('/') && !globResolved.endsWith('/')) {
+    globResolved += '/'
+  }
+  // The deepest folder of rootDir or above it that holds the resolved glob,
+  // because a glob with `..` moves up from rootDir
+  let base = pathNormalize(path.resolve(rootDir))
+  while (
+    globResolved !== base &&
+    !globResolved.startsWith(base.endsWith('/') ? base : base + '/')
+  ) {
+    const parent = pathNormalize(path.dirname(base))
+    if (parent === base) {
+      // The glob names another drive, so no part of it comes from rootDir
+      return globResolved
+    }
+    base = parent
+  }
+  return escapeGlob(base) + globResolved.substring(base.length)
+}
+
+/** Puts a backslash before each character of glob syntax, which picomatch then reads literally */
+function escapeGlob(text: string): string {
+  return text.replace(/[*?[\](){}!+@\\]/g, '\\$&')
 }

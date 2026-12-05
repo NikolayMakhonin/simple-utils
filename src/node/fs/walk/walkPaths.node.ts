@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import { walkPaths } from './walkPaths'
+import { createMatchPath } from 'src/node/fs/glob/createMatchPath'
 
 const DIR_TMP = '-tmp/-test/walkPaths'
 
@@ -59,6 +60,22 @@ describe('walkPaths', () => {
       countFiles: 1,
       countDirs: 1,
       countLinks: 1,
+    })
+  })
+
+  it('a glob for folders excludes a folder and keeps a file of the same name', async () => {
+    await fs.promises.mkdir(DIR_TMP + '/out/build', { recursive: true })
+    await fs.promises.writeFile(DIR_TMP + '/out/build/x.txt', 'x')
+    await fs.promises.mkdir(DIR_TMP + '/tools')
+    await fs.promises.writeFile(DIR_TMP + '/tools/build', 'xyz')
+    const result = await walkPaths({
+      paths: [DIR_TMP],
+      matchPath: createMatchPath({ globs: ['**', '!**/build/'] }),
+    })
+    expect(result).toMatchObject({
+      totalSize: 3,
+      countFiles: 1,
+      countDirs: 3,
     })
   })
 
