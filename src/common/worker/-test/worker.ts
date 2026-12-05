@@ -120,11 +120,23 @@ const listenerThrows = createWorkerFunctionServer<
   },
 })
 
+/**
+ * Leaves a rejected promise without a handler and never returns,
+ * so that exclusively the fatal error of the worker ends the connection
+ */
+const unhandledRejection = createWorkerFunctionServer<null, null>({
+  func() {
+    void Promise.reject(new Error('[test] unhandled rejection'))
+    return new Promise<never>(() => {})
+  },
+})
+
 workerServerRegister({
   sum,
   busy,
   fatal,
   listenerThrows,
+  unhandledRejection,
 })
 
 workerServerStart()

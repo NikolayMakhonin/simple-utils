@@ -314,6 +314,38 @@ describe('workerFunction', { timeout: 60 * 1000 }, () => {
     }
   })
 
+  it('a rejection that nothing handles in a worker ends the call with its error and fires the error event of the worker', async () => {
+    const workerError = new ManualPromise<Error>()
+    const poolSingle = createWorkerConnectPool({
+      async createWorker() {
+        const worker = await createTestWorker()
+        worker.on('error', error => {
+          workerError.resolve(error)
+        })
+        return worker
+      },
+      maxCount: 1,
+    })
+    try {
+      const unhandledRejection = createWorkerFunctionClient<null, null>({
+        connect: poolSingle.connect,
+        connectionName: 'unhandledRejection',
+      })
+      // Whichever reaches the call first, the message of the worker or the error event
+      // at which the pool ends the worker, it holds the error of the worker
+      await expect(
+        unhandledRejection({ data: { data: null } }).end(),
+      ).rejects.toThrow('[test] unhandled rejection')
+      // The pool learns that a worker failed exclusively from its error event,
+      // so the worker must fire it
+      expect((await workerError.promise).message).toContain(
+        '[test] unhandled rejection',
+      )
+    } finally {
+      await poolSingle.terminate()
+    }
+  })
+
   it('a call through a connector that throws ends with its error and leaves no subscription', async () => {
     const abortSignal = new AbortSignalMock()
     const busy = createBusy(() => {
@@ -325,12 +357,17 @@ describe('workerFunction', { timeout: 60 * 1000 }, () => {
     expect(abortSignal.subscriptionCount).toBe(0)
   })
 
-  it('a fatal error of the worker reaches the client once, with the place where it was thrown', async () => {
-    const errors = await sendInputsDirect('fatal', [null])
-    expect(errors.length).toBe(1)
-    expect((errors[0] as WorkerError).type).toBe(WorkerErrorType.fatalError)
-    // The client also learns where in the script of the worker the error was thrown
-    expect((errors[0] as WorkerError).message).toContain('worker.ts:')
+  it('a fatal error of the worker, also a rejection that nothing handles, reaches the client once, with the place where its error was created', async () => {
+    async function test(connectionName: string) {
+      const errors = await sendInputsDirect(connectionName, [null])
+      expect(errors.length).toBe(1)
+      expect((errors[0] as WorkerError).type).toBe(WorkerErrorType.fatalError)
+      // The client also learns where in the script of the worker the error was created
+      expect((errors[0] as WorkerError).message).toContain('worker.ts:')
+    }
+
+    await test('fatal')
+    await test('unhandledRejection')
   })
 
   it('a second input of a call ends its connection with an error', async () => {

@@ -139,6 +139,18 @@ export function getWorkerFatalErrors(): IObservable<WorkerError> {
         }
 
         function onUnhandledRejection(event: PromiseRejectionEvent) {
+          // In a web worker, a rejection that nothing handles fires no event in the thread
+          // that created the worker, while a throw that nothing catches fires the error event
+          // of the worker there.
+          // So the rejection is thrown again from a timer, where nothing catches it.
+          // The throw also fires the error event in the worker, where onError reports it.
+          // So this handler reports nothing, and the failure is reported once
+          if (isWebWorker()) {
+            setTimeout(() => {
+              throw event.reason
+            })
+            return
+          }
           emit(
             new WorkerError(
               WorkerErrorType.fatalError,

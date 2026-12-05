@@ -158,8 +158,9 @@ export function createTestE2e<Args extends Obj>(
               console.log(
                 `[test][createTestE2e] ERROR ${name} (${browserName}): ${url}`,
               )
-              // The run aborts its signal after this failure,
-              // and the page of the failed test stays open for the delay on error
+              // The caller can abort the signal after this failure.
+              // The page of the failed test should stay open for the delay on error,
+              // so the abort must no longer close it
               unsubscribe()
               throw error
             }
