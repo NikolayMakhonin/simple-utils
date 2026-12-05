@@ -129,6 +129,8 @@ function applyExcludeFiltersToPages(
  * with their attributes, classes, and computed styles.
  * `handlePage` takes a snapshot of a page for each of `pseudoStates`,
  * or one when `pseudoStates` is not set.
+ * A repeated call for the same test, url, and state keeps exclusively the parts
+ * of each snapshot that every call saw alike, for every pseudo-state.
  * `end` compares the snapshots with the expected result in `expectedResultFile`.
  * Without that file, `end` writes the snapshots there.
  * When the snapshots differ, `end` writes them to `actualResultFile` and throws.
@@ -159,6 +161,9 @@ export function createPagesElementsChangesTest({
   let defaultStyle: TElement['style']
 
   let pages: TPagesElements = {}
+  // The full snapshot of every state of every page, which a repeated call of handlePage
+  // intersects, while pages holds the difference from the base for each later state
+  let pagesFull: TPagesElements = {}
 
   return {
     async init(page: Page) {
@@ -174,16 +179,8 @@ export function createPagesElementsChangesTest({
       defaultStyle = defaultElement.style
     },
     async handlePage({ page, testId, url, stateId, filters: filtersPage }) {
-      let tests = pages[testId]
-      if (!tests) {
-        tests = {}
-        pages[testId] = tests
-      }
-      let _pages = tests[url.href]
-      if (!_pages) {
-        _pages = {}
-        tests[url.href] = _pages
-      }
+      const _pages = getPageStates(pages, testId, url.href)
+      const _pagesFull = getPageStates(pagesFull, testId, url.href)
 
       await page.addStyleTag({
         content:
@@ -226,9 +223,12 @@ export function createPagesElementsChangesTest({
           const stateElement = await page.evaluate(getAllElements, {
             filters: filtersPage || filters,
             defaultStyle,
-            shouldEqualResult: _pages[pseudoStateId],
+            shouldEqualResult: _pagesFull[pseudoStateId],
           })
           const getAllElementsTime = performance.now() - timeStart
+          // A repeated call keeps only what equals the full snapshot of its own state,
+          // while _pages holds the difference from the base for each later state
+          _pagesFull[pseudoStateId] = stateElement
 
           console.log(
             `[test][createPagesElementsChangesTest][handlePage] snapshot of state (${pseudoStateId}) taken` +
@@ -245,6 +245,10 @@ export function createPagesElementsChangesTest({
             const diff = getElementsStyleDiff(baseElement, stateElement)
             if (diff) {
               _pages[pseudoStateId] = diff
+            } else {
+              // A repeated call can leave no difference of a part that an earlier call
+              // stored, when the calls saw that part differently
+              delete _pages[pseudoStateId]
             }
           }
         }
@@ -255,6 +259,8 @@ export function createPagesElementsChangesTest({
       }
     },
     async end({ checkExistUrlsOnly }: { checkExistUrlsOnly: boolean }) {
+      // The full snapshots serve exclusively repeated calls of handlePage
+      pagesFull = {}
       pages = getNormalizedObject(pages)
 
       if (transform) {
@@ -358,4 +364,23 @@ export function createPagesElementsChangesTest({
       return pages
     },
   }
+}
+
+/** The snapshots of the states of the page at url in the test, created empty when missing */
+function getPageStates(
+  pages: TPagesElements,
+  testId: string,
+  url: string,
+): TPagesElements[string][string] {
+  let tests = pages[testId]
+  if (!tests) {
+    tests = {}
+    pages[testId] = tests
+  }
+  let states = tests[url]
+  if (!states) {
+    states = {}
+    tests[url] = states
+  }
+  return states
 }

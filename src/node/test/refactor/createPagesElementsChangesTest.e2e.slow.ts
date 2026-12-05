@@ -229,6 +229,34 @@ describe('createPagesElementsChangesTest', () => {
   )
 
   it(
+    'a repeated call of handlePage gives the snapshots of one call, also for a state with pseudo-classes',
+    { timeout: 60 * 1000 },
+    async () => {
+      await usePage(chromium, async page => {
+        function createTest() {
+          return createPagesElementsChangesTest({
+            actualResultFile: FILE_ACTUAL,
+            expectedResultFile: FILE_EXPECTED,
+            pseudoStates: [{ states: [] }, { states: ['hover'] }],
+          })
+        }
+        // The end of this test writes its snapshots as the expected result
+        const statesOnce = await snapshotPage(page, createTest(), HTML_HOVER)
+
+        const test = createTest()
+        await test.init(page)
+        await page.setContent(HTML_HOVER)
+        const args = { page, testId: 'test', url: URL_PAGE, stateId: 'state' }
+        await test.handlePage(args)
+        await test.handlePage(args)
+        // end throws when the snapshots differ from the expected result
+        const pages = await test.end({ checkExistUrlsOnly: false })
+        expect(pages.test[URL_PAGE.href]).toEqual(statesOnce)
+      })
+    },
+  )
+
+  it(
     'end reports the changes of an element together with the change of its one changed child',
     { timeout: 60 * 1000 },
     async () => {
