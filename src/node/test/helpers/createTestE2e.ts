@@ -100,15 +100,16 @@ export function createTestE2e<Args extends Obj>(
 
             const browserName = browser.browserType().name()
 
+            // The closes that an abort starts to stop the test.
+            // The end of the test awaits them,
+            // so that a failed close fails the test instead of going unhandled
+            const closes: Promise<void>[] = []
             const unsubscribe = abortSignal!.subscribe(() => {
               if (!page.isClosed()) {
-                page.close({
-                  // reason: reason?.message,
-                  runBeforeUnload: false,
-                })
-                context.close({
-                  // reason: reason?.message,
-                })
+                closes.push(
+                  page.close({ runBeforeUnload: false }),
+                  context.close(),
+                )
               }
             })
 
@@ -158,11 +159,14 @@ export function createTestE2e<Args extends Obj>(
               console.log(
                 `[test][createTestE2e] ERROR ${name} (${browserName}): ${url}`,
               )
-              // The caller can abort the signal after this failure.
-              // The page of the failed test should stay open for the delay on error,
-              // so the abort must no longer close it
-              unsubscribe()
               throw error
+            } finally {
+              // A subscription left on the signal would keep the page and the context
+              // in memory as long as the signal lives.
+              // The caller can also abort the signal after a failure,
+              // while the page of the failed test should stay open for the delay on error
+              unsubscribe()
+              await Promise.all(closes)
             }
           })
         },
