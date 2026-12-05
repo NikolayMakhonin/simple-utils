@@ -8,6 +8,11 @@ export type PoolRunWaitArgs<T> = PoolRunArgs<T> & {
   priority?: null | Priority
 }
 
+/**
+ * Waits by priority until pool can hold count, holds it, and runs func.
+ * When func ends, it releases the held slots without waiting for a pool
+ * whose release is delayed, such as TimeLimitPool. Without pool it runs func with no limit
+ */
 export function poolRunWait<T>({
   pool,
   count,

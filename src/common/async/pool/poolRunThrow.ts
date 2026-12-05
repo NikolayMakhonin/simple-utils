@@ -6,6 +6,10 @@ import { PoolHoldError } from './PoolHoldError'
 import type { PoolRunArgs } from './poolRunBase'
 import { poolRunBase } from './poolRunBase'
 
+/**
+ * Like poolRunWait, but throws PoolHoldError at once when pool cannot hold count,
+ * instead of waiting
+ */
 export function poolRunThrow<Result>(
   args: PoolRunArgs<PromiseLike<Result>>,
 ): Promise<Result>
