@@ -17,7 +17,6 @@ import {
   AbortError,
   type IAbortSignalFast,
 } from '@flemist/abort-controller-fast'
-import { combineAbortSignals } from 'src/common/async/abort/combineAbortSignals'
 import {
   createTestVariants,
   type TestVariantsSetArgs,
@@ -60,8 +59,6 @@ export type TestE2ePageFunc<Args extends Obj = never> = (
   args: TestE2ePageArgs<Args>,
 ) => PromiseLikeOrValue<void>
 
-const abortControllerGlobal = new AbortControllerFast()
-
 let countCompleted = 0
 export function createTestE2e<Args extends Obj>(
   testPageFunc: TestE2ePageFunc<Args>,
@@ -79,17 +76,16 @@ export function createTestE2e<Args extends Obj>(
     }: TestE2eArgs & Args,
     abortSignal?: null | IAbortSignalFast,
   ) {
-    const abortSignalCombined = combineAbortSignals(
-      abortControllerGlobal.signal,
-      abortSignal,
-    )
+    // A call without a signal gets one that never aborts,
+    // because the code below subscribes to the signal and checks it
+    const abortSignalCall = abortSignal ?? new AbortControllerFast().signal
 
     try {
       await poolRunWait({
         pool: pool,
         count: 1,
         priority: priority,
-        abortSignal: abortSignalCombined,
+        abortSignal: abortSignalCall,
         func: async ({ abortSignal }) => {
           abortSignal!.throwIfAborted()
 
@@ -162,10 +158,9 @@ export function createTestE2e<Args extends Obj>(
               console.log(
                 `[test][createTestE2e] ERROR ${name} (${browserName}): ${url}`,
               )
-              if (!abortControllerGlobal.signal.aborted) {
-                unsubscribe()
-              }
-              abortControllerGlobal.abort()
+              // The run aborts its signal after this failure,
+              // and the page of the failed test stays open for the delay on error
+              unsubscribe()
               throw error
             }
           })
@@ -184,7 +179,10 @@ export function createTestE2eVariants<Args extends Obj = never>(
   func: TestE2ePageFunc<Args>,
 ): TestVariantsSetArgs<TestE2eArgs & Args> {
   const testE2e = createTestE2e(func)
-  return createTestVariants<TestE2eArgs & Args>(async args => {
-    return await testE2e(args)
-  })
+  return createTestVariants<TestE2eArgs & Args>(
+    async (args, { abortSignal }) => {
+      // The run aborts this signal when a variant fails, which stops the variants beside it
+      return await testE2e(args, abortSignal)
+    },
+  )
 }
