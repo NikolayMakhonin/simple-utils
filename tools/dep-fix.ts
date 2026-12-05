@@ -26,6 +26,7 @@ type NpmMeta = {
 type FixedDeps = Record<string, string>
 
 const PKG_PATH: string = path.join(process.cwd(), 'package.json')
+const WORKSPACE_PATH: string = path.join(process.cwd(), 'pnpm-workspace.yaml')
 const debug = true
 
 function log(...args: unknown[]): void {
@@ -37,7 +38,17 @@ function log(...args: unknown[]): void {
 
 function parseArgs(): Options {
   const [daysArg, flag] = process.argv.slice(2)
-  const maxAgeDays = Number(daysArg) || 365
+  const maxAgeDays = daysArg == null ? 365 : Number(daysArg)
+  if (!(Number.isFinite(maxAgeDays) && maxAgeDays >= 0)) {
+    throw new Error(
+      `[dep-fix][parseArgs] the number of days (${daysArg}) must be a number of 0 or more`,
+    )
+  }
+  if (flag != null && flag !== 'all') {
+    throw new Error(
+      `[dep-fix][parseArgs] the second argument (${flag}) can be exclusively all`,
+    )
+  }
   const updateAll = flag === 'all'
   if (debug) {
     log('Args parsed:', { maxAgeDays, updateAll })
@@ -61,7 +72,7 @@ async function writeJson(filePath: string, data: PackageJson): Promise<void> {
   if (debug) {
     log('Writing JSON:', filePath)
   }
-  const text = JSON.stringify(data, null, 2)
+  const text = JSON.stringify(data, null, 2) + '\n'
   await fs.promises.writeFile(filePath, text)
   if (debug) {
     log('Write complete')
@@ -97,60 +108,45 @@ function isStableVersion(version: string): boolean {
 }
 
 function latestOlderThan(meta: NpmMeta, days: number): null | string {
-  if (debug) {
-    log('Selecting latest stable older than', days, 'days')
+  let latest: null | string = null
+  const versions = Object.keys(meta.time)
+  for (let i = 0, len = versions.length; i < len; i++) {
+    const version = versions[i]
+    if (
+      version !== 'created' &&
+      version !== 'modified' &&
+      isStableVersion(version) &&
+      isOlderThan(meta.time[version], days) &&
+      (latest == null || compareVersions(version, latest) > 0)
+    ) {
+      latest = version
+    }
   }
-  const entries = Object.entries(meta.time)
-  const filtered: [string, number][] = []
-  let minTimestamp = Infinity
-  let maxTimestamp = 0
+  return latest
+}
 
-  for (let i = 0, len = entries.length; i < len; i++) {
-    const [version, date] = entries[i]
-    if (version === 'created' || version === 'modified') {
-      continue
-    }
-    if (!isStableVersion(version)) {
-      continue
-    }
-    const versionTimestamp = new Date(date).getTime()
-    if (versionTimestamp < minTimestamp) {
-      minTimestamp = versionTimestamp
-    }
-    if (versionTimestamp > maxTimestamp) {
-      maxTimestamp = versionTimestamp
-    }
-    if (versionTimestamp < Date.now() - days * 86_400_000) {
-      filtered.push([version, versionTimestamp])
+/**
+ * Compares two stable versions by their numbers, part by part,
+ * because a comparison of the texts puts 1.10.0 below 1.9.0
+ */
+function compareVersions(a: string, b: string): -1 | 0 | 1 {
+  const partsA = a.split('.')
+  const partsB = b.split('.')
+  for (let i = 0; i < 3; i++) {
+    const numberA = Number(partsA[i])
+    const numberB = Number(partsB[i])
+    if (numberA !== numberB) {
+      return numberA > numberB ? 1 : -1
     }
   }
-
-  if (debug) {
-    log('Version date range:', {
-      earliest: new Date(minTimestamp).toISOString(),
-      latest: new Date(maxTimestamp).toISOString(),
-    })
-  }
-
-  if (!filtered.length) {
-    if (debug) {
-      log('No stable versions older than', days, 'days')
-    }
-    return null
-  }
-
-  filtered.sort((a, b) => b[1] - a[1])
-  const selected = filtered[0][0]
-  if (debug) {
-    log('Selected older stable version:', selected)
-  }
-  return selected
+  return 0
 }
 
 async function fixDepsGroup(
   deps: Record<string, string>,
   options: Options,
   groupName: string,
+  exclusions: string[],
 ): Promise<FixedDeps> {
   if (debug) {
     log(`Fixing ${groupName}:`, Object.keys(deps))
@@ -160,6 +156,13 @@ async function fixDepsGroup(
 
   for (let i = 0, len = keys.length; i < len; i++) {
     const name = keys[i]
+    if (isExcludedFromAge(name, exclusions)) {
+      log(
+        `[dep-fix][fixDepsGroup] ${name} is in minimumReleaseAgeExclude` +
+          ' of pnpm-workspace.yaml, so it keeps its version',
+      )
+      continue
+    }
     const verRaw = deps[name]
     const current = verRaw.replace(/^[^\d]*/, '')
     if (debug) {
@@ -186,21 +189,10 @@ async function fixDepsGroup(
         log('Will fix', name, '→', latest)
       }
     } else {
-      const allStable = Object.keys(time)
-        .filter(v => v !== 'created' && v !== 'modified' && isStableVersion(v))
-        .sort(
-          (a, b) => new Date(time[b]).getTime() - new Date(time[a]).getTime(),
-        )
-      const newest = allStable[0]
-      if (debug) {
-        log(
-          'No suitable stable version found for',
-          name,
-          '| Newest stable available:',
-          newest,
-          time[newest],
-        )
-      }
+      log(
+        `[dep-fix][fixDepsGroup] no stable version of ${name} was released` +
+          ` ${options.maxAgeDays} or more days ago`,
+      )
     }
   }
 
@@ -218,11 +210,13 @@ async function main(): Promise<void> {
 
   const options = parseArgs()
   const pkg = await readJson(PKG_PATH)
+  const exclusions = await readAgeExclusions()
 
+  // peerDependencies hold the ranges that the users of the package must satisfy,
+  // never a version that this project installs, so the script leaves them as they are
   const allGroups: Record<string, Record<string, string>> = {
     dependencies: pkg.dependencies || {},
     devDependencies: pkg.devDependencies || {},
-    peerDependencies: pkg.peerDependencies || {},
     optionalDependencies: pkg.optionalDependencies || {},
   }
 
@@ -231,7 +225,7 @@ async function main(): Promise<void> {
     if (!Object.keys(deps).length) {
       continue
     }
-    totalFixed[group] = await fixDepsGroup(deps, options, group)
+    totalFixed[group] = await fixDepsGroup(deps, options, group, exclusions)
   }
 
   let changed = false
@@ -261,7 +255,63 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err: Error) => {
-  console.error('Error:', err.message)
+/**
+ * Reads the patterns of minimumReleaseAgeExclude of pnpm-workspace.yaml,
+ * the packages that pnpm installs at their newest versions at once,
+ * so that the script leaves them as they are
+ */
+async function readAgeExclusions(): Promise<string[]> {
+  const text = await fs.promises.readFile(WORKSPACE_PATH, 'utf8')
+  const lines = text.split(/\r?\n/)
+  const index = lines.findIndex(o => o.startsWith('minimumReleaseAgeExclude:'))
+  if (index < 0) {
+    return []
+  }
+  if (lines[index] !== 'minimumReleaseAgeExclude:') {
+    throw new Error(
+      `[dep-fix][readAgeExclusions] minimumReleaseAgeExclude of ${WORKSPACE_PATH}` +
+        ' must be a list with one pattern on each line',
+    )
+  }
+  const exclusions: string[] = []
+  for (let i = index + 1, len = lines.length; i < len; i++) {
+    const match = /^\s+- (.+)$/.exec(lines[i])
+    if (!match) {
+      break
+    }
+    exclusions.push(match[1].trim().replace(/^'(.*)'$|^"(.*)"$/, '$1$2'))
+  }
+  return exclusions
+}
+
+/**
+ * Whether a pattern of minimumReleaseAgeExclude matches the name of a package.
+ * A pattern is a name, or a name with * for any text, such as @flemist/*
+ */
+function isExcludedFromAge(name: string, exclusions: string[]): boolean {
+  for (let i = 0, len = exclusions.length; i < len; i++) {
+    const pattern = exclusions[i]
+    // pnpm also takes a name with versions, such as nx@21.6.5, which exempts
+    // exclusively those versions, while this script decides for a whole package
+    if (pattern.indexOf('@', 1) >= 0) {
+      throw new Error(
+        `[dep-fix][isExcludedFromAge] the pattern (${pattern}) of minimumReleaseAgeExclude` +
+          ' names versions, which this script does not support',
+      )
+    }
+    const regExp = new RegExp(
+      '^' +
+        pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') +
+        '$',
+    )
+    if (regExp.test(name)) {
+      return true
+    }
+  }
+  return false
+}
+
+main().catch((error: unknown) => {
+  console.error('[dep-fix] failed', error)
   process.exit(1)
 })

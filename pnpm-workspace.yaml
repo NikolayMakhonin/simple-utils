@@ -1,5 +1,25 @@
-onlyBuiltDependencies:
-  - '@flemist/mcp-project-tools'
-  - esbuild
-  - msw
+# Overrides ignore-dep-scripts=true of git-pnpm-config.cmd,
+# so that allowBuilds decides which packages run their install scripts
+ignoreDepScripts: false
+savePrefix: ''
+minimumReleaseAge: 131760
+minimumReleaseAgeExclude:
   - rdtsc
+  - messageformat
+  - '@flemist/*'
+  - vite
+  - esbuild
+  - vitest
+  - playwright
+  - playwright-core
+trustPolicy: no-downgrade
+engineStrict: true
+publicHoistPattern:
+  - '@types*'
+  - '*eslint*'
+  - '!@types/*react*'
+allowBuilds:
+  '@flemist/mcp-project-tools': true
+  esbuild: true
+  msw: true
+  rdtsc: true
