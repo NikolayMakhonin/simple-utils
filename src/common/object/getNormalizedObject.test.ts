@@ -29,21 +29,30 @@ describe('getNormalizedObject', () => {
     )
   })
 
-  it('class instances', () => {
-    const date = new Date(1)
-    expect(getNormalizedObject(date)).toBe(date)
-    expect(getNormalizedObject({ date }).date).toBe(date)
-    expect(getNormalizedObject([date])[0]).toBe(date)
-    expect(JSON.stringify(getNormalizedObject({ date: new Date(1) }))).not.toBe(
-      JSON.stringify(getNormalizedObject({ date: new Date(2) })),
+  it('errors', () => {
+    expect(() => getNormalizedObject(new Date(1))).toThrow(
+      '[getNormalizedObject] an object of class Date is not a JSON value',
+    )
+    expect(() => getNormalizedObject({ date: new Date(1) })).toThrow(
+      'an object of class Date',
+    )
+    expect(() => getNormalizedObject([new Date(1)])).toThrow(
+      'an object of class Date',
     )
 
     class Item {
       b = 2
       a = 1
     }
-    const item = new Item()
-    expect(getNormalizedObject(item)).toBe(item)
+    expect(() => getNormalizedObject(new Item())).toThrow(
+      'an object of class Item',
+    )
+    expect(() => getNormalizedObject({ a: NaN })).toThrow(
+      'NaN is not a JSON value',
+    )
+    expect(() => getNormalizedObject({ a: () => {} })).toThrow(
+      'a function is not a JSON value',
+    )
   })
 
   it('special keys', () => {

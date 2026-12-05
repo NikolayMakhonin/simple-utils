@@ -1,34 +1,43 @@
-import { isPlainObject } from './isPlainObject'
+import { checkJsonLike } from './checkJsonLike'
 
 /**
  * A total order of JSON-like values, as a comparator for Array.prototype.sort.
  * It returns 0 exactly when deepEqualJsonLike returns true,
  * so null and undefined equal an absent property, and the order of keys does not matter.
- * It throws for values without an order: NaN compared with a number,
- * and a class instance compared with an object that is not an array
+ * It throws for a value that JSON cannot hold exactly, such as an object of a class,
+ * a function, or NaN, when it compares that value with a value that is not identical (===) to it.
+ * So such a value identical to the value at the same place of the other argument compares as 0,
+ * and one that the comparison skips, because it cannot change the order, gives no error
  */
 export function compareJsonLike(a: any, b: any): -1 | 0 | 1 {
   if (a === b) {
     return 0
   }
   if (a == null) {
-    return b == null ? 0 : -1
+    if (b == null) {
+      return 0
+    }
+    checkJsonLike(b, 'compareJsonLike')
+    return -1
   }
   if (b == null) {
+    checkJsonLike(a, 'compareJsonLike')
     return 1
   }
   const type = typeof a
   if (type !== typeof b) {
+    checkJsonLike(a, 'compareJsonLike')
+    checkJsonLike(b, 'compareJsonLike')
     return type < typeof b ? -1 : 1
   }
-  if (type === 'number' && (Number.isNaN(a) || Number.isNaN(b))) {
-    throw new Error('[compareJsonLike] NaN has no order')
-  }
   if (type !== 'object') {
+    checkJsonLike(a, 'compareJsonLike')
+    checkJsonLike(b, 'compareJsonLike')
     return a < b ? -1 : 1
   }
   if (Array.isArray(a)) {
     if (!Array.isArray(b)) {
+      checkJsonLike(b, 'compareJsonLike')
       return -1
     }
     const length = a.length < b.length ? a.length : b.length
@@ -41,13 +50,11 @@ export function compareJsonLike(a: any, b: any): -1 | 0 | 1 {
     return a.length < b.length ? -1 : a.length > b.length ? 1 : 0
   }
   if (Array.isArray(b)) {
+    checkJsonLike(a, 'compareJsonLike')
     return 1
   }
-  if (!isPlainObject(a) || !isPlainObject(b)) {
-    throw new Error(
-      `[compareJsonLike] ${Object.prototype.toString.call(isPlainObject(a) ? b : a)} has no order`,
-    )
-  }
+  checkJsonLike(a, 'compareJsonLike')
+  checkJsonLike(b, 'compareJsonLike')
   // The smallest key whose values differ decides, so the order of the keys does not matter;
   // a missing key reads as null
   let minKey: string | null = null

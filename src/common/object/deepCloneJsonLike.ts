@@ -1,10 +1,12 @@
 import { isPlainObject } from './isPlainObject'
 import { setOwnProperty } from './setOwnProperty'
+import { checkJsonLike } from './checkJsonLike'
 
 /**
  * Deep clone simple json like objects.
  * null and undefined are normalized to null.
- * Supported only JSON primitive types.
+ * Throws for a value that JSON cannot hold exactly,
+ * such as an object of a class, a function, or NaN
  */
 export function deepCloneJsonLike<T>(value: T): T {
   if (value == null) {
@@ -30,5 +32,6 @@ export function deepCloneJsonLike<T>(value: T): T {
     return result as T
   }
 
+  checkJsonLike(value, 'deepCloneJsonLike')
   return value
 }

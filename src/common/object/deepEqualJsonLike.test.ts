@@ -49,13 +49,33 @@ describe('deepEqualJsonLike', () => {
     test({ a: 1, b: null }, { a: 1, c: 2 }, false)
   })
 
-  it('class instances', () => {
+  it('a value outside JSON identical to its counterpart is equal', () => {
     const date = new Date(1)
     test(date, date, true)
-    test(new Date(1), new Date(1), false)
     test({ a: date }, { a: date }, true)
-    test({ a: new Date(1) }, { a: new Date(1) }, false)
-    test(new Date(1), {}, false)
+  })
+
+  it('errors', () => {
+    function testError(a: unknown, b: unknown, message: string) {
+      expect(() => deepEqualJsonLike(a, b)).toThrow(message)
+      expect(() => deepEqualJsonLike(b, a)).toThrow(message)
+    }
+
+    testError(
+      new Date(1),
+      new Date(1),
+      '[deepEqualJsonLike] an object of class Date is not a JSON value',
+    )
+    testError({ a: new Date(1) }, { a: new Date(1) }, 'an object of class Date')
+    testError(new Date(1), {}, 'an object of class Date')
+    testError(new Date(1), [], 'an object of class Date')
+    testError(new Map(), null, 'an object of class Map')
+    testError(new (class {})(), null, 'an object of a class without a name')
+    testError(NaN, 0, 'NaN is not a JSON value')
+    testError(Infinity, 0, 'Infinity is not a JSON value')
+    testError(() => {}, 0, 'a function is not a JSON value')
+    testError(BigInt(1), 0, 'a bigint is not a JSON value')
+    testError(Symbol('s'), 0, 'a symbol is not a JSON value')
   })
 
   it('special keys', () => {

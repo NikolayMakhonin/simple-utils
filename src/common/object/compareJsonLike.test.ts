@@ -84,30 +84,53 @@ describe('compareJsonLike', () => {
     test(Object.assign(Object.create(null), { a: 1 }), { a: 1 }, 0)
   })
 
-  it('class instances', () => {
+  it('a value outside JSON identical to its counterpart compares as 0', () => {
     const date = new Date(1)
     test(date, date, 0)
     test({ a: date }, { a: date }, 0)
   })
 
   it('errors', () => {
-    expect(() => compareJsonLike(NaN, 0)).toThrow('NaN has no order')
-    expect(() => compareJsonLike(0, NaN)).toThrow('NaN has no order')
-    expect(() => compareJsonLike(NaN, NaN)).toThrow('NaN has no order')
+    expect(() => compareJsonLike(NaN, 0)).toThrow(
+      '[compareJsonLike] NaN is not a JSON value',
+    )
+    expect(() => compareJsonLike(0, NaN)).toThrow('NaN is not a JSON value')
+    expect(() => compareJsonLike(NaN, NaN)).toThrow('NaN is not a JSON value')
     expect(() => compareJsonLike({ a: NaN }, { a: 0 })).toThrow(
-      'NaN has no order',
+      'NaN is not a JSON value',
+    )
+    expect(() => compareJsonLike(Infinity, 0)).toThrow(
+      'Infinity is not a JSON value',
     )
     expect(() => compareJsonLike(new Date(1), new Date(1))).toThrow(
-      '[object Date] has no order',
+      'an object of class Date is not a JSON value',
     )
     expect(() => compareJsonLike(new Date(1), {})).toThrow(
-      '[object Date] has no order',
+      'an object of class Date',
     )
     expect(() => compareJsonLike({}, new Date(1))).toThrow(
-      '[object Date] has no order',
+      'an object of class Date',
     )
     expect(() => compareJsonLike({ a: new Date(1) }, { a: {} })).toThrow(
-      '[object Date] has no order',
+      'an object of class Date',
+    )
+    expect(() => compareJsonLike([], new Date(1))).toThrow(
+      'an object of class Date',
+    )
+    expect(() => compareJsonLike(new Date(1), [])).toThrow(
+      'an object of class Date',
+    )
+    expect(() => compareJsonLike(() => {}, 'a')).toThrow(
+      'a function is not a JSON value',
+    )
+    expect(() => compareJsonLike(null, Symbol('s'))).toThrow(
+      'a symbol is not a JSON value',
+    )
+    expect(() => compareJsonLike(new Map(), null)).toThrow(
+      'an object of class Map',
+    )
+    expect(() => compareJsonLike(BigInt(1), BigInt(2))).toThrow(
+      'a bigint is not a JSON value',
     )
   })
 })

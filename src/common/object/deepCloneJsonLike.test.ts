@@ -37,11 +37,22 @@ describe('deepCloneJsonLike', () => {
     test({ b: { c: [{ d: 1 }] }, a: [] }, '{"b":{"c":[{"d":1}]},"a":[]}')
   })
 
-  it('class instances', () => {
-    const date = new Date(1)
-    expect(deepCloneJsonLike(date)).toBe(date)
-    expect(deepCloneJsonLike({ date }).date).toBe(date)
-    expect(deepCloneJsonLike([date])[0]).toBe(date)
+  it('errors', () => {
+    expect(() => deepCloneJsonLike(new Date(1))).toThrow(
+      '[deepCloneJsonLike] an object of class Date is not a JSON value',
+    )
+    expect(() => deepCloneJsonLike({ date: new Date(1) })).toThrow(
+      'an object of class Date',
+    )
+    expect(() => deepCloneJsonLike([new Map()])).toThrow(
+      'an object of class Map',
+    )
+    expect(() => deepCloneJsonLike({ a: NaN })).toThrow(
+      'NaN is not a JSON value',
+    )
+    expect(() => deepCloneJsonLike([() => {}])).toThrow(
+      'a function is not a JSON value',
+    )
   })
 
   it('special keys', () => {
