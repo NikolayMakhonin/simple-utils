@@ -1,5 +1,6 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import { fileURLToPath } from 'url'
 import type { Plugin } from 'vite'
 import { describe, expect, it } from 'vitest'
 import { calcMinifiedSize } from './calcMinifiedSize'
@@ -61,12 +62,47 @@ describe('calcMinifiedSize', () => {
     )
   })
 
+  it('viteConfig of the files', async () => {
+    const filesList: string[][] = []
+    // A function gets the files that the build takes, the code files of a folder among them, and its settings count as
+    // the same settings given as an object
+    expect(
+      await calcMinifiedSize(
+        [new URL('./-test/calc-minified-size', import.meta.url)],
+        {
+          viteConfig: async files => {
+            filesList.push([...files].sort())
+            return { plugins: [STYLE_PART_PLUGIN] }
+          },
+        },
+      ),
+    ).toBe(
+      await calcMinifiedSize(
+        [new URL('./-test/calc-minified-size', import.meta.url)],
+        { viteConfig: { plugins: [STYLE_PART_PLUGIN] } },
+      ),
+    )
+    expect(filesList).toEqual([
+      [
+        fileURLToPath(
+          new URL('./-test/calc-minified-size/imported.ts', import.meta.url),
+        ),
+        fileURLToPath(
+          new URL('./-test/calc-minified-size/importer.ts', import.meta.url),
+        ),
+        fileURLToPath(
+          new URL('./-test/calc-minified-size/styled.js', import.meta.url),
+        ),
+      ],
+    ])
+  })
+
   it('size', async () => {
     expect(
       await calcMinifiedSize([
         new URL('./calcMinifiedSize.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(1452)
+    ).toBeLessThanOrEqual(1511)
   })
 
   it('errors', async () => {

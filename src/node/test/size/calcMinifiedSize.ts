@@ -2,6 +2,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { fileURLToPath } from 'url'
 import type * as Vite from 'vite'
+import type { PromiseLikeOrValue } from 'src/common/types/common'
 
 // The module name is in a variable, so that bundlers cannot follow the import. A bundler that follows the import would
 // put Vite into the build of this library, while Vite must be loaded from the node_modules of the project that calls
@@ -77,6 +78,11 @@ export async function calcMinifiedSize(
     }
   }
 
+  const viteConfig =
+    typeof options?.viteConfig === 'function'
+      ? await options.viteConfig(files)
+      : options?.viteConfig
+
   const vite: typeof Vite = await import(/* @vite-ignore */ VITE_MODULE_NAME)
 
   // Vite builds production code exclusively under NODE_ENV=production; under the NODE_ENV=test of vitest it keeps
@@ -90,26 +96,23 @@ export async function calcMinifiedSize(
     const output = await vite.build(
       // The settings of the measurement override those of the project, so that the project cannot change which code
       // the size counts
-      vite.mergeConfig<Vite.InlineConfig, Vite.InlineConfig>(
-        options?.viteConfig ?? {},
-        {
-          configFile: false,
-          logLevel: 'silent',
-          plugins: [EXTERNAL_IMPORTS_PLUGIN],
-          build: {
-            write: false,
-            rollupOptions: {
-              input: files,
-              preserveEntrySignatures: 'strict',
-              // Every import gets the same one-character path, because the bundle has no import paths, and the real
-              // paths, absolute ones among them, would make the size depend on the location of the project
-              output: {
-                paths: () => '_',
-              },
+      vite.mergeConfig<Vite.InlineConfig, Vite.InlineConfig>(viteConfig ?? {}, {
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [EXTERNAL_IMPORTS_PLUGIN],
+        build: {
+          write: false,
+          rollupOptions: {
+            input: files,
+            preserveEntrySignatures: 'strict',
+            // Every import gets the same one-character path, because the bundle has no import paths, and the real
+            // paths, absolute ones among them, would make the size depend on the location of the project
+            output: {
+              paths: () => '_',
             },
           },
         },
-      ),
+      }),
     )
     if (!('output' in output)) {
       throw new Error('[test][calcMinifiedSize] the build returned no output')
@@ -130,10 +133,20 @@ export async function calcMinifiedSize(
 export type CalcMinifiedSizeOptions = {
   /**
    * Settings of the production build of the project, such as its plugins, aliases, and browser target, with which Vite
-   * builds the files, so that the size counts the code that the production bundle of the project holds
+   * builds the files, so that the size counts the code that the production bundle of the project holds. A function
+   * gives settings for the files that the build takes, so that a plugin that exclusively some files need loads for
+   * them alone
    */
-  viteConfig?: null | Vite.InlineConfig
+  viteConfig?: null | Vite.InlineConfig | CalcMinifiedSizeCreateViteConfig
 }
+
+/**
+ * Gives the settings of the production build for the files that calcMinifiedSize builds, which it passes as absolute
+ * paths, the code files of a folder among them
+ */
+export type CalcMinifiedSizeCreateViteConfig = (
+  files: readonly string[],
+) => PromiseLikeOrValue<Vite.InlineConfig>
 
 /**
  * Calculates how many bytes the JS and the CSS of the output of a build take in the production bundle
