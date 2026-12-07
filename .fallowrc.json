@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  // The temporary files that work leaves in the project: in tmp (trial installs of tools, screenshots of tests, etc)
+  // and in -tmp (experiments, the files that tests write, etc)
+  "ignorePatterns": ["tmp/**", "-tmp/**"],
+  // Programs of macOS and Linux that nodeBeep runs, which no package provides
+  "ignoreBinaries": ["afplay", "beep"],
+  "rules": {
+    // The same two measures are checked by ESLint `complexity` (limit 10) and Sonar `cognitive-complexity`
+    // (limit 15) of eslint.config.new.mjs, in the IDE and at commit; `fallow health --max-crap 1 --complexity`
+    // still lists both numbers of every function, its cognitive one higher by the `||` and `??` chains that Sonar
+    // does not count
+    "complexity-cyclomatic": "off",
+    "complexity-cognitive": "off"
+  },
+  // Loaded exclusively by its path in mutation.runnerConfig, which the dead-code analysis does not count as a use
+  "supportEntry": ["vite.mutation.ts"],
+  "mutation": {
+    "runnerConfig": "vite.mutation.ts"
+  }
+}

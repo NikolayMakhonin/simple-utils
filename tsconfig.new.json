@@ -1,0 +1,29 @@
+// The settings that the whole project moves to: they apply to the polished modules listed in include, while old code
+// keeps tsconfig.json. When no old code remains, these settings move to tsconfig.json and this file goes away
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitAny": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "useUnknownInCatchVariables": true,
+    "verbatimModuleSyntax": true
+    // Left off also here, each because it prevents no error of this project:
+    // - noUncheckedIndexedAccess makes every arr[i] of an index loop possibly undefined, so the code gets a ! there,
+    //   which defeats the check, or a check in hot code
+    // - exactOptionalPropertyTypes forbids an explicit undefined in an optional property, while the project treats a
+    //   missing value, undefined, and null alike through != null
+    // - isolatedDeclarations requires a written type on every export, so that tools without the type checker can write
+    //   .d.ts files, while vite-plugin-dts writes them with the type checker, and the JavaScript stays the same
+    // - noPropertyAccessFromIndexSignature forces o['x'] in place of o.x on a type with an index signature, which
+    //   accepts every key in both forms
+  },
+  // Must match FILES of eslint.config.new.mjs: the rules of ESLint that need type information take it from this config
+  "include": []
+}
