@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { chromium, type Browser } from 'playwright'
 import { Pool } from 'src/common/async/pool/Pool'
-import { AbortSignalMock } from 'src/common/async/abort/-test/AbortSignalMock'
+import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
 import { useBrowser } from '../e2e/test/useBrowser'
 import { createTestE2e } from './createTestE2e'
 

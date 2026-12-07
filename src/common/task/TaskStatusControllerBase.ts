@@ -67,8 +67,7 @@ export function taskSuccessPredicateDefault<T>(
 export class TaskStatusControllerBase<
   Result = void,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
-> implements ITaskStatusControllerBase<Result, Status>
-{
+> implements ITaskStatusControllerBase<Result, Status> {
   readonly #options: undefined | null | TaskStatusControllerBaseOptions<Result>
   readonly #abortController: AbortControllerReusable
   readonly #events: ISubject<Status>

@@ -117,7 +117,7 @@ export function waitPageStable(page: Page, options: WaitPageStableOptions) {
           cleanup()
           reject(
             new Error(
-              `[waitPageStable] timed out after ${timeout}ms waiting for page to stabilize`,
+              `[test][waitPageStable] timed out after ${timeout}ms waiting for page to stabilize`,
             ),
           )
         }, timeout)
@@ -139,7 +139,7 @@ export function waitPageStable(page: Page, options: WaitPageStableOptions) {
 
         if (!target) {
           throw new Error(
-            `[waitPageStable] element not found: ${options.selector}`,
+            `[test][waitPageStable] element not found: ${options.selector}`,
           )
         }
 

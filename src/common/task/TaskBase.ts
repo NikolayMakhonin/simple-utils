@@ -36,8 +36,12 @@ export class TaskBase<
   Args = ArgsDefault,
   Result = void,
   RunOptions extends TaskRunOptionsBase = TaskRunOptionsBase,
-> implements ITaskBaseWithArgs<Args, Result, RunOptions, TaskStatusBase<Result>>
-{
+> implements ITaskBaseWithArgs<
+  Args,
+  Result,
+  RunOptions,
+  TaskStatusBase<Result>
+> {
   readonly #options: null | TaskOptionsBase<Result>
   readonly #func: TaskFunc<Args, Result>
   readonly #wait: () => Promise<void>

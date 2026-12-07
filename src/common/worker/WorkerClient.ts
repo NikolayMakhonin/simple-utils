@@ -42,11 +42,10 @@ import { deserializeError } from './helpers'
  * or not using workers at all. All this is separated
  * from the application code and managed separately.
  */
-export interface IWorkerClient<RequestData, ResponseData>
-  extends ISubject<
-    WorkerClientResponse<ResponseData>,
-    WorkerClientRequest<RequestData>
-  > {
+export interface IWorkerClient<RequestData, ResponseData> extends ISubject<
+  WorkerClientResponse<ResponseData>,
+  WorkerClientRequest<RequestData>
+> {
   readonly status: WorkerClientStatus
 
   /** Connect to the worker only once */
@@ -62,9 +61,10 @@ export type WorkerClientOptions = {
   abortSignal?: null | IAbortSignalFast
 }
 
-export class WorkerClient<RequestData, ResponseData>
-  implements IWorkerClient<RequestData, ResponseData>
-{
+export class WorkerClient<RequestData, ResponseData> implements IWorkerClient<
+  RequestData,
+  ResponseData
+> {
   readonly #options: WorkerClientOptions
   readonly #events: ISubject<WorkerClientResponse<ResponseData>>
   #messageChannel: MessageChannel = null!

@@ -98,9 +98,9 @@ export type ObjectPoolArgs<TObject extends object> = {
  * a call holds a slot for each object that it uses,
  * and the pool keeps at most pool.heldCountMax available objects for reuse
  */
-export class ObjectPool<TObject extends object>
-  implements IObjectPool<TObject>
-{
+export class ObjectPool<
+  TObject extends object,
+> implements IObjectPool<TObject> {
   private readonly _pool: IPool
   /**
    * Part of _pool, so it holds every slot held through _pool,
@@ -114,8 +114,7 @@ export class ObjectPool<TObject extends object>
   private readonly _heldObjects: Set<TObject> | null
   private readonly _create: () => PromiseLikeOrValue<TObject>
   private readonly _destroy?:
-    | null
-    | ((obj: TObject) => PromiseLikeOrValue<void>)
+    null | ((obj: TObject) => PromiseLikeOrValue<void>)
 
   constructor({
     pool,

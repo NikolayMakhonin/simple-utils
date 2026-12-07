@@ -114,8 +114,7 @@ export type WorkerFunctionRequestEvent<EventInput extends WorkerEvent<any>> = {
 }
 
 export type WorkerFunctionRequest<Input, EventInput extends WorkerEvent<any>> =
-  | WorkerFunctionRequestInput<Input>
-  | WorkerFunctionRequestEvent<EventInput>
+  WorkerFunctionRequestInput<Input> | WorkerFunctionRequestEvent<EventInput>
 
 // endregion
 

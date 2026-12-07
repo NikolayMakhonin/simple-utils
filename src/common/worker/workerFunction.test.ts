@@ -21,7 +21,7 @@ import type {
 import { createWorkerVite } from './create/createWorkerVite'
 import { createWorkerWeb } from './create/createWorkerWeb'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
-import { AbortSignalMock } from 'src/common/async/abort/-test/AbortSignalMock'
+import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
 import {
   WorkerClientRequestType,
   WorkerClientResponseType,
@@ -275,6 +275,7 @@ describe('workerFunction', { timeout: 60 * 1000 }, () => {
   it('a call to a worker whose script fails to load ends with an error', async () => {
     const poolMissing = createWorkerConnectPool({
       createWorker: () =>
+        // fallow-ignore-next-line unresolved-import -- missing on purpose: the test checks the error of a worker whose script is missing
         createWorkerOfScript(new URL('./-test/missing.ts', import.meta.url)),
       maxCount: 1,
     })

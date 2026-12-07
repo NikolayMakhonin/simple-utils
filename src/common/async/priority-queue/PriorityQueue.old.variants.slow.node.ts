@@ -155,7 +155,7 @@ describe(
       let index = 0
       let startedFuncParamsIndex: number | null = null
       let startedFuncParamsEndTime: number | null = null
-      let startedFuncParamsAbortTime: number | null = null
+      let startedFuncParamsAbortTime: number | null
       let startedFuncParams: FuncParams | null = null
 
       while (time < 10) {

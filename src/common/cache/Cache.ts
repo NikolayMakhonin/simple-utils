@@ -84,8 +84,7 @@ export class Cache<
   ValueStored,
   ErrorStored,
   StatStored,
-> implements ICache<Input, Value>
-{
+> implements ICache<Input, Value> {
   readonly #options: CacheOptions<
     Input,
     Value,

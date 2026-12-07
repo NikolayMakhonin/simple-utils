@@ -21,6 +21,7 @@ describe('time-limits > TimeLimits perf', { timeout: 600000 }, () => {
 
     const result = await calcPerformanceAsync({
       time: 10000,
+      timeGc: 1000,
       funcs: [
         async () => {
           const promises: Promise<any>[] = []

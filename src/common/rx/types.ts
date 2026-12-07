@@ -19,8 +19,7 @@ export interface IEmitter<T = void> {
 }
 
 export interface ISubject<From = void, To = From>
-  extends IObservable<From>,
-    IEmitter<To> {}
+  extends IObservable<From>, IEmitter<To> {}
 
 /** Action to perform on circular subscription or emit */
 export type ActionOnCircular = 'emitLast' | 'throw' | false
@@ -45,8 +44,7 @@ export interface IEmitterWithId<Id, T = void> {
 }
 
 export interface ISubjectWithId<Id, T = void>
-  extends IObservableWithId<Id, T>,
-    IEmitterWithId<Id, T> {
+  extends IObservableWithId<Id, T>, IEmitterWithId<Id, T> {
   subject(id: Id): ISubject<T>
 }
 
@@ -88,8 +86,7 @@ export type DerivedFuncAsync<S extends Stores, T> = (
   invalidate: Invalidate,
 ) => Unsubscribe | void
 export type DerivedFunc<S extends Stores, T> =
-  | DerivedFuncSync<S, T>
-  | DerivedFuncAsync<S, T>
+  DerivedFuncSync<S, T> | DerivedFuncAsync<S, T>
 
 export type DerivedOrValueFunc<Value, T> = (
   value: Value,

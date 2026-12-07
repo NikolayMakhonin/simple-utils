@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { AbortControllerFast } from '@flemist/abort-controller-fast'
 import { combineAbortSignals } from './combineAbortSignals'
-import { AbortSignalMock } from './-test/AbortSignalMock'
+import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
 
 describe('combineAbortSignals', () => {
   it('base', () => {

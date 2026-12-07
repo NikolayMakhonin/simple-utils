@@ -30,19 +30,20 @@
     "declaration": true,
     // 5 catch blocks read err.code of a Node.js file system error, which a catch variable of type unknown forbids
     "useUnknownInCatchVariables": false,
-    // vite-plugin-dts turns paths into the relative imports of the declarations from baseUrl,
-    // without it from the working directory
-    "baseUrl": ".",
     // The alias src of vite.config.ts, through which the code imports modules of other folders
     "paths": {
-      "src/*": ["src/*"]
+      "src/*": ["./src/*"]
     },
     // DOM for the code of pages (window, alert), WebWorker for the code of web workers (WorkerGlobalScope)
-    "lib": ["ESNext", "DOM", "WebWorker"]
+    "lib": ["ESNext", "DOM", "WebWorker"],
+    // The types of the API of Node.js (node:crypto, fs, Buffer, etc), which the code for Node.js uses. TypeScript 6
+    // loads no package of types by itself, so without them the build declares the results of that API as any
+    "types": ["node"]
   },
   "include": [
     "./vite.config.ts",
     "./vite.projects.ts",
+    "./vite.mutation.ts",
     "./src/**/*.ts",
     "./tools/**/*.ts"
   ],

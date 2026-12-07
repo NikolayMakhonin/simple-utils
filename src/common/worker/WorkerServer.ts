@@ -15,9 +15,10 @@ export type WorkerServerOptions = {
   messagePort: IMessagePort
 }
 
-export class WorkerServer<RequestData, ResponseData>
-  implements IWorkerServer<RequestData, ResponseData>
-{
+export class WorkerServer<RequestData, ResponseData> implements IWorkerServer<
+  RequestData,
+  ResponseData
+> {
   readonly #options: WorkerServerOptions
   readonly #events: ISubject<WorkerServerRequest<RequestData>>
   #unsubscribeWorkerFatalErrors: Unsubscribe | null = null
@@ -136,11 +137,10 @@ export const WorkerServerStatus = {
   closed: 'closed',
 } as const
 
-export interface IWorkerServer<RequestData, ResponseData>
-  extends ISubject<
-    WorkerServerRequest<RequestData>,
-    WorkerServerResponse<ResponseData>
-  > {
+export interface IWorkerServer<RequestData, ResponseData> extends ISubject<
+  WorkerServerRequest<RequestData>,
+  WorkerServerResponse<ResponseData>
+> {
   readonly status: WorkerServerStatus
 
   close(): void

@@ -117,8 +117,7 @@ export function matchObject<T>(expected?: null | MatchObject<T>) {
 export function matchDeep<T>(
   expected?: null | Expected<T>,
   toExpected?:
-    | null
-    | (<T>(value: T, key: string | number | null) => Expected<T> | null),
+    null | (<T>(value: T, key: string | number | null) => Expected<T> | null),
   key: string | number | null = null,
 ) {
   if (expected instanceof Matcher) {

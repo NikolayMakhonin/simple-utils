@@ -205,9 +205,7 @@ function test(options: TestOptions): void {
   let insideFuncAsync = false
 
   type ActionFuncAsync =
-    | 'funcAsyncInvalidate'
-    | 'funcAsyncUpdate'
-    | 'funcAsyncEmit'
+    'funcAsyncInvalidate' | 'funcAsyncUpdate' | 'funcAsyncEmit'
   type Action =
     | 'invalidate'
     | 'update'

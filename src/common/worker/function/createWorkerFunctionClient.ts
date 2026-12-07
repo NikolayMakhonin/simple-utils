@@ -79,8 +79,7 @@ export class WorkerFunctionCall<
   Output,
   EventInput extends WorkerEvent<any>,
   EventOutput extends WorkerEvent<any>,
-> implements IWorkerFunctionCall<Output, EventInput, EventOutput>
-{
+> implements IWorkerFunctionCall<Output, EventInput, EventOutput> {
   readonly #client: IWorkerClient<
     WorkerFunctionRequest<Input, EventInput>,
     WorkerFunctionResponse<Output, EventOutput>

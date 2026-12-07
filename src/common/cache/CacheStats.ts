@@ -7,9 +7,11 @@ export type CacheStatOptions<Key, Stat extends CacheStat, StatStored> = {
   converter?: null | ConverterAsync<Stat, StatStored>
 }
 
-export class CacheStats<Key, Stat extends CacheStat, StatStored>
-  implements ICacheStats<Key, Stat>
-{
+export class CacheStats<
+  Key,
+  Stat extends CacheStat,
+  StatStored,
+> implements ICacheStats<Key, Stat> {
   readonly #options: CacheStatOptions<Key, Stat, StatStored>
   #statsMap: Map<Key, Stat> = null!
   #totalSize: number = null!

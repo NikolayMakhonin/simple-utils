@@ -96,9 +96,7 @@ export function resolveValueStatesFunc<
 export async function asyncToValueState<TValue>(
   valueAsync: AsyncOrValue<TValue>,
   stateOrUpdater?:
-    | null
-    | ValueState<TValue>
-    | ValueStateUpdater<ValueState<TValue>>,
+    null | ValueState<TValue> | ValueStateUpdater<ValueState<TValue>>,
 ): Promise<ValueState<TValue>> {
   const updater: ValueStateUpdater<ValueState<TValue>> =
     typeof stateOrUpdater === 'function'

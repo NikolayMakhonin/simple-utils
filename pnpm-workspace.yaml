@@ -5,13 +5,24 @@ savePrefix: ''
 minimumReleaseAge: 131760
 minimumReleaseAgeExclude:
   - rdtsc
-  - messageformat
   - '@flemist/*'
   - vite
   - esbuild
   - vitest
   - playwright
   - playwright-core
+  # The quality tools at the versions that their configs were tuned on, younger than minimumReleaseAge until 2027-02-10
+  - eslint
+  - typescript-eslint
+  - '@typescript-eslint/*'
+  - prettier
+  - eslint-plugin-prettier
+  - synckit
+  - eslint-plugin-sonarjs
+  - yaml
+  - fallow
+  - fallow-type-aware
+  - '@fallow-cli/*'
 trustPolicy: no-downgrade
 engineStrict: true
 publicHoistPattern:
@@ -23,3 +34,8 @@ allowBuilds:
   esbuild: true
   msw: true
   rdtsc: true
+# eslint-plugin-sonarjs reads the trees of TypeScript that typescript-eslint builds, so it needs the copy of TypeScript
+# that typescript-eslint uses: by its own range it took 5.8.2, which @microsoft/api-extractor pins and which numbers the
+# kinds of nodes otherwise, so sonarjs/assertions-in-tests threw on an object literal
+overrides:
+  eslint-plugin-sonarjs>typescript: $typescript

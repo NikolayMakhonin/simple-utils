@@ -29,7 +29,9 @@ export interface ITaskWrapper<
   Result = void,
   RunOptions extends TaskRunOptionsBase = TaskRunOptionsBase,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
-> extends ITaskBase<Result, RunOptions, Status>,
+>
+  extends
+    ITaskBase<Result, RunOptions, Status>,
     ITaskArgs<Args>,
     ITaskDelay,
     ITaskRepeat,
@@ -52,8 +54,7 @@ export class TaskWrapper<
   Result = void,
   RunOptions extends TaskRunOptionsBase = TaskRunOptionsBase,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
-> implements ITaskWrapper<Args, Result, RunOptions, Status>
-{
+> implements ITaskWrapper<Args, Result, RunOptions, Status> {
   protected readonly _task: ITaskWrapperSource<Args, Result, RunOptions, Status>
   readonly #statusController: ITaskStatusControllerBase<Result, Status>
   readonly #supportsArgs: boolean

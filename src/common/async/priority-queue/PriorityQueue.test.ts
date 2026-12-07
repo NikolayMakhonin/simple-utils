@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { PriorityQueue } from './PriorityQueue'
-import { AbortSignalMock } from 'src/common/async/abort/-test/AbortSignalMock'
+import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
 
 describe('PriorityQueue', () => {
   it('a run unsubscribes from the abort signal when it leaves the queue', async () => {

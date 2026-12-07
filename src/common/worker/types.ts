@@ -141,8 +141,7 @@ export type WorkerClientRequestClose = {
   type: typeof WorkerClientRequestType.close
 }
 export type WorkerClientRequest<Data> =
-  | WorkerClientRequestData<Data>
-  | WorkerClientRequestClose
+  WorkerClientRequestData<Data> | WorkerClientRequestClose
 
 export type WorkerClientResponseType = EnumOf<typeof WorkerClientResponseType>
 export const WorkerClientResponseType = {

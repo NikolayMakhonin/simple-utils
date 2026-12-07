@@ -104,6 +104,7 @@ export function createMatchPath({
     } catch (error) {
       throw new Error(
         `[createMatchPath] Invalid glob pattern: "${glob}". ${error instanceof Error ? error.message : 'Unknown error'}. Valid glob patterns use: * (match any characters), ** (match any directories), ? (match single character), [abc] (character class with balanced brackets), ! (negate pattern), ^ (exclude if included). Examples: "*.js", "src/**/*.ts", "!node_modules", "[abc]def.txt". Ensure all brackets [ ] are properly closed and balanced.`,
+        { cause: error },
       )
     }
 

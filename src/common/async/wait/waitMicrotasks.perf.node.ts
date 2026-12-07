@@ -7,6 +7,7 @@ describe('waitMicrotasks perf', () => {
   it('vs a loop of 16 awaits', { timeout: 60 * 60 * 1000 }, async () => {
     const result = await calcPerformanceAsync({
       time: 1000,
+      timeGc: 1000,
       funcs: [
         async () => {
           for (let i = 0; i < 16; i++) {

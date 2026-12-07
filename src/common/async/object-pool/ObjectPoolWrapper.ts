@@ -7,9 +7,9 @@ import { type Priority } from 'src/common/async/priority/Priority'
 import { type IPool } from 'src/common/async/pool/Pool'
 import { type IObjectPool } from './ObjectPool'
 
-export class ObjectPoolWrapper<TObject extends object>
-  implements IObjectPool<TObject>
-{
+export class ObjectPoolWrapper<
+  TObject extends object,
+> implements IObjectPool<TObject> {
   protected readonly _objectPool: IObjectPool<TObject>
 
   constructor(objectPool: IObjectPool<TObject>) {

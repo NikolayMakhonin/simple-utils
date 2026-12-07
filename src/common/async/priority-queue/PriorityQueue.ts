@@ -20,8 +20,7 @@ import { ManualPromise } from 'src/common/async/promise/ManualPromise'
 
 type QueueItem<T> = {
   func:
-    | ((abortSignal?: null | IAbortSignalFast) => PromiseLikeOrValue<T>)
-    | null
+    ((abortSignal?: null | IAbortSignalFast) => PromiseLikeOrValue<T>) | null
   abortSignal: IAbortSignalFast | null
   priority: Priority | null
   resolve: (value: T) => void

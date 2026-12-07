@@ -11,7 +11,7 @@ import {
   WorkerServerRequestType,
 } from './types'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
-import { AbortSignalMock } from 'src/common/async/abort/-test/AbortSignalMock'
+import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
 
 describe('WorkerClient', () => {
   /**

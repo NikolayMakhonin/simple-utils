@@ -26,7 +26,9 @@ export interface ITaskThrottled<
   Result = void,
   RunOptions extends TaskRunOptionsThrottled = TaskRunOptionsThrottled,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
-> extends ITaskBaseWithArgs<Args, Result, RunOptions, Status>,
+>
+  extends
+    ITaskBaseWithArgs<Args, Result, RunOptions, Status>,
     ITaskDelay,
     ITaskRerun {}
 
@@ -48,11 +50,11 @@ export type TaskOptionsThrottled<Result = void> = TaskOptionsBase<Result> &
   ThrottleOptions
 
 export class TaskThrottled<
-    Args = ArgsDefault,
-    Result = void,
-    RunOptions extends TaskRunOptionsThrottled = TaskRunOptionsThrottled,
-    Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
-  >
+  Args = ArgsDefault,
+  Result = void,
+  RunOptions extends TaskRunOptionsThrottled = TaskRunOptionsThrottled,
+  Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
+>
   extends TaskWrapper<Args, Result, RunOptions>
   implements ITaskThrottled<Args, Result, RunOptions>
 {

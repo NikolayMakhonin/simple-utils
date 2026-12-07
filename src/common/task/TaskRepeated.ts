@@ -39,7 +39,9 @@ export interface ITaskRepeated<
   Result = void,
   RunOptions extends TaskRunOptionsRepeated = TaskRunOptionsRepeated,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
-> extends ITaskBaseWithArgs<Args, Result, RunOptions, Status>,
+>
+  extends
+    ITaskBaseWithArgs<Args, Result, RunOptions, Status>,
     ITaskDelay,
     ITaskRepeat,
     ITaskRerun {}
@@ -52,11 +54,11 @@ export type TaskOptionsRepeated<
 }
 
 export class TaskRepeated<
-    Args = ArgsDefault,
-    Result = void,
-    RunOptions extends TaskRunOptionsRepeated = TaskRunOptionsRepeated,
-    Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
-  >
+  Args = ArgsDefault,
+  Result = void,
+  RunOptions extends TaskRunOptionsRepeated = TaskRunOptionsRepeated,
+  Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
+>
   extends TaskWrapper<Args, Result, RunOptions>
   implements ITaskRepeated<Args, Result, RunOptions>
 {
@@ -158,10 +160,7 @@ export class TaskRepeated<
     try {
       let prevTotalStarts = this.statusInner.totalStarts
       let strategyResult:
-        | void
-        | undefined
-        | null
-        | TaskRepeatStrategyBefore<Result>
+        void | undefined | null | TaskRepeatStrategyBefore<Result>
       while (!abortSignal.aborted && !this.#skipRepeat) {
         // If task was started during delay stage, then we should wait idle and run delay with previous strategyResult
         if (

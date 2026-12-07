@@ -31,6 +31,10 @@ export default defineConfig(({ command }) => {
               '**/*.e2e.{slow,long,manual}.ts',
               '**/-test/**',
             ],
+            // TypeScript 6 writes the declarations relative to rootDir, which defaults to the folder of tsconfig.json,
+            // the parent of src, so without this setting they go to build/src/, and the entries where package.json
+            // points (build/common/index.d.ts, etc) get export {} in place of their declarations
+            compilerOptions: { rootDir: 'src' },
             insertTypesEntry: true,
             staticImport: true,
           }),

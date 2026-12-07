@@ -1,3 +1,4 @@
+// fallow-ignore-file unused-file -- tsc reads this file with the rest of src
 // Compile-time checks of the types that the sources of a Derived give its function.
 // A change that breaks the inference of these types fails the type check,
 // because tsc reads this file with the rest of src. Nothing imports or runs it

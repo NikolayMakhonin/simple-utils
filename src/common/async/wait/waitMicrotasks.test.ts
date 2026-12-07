@@ -1,7 +1,7 @@
 import { describe, it, assert, expect } from 'vitest'
 import { AbortControllerFast } from '@flemist/abort-controller-fast'
 import { waitMicrotasks } from './waitMicrotasks'
-import { AbortSignalMock } from 'src/common/async/abort/-test/AbortSignalMock'
+import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
 
 describe('waitMicrotasks', () => {
   it('stress', async () => {

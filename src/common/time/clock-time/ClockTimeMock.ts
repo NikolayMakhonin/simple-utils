@@ -11,9 +11,9 @@ function timerLessThan(a: ClockTimeMockTimer, b: ClockTimeMockTimer): boolean {
   return a.time < b.time || (a.time === b.time && a.id < b.id)
 }
 
-export class ClockTimeMock
-  implements IClockTime<PairingNode<ClockTimeMockTimer>>
-{
+export class ClockTimeMock implements IClockTime<
+  PairingNode<ClockTimeMockTimer>
+> {
   readonly #queue: PairingHeap<ClockTimeMockTimer>
   #time: number = 1
   #nextId: number = 0

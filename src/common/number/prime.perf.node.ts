@@ -10,6 +10,7 @@ describe('test-variants > prime perf', () => {
     console.log('number:', number2)
     const result = calcPerformance({
       time: 10000,
+      timeGc: 1000,
       funcs: [
         () => {},
         () => {

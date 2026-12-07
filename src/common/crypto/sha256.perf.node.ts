@@ -5,11 +5,12 @@ import { sha256 } from './sha256'
 import { sha256Node } from './sha256Node'
 
 describe('calcSha256', () => {
-  it('perf', () => {
+  it('perf', { timeout: 60 * 1000 }, () => {
     const len = 10
     let bytes = crypto.randomBytes(len)
     const result = calcPerformance({
       time: 10000,
+      timeGc: 1000,
       funcs: [
         () => {},
         () => {

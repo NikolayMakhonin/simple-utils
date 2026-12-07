@@ -109,6 +109,5 @@ export function alertConsole(options?: null | AlertConsoleOptions) {
 export type AlertConsoleOptions = {
   levels?: null | ConsoleMethod[]
   predicate?:
-    | null
-    | ((args: { text: string; message: ConsoleMessage }) => boolean)
+    null | ((args: { text: string; message: ConsoleMessage }) => boolean)
 }

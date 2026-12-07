@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { Pool } from './Pool'
 import { Pools } from './Pools'
-import { AbortSignalMock } from 'src/common/async/abort/-test/AbortSignalMock'
+import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
 
 describe('Pools', () => {
   it('a tick leaves no subscription on the abort signal after it resolves', async () => {

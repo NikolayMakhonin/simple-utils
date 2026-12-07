@@ -131,8 +131,8 @@ export interface ITaskBase<
   Result = void,
   RunOptions extends TaskRunOptionsBase = TaskRunOptionsBase,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
-> extends ITaskStatus<Result, Status>,
-    ITaskRun<Result, RunOptions> {}
+>
+  extends ITaskStatus<Result, Status>, ITaskRun<Result, RunOptions> {}
 
 export interface ITaskArgs<Args = ArgsDefault> {
   /** Function arguments for next execution */
@@ -144,8 +144,8 @@ export interface ITaskBaseWithArgs<
   Result = void,
   RunOptions extends TaskRunOptionsBase = TaskRunOptionsBase,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
-> extends ITaskBase<Result, RunOptions, Status>,
-    ITaskArgs<Args> {}
+>
+  extends ITaskBase<Result, RunOptions, Status>, ITaskArgs<Args> {}
 
 /** Task that inserts delays between executions */
 export interface ITaskDelay {

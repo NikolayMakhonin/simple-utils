@@ -15,15 +15,15 @@ export interface ITaskWithRerun<
   Result = void,
   RunOptions extends TaskRunOptionsBase = TaskRunOptionsBase,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
-> extends ITaskBaseWithArgs<Args, Result, RunOptions, Status>,
-    ITaskRerun {}
+>
+  extends ITaskBaseWithArgs<Args, Result, RunOptions, Status>, ITaskRerun {}
 
 export class TaskWithRerun<
-    Args = ArgsDefault,
-    Result = void,
-    RunOptions extends TaskRunOptionsBase = TaskRunOptionsBase,
-    Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
-  >
+  Args = ArgsDefault,
+  Result = void,
+  RunOptions extends TaskRunOptionsBase = TaskRunOptionsBase,
+  Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
+>
   extends TaskWrapper<Args, Result, RunOptions>
   implements ITaskWithRerun<Args, Result, RunOptions>
 {
