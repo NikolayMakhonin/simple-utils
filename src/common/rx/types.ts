@@ -21,7 +21,7 @@ export interface IEmitter<T = void> {
 export interface ISubject<From = void, To = From>
   extends IObservable<From>, IEmitter<To> {}
 
-/** Action to perform on circular subscription or emit */
+/** Action to perform on circular subscription, emit, or invalidate */
 export type ActionOnCircular = 'emitLast' | 'throw' | false
 export type Emit<T> = (value: T) => PromiseOrValue<void>
 export type Updater<T> = (event: T) => T

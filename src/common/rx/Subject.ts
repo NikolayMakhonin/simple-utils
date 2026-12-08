@@ -16,7 +16,7 @@ export type SubjectOptions<T> = {
   startStopNotifier?: null | StartStopNotifier<T>
   hasLast?: null | boolean
   last?: T
-  /** Action to perform on circular subscription or emission. Default is 'throw' */
+  /** Action to perform on circular subscription, emission, or invalidation. Default is 'throw' */
   actionOnCircular?: null | ActionOnCircular
   /** Clears state when the last subscriber unsubscribes */
   autoClear?: null | boolean

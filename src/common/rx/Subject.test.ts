@@ -158,11 +158,11 @@ describe('Subject', () => {
 
   it('an invalidation that comes back to the subject while it notifies', () => {
     function test(actionOnCircular: ActionOnCircular) {
-      let invalidate: Invalidate = null!
+      let invalidateSubject: Invalidate = null!
       const subject = new Subject<number>({
         actionOnCircular,
-        startStopNotifier: (emit, update, _invalidate) => {
-          invalidate = _invalidate
+        startStopNotifier: (emit, update, invalidate) => {
+          invalidateSubject = invalidate
         },
       })
       let invalidateCalls = 0
@@ -171,21 +171,21 @@ describe('Subject', () => {
         () => {},
         () => {
           invalidateCalls++
-          invalidate()
+          invalidateSubject()
         },
       )
 
       if (actionOnCircular === 'throw') {
-        expect(() => invalidate()).toThrow(
+        expect(() => invalidateSubject()).toThrow(
           '[Rx][Subject] Circular invalidate detected',
         )
         // The subject must not stay in the middle of a notification after the throw
-        expect(() => invalidate()).toThrow(
+        expect(() => invalidateSubject()).toThrow(
           '[Rx][Subject] Circular invalidate detected',
         )
       } else {
-        invalidate()
-        invalidate()
+        invalidateSubject()
+        invalidateSubject()
       }
       expect(invalidateCalls).toBe(2)
 

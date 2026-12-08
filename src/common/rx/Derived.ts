@@ -21,7 +21,7 @@ export type DerivedOptions<T> = {
   dontEmitLastEvent?: null | boolean
   hasLast?: null | boolean
   last?: T
-  /** Action to perform on circular subscription or emission. Default is 'throw' */
+  /** Action to perform on circular subscription, emission, or invalidation. Default is 'throw' */
   actionOnCircular?: null | ActionOnCircular
 }
 
