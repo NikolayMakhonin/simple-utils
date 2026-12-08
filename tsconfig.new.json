@@ -44,6 +44,11 @@
     "./src/common/async/abort/promiseToAbortSignal.*",
     "./src/common/debug/stack-trace/getStackTrace.*",
     "./src/common/async/promise/promiseAllWait.*",
-    "./src/common/test/AbortSignalMock.*"
+    "./src/common/test/AbortSignalMock.*",
+    "./src/common/object/arrayFilterFast.*",
+    "./src/common/string/escape/escapeHtml.*",
+    "./src/common/debug/stack-trace/fixStackTrace.*",
+    "./src/common/async/abort/abortSignalToPromise.*",
+    "./src/node/fs/glob/globGitIgnoreToPicomatch.*"
   ]
 }

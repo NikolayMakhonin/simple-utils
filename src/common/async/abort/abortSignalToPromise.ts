@@ -14,11 +14,12 @@ export function abortSignalToPromise(
   options?: null | AbortSignalToPromiseOptions,
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    abortSignal?.subscribe(error => {
+    abortSignal?.subscribe(reason => {
       if (options?.dontThrow) {
         resolve()
       } else {
-        reject(error)
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the promise rejects with the reason of the abort as it is, any value that the code that aborts gives
+        reject(reason)
       }
     })
   })

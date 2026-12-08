@@ -28,6 +28,11 @@ const FILES = [
   'src/common/debug/stack-trace/getStackTrace.*',
   'src/common/async/promise/promiseAllWait.*',
   'src/common/test/AbortSignalMock.*',
+  'src/common/object/arrayFilterFast.*',
+  'src/common/string/escape/escapeHtml.*',
+  'src/common/debug/stack-trace/fixStackTrace.*',
+  'src/common/async/abort/abortSignalToPromise.*',
+  'src/node/fs/glob/globGitIgnoreToPicomatch.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [
@@ -211,9 +216,13 @@ export default FILES.length === 0
           // A test runs its steps in order, each on the state that the steps before it left, so an await in a loop of a
           // test waits for each step on purpose, where the rule assumes operations that could run at the same time
           'no-await-in-loop': 'off',
-          // A test rejects a promise with each value that a rejection can carry, an error or not, as an input of the
-          // code that it checks
+          // A test throws, or rejects a promise with, each value that a throw or a rejection can carry, an error or
+          // not, as an input of the code that it checks
           '@typescript-eslint/prefer-promise-reject-errors': 'off',
+          '@typescript-eslint/only-throw-error': 'off',
+          // A value that a test asserts by ! and that is missing fails the test with a TypeError at its first use, so
+          // the assertion hides no defect there
+          '@typescript-eslint/no-non-null-assertion': 'off',
         },
       },
       {

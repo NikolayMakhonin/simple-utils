@@ -30,6 +30,21 @@ describe('arrayFilterFast', () => {
     test([0, 1, 0, 2, 0], [1, 2])
   })
 
+  it('calls the predicate once for each item, in the order of the array', () => {
+    for (const arr of [
+      [1, 2, 3],
+      [1, 0, 3],
+      [0, 2, 0],
+    ]) {
+      const items: number[] = []
+      arrayFilterFast(arr, item => {
+        items.push(item)
+        return item > 0
+      })
+      expect(items).toEqual(arr)
+    }
+  })
+
   it('type guard predicate narrows the result type', () => {
     const arr: (number | null)[] = [1, null, 2]
     const result: number[] = arrayFilterFast(

@@ -10,6 +10,12 @@
     "complexity-cyclomatic": "off",
     "complexity-cognitive": "off"
   },
+  "duplicates": {
+    // Each perf test copies the template of the perf test of ai/project/base/docs/Code_Optimization_Workflow.md.
+    // So the perf tests of two functions with the same signature differ in their inputs and names alone.
+    // A function shared by them would tie the perf tests of two modules together
+    "ignore": ["**/*.perf.node.ts"]
+  },
   // Loaded exclusively by its path in mutation.runnerConfig, which the dead-code analysis does not count as a use
   "supportEntry": ["vite.mutation.ts"],
   "mutation": {

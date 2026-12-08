@@ -69,6 +69,10 @@ describe('globToRelative', () => {
         'app/**/node_modules',
       )
     })
+
+    it('should let a pattern without a slash match at any level below relativePath', () => {
+      expect(globToRelative('**.log', 'src')).toBe('src/**/**.log')
+    })
   })
 
   describe('when glob is a simple pattern', () => {
