@@ -1,9 +1,13 @@
-function _promiseRejected(reason?: any): PromiseLike<never> {
+function thenableRejected(reason?: unknown): PromiseLike<never> {
+  /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-non-null-assertion -- The promise that
+     adopts this thenable calls its then with both of its resolving functions and ignores the result, while PromiseLike
+     types then as returning a PromiseLike and onrejected as optional */
   return {
     then(_, reject): any {
       void reject!(reason)
     },
   }
+  /* eslint-enable @typescript-eslint/no-explicit-any, @typescript-eslint/no-non-null-assertion */
 }
 
 // see: https://stackoverflow.com/questions/72727907/promise-reject-is-very-slow-on-node-js-18
@@ -13,8 +17,11 @@ function _promiseRejected(reason?: any): PromiseLike<never> {
  * to prevent the GC hang of Node.js on mass rejections;
  * fixed in Node.js >=20.15.0, browsers are not affected
  */
-export function rejectAsResolve(resolve: (value: any) => void, reason?: any) {
-  resolve(_promiseRejected(reason))
+export function rejectAsResolve(
+  resolve: (value: PromiseLike<never>) => void,
+  reason?: unknown,
+) {
+  resolve(thenableRejected(reason))
 }
 
 // see: https://stackoverflow.com/questions/72727907/promise-reject-is-very-slow-on-node-js-18
@@ -24,6 +31,6 @@ export function rejectAsResolve(resolve: (value: any) => void, reason?: any) {
  * to prevent the GC hang of Node.js on mass rejections;
  * fixed in Node.js >=20.15.0, browsers are not affected
  */
-export function promiseRejected(reason?: any): Promise<never> {
-  return Promise.resolve(_promiseRejected(reason))
+export function promiseRejected(reason?: unknown): Promise<never> {
+  return Promise.resolve(thenableRejected(reason))
 }

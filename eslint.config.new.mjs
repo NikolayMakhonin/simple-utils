@@ -33,6 +33,10 @@ const FILES = [
   'src/common/debug/stack-trace/fixStackTrace.*',
   'src/common/async/abort/abortSignalToPromise.*',
   'src/node/fs/glob/globGitIgnoreToPicomatch.*',
+  'src/common/crypto/toHex.*',
+  'src/common/async/promise/rejectAsResolve.*',
+  'src/common/types/common.*',
+  'src/common/random/createUniquePseudoRandom.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [

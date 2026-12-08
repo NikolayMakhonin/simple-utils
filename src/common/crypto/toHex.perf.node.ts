@@ -1,0 +1,64 @@
+import { inspect } from 'util'
+import { describe, it } from 'vitest'
+import { calcPerformance } from 'rdtsc/node'
+import { toHex } from './toHex'
+
+describe('toHex perf', () => {
+  // Each call gets other bytes, as callers convert different data
+  const VIEWS_COUNT = 16
+
+  function createViews(length: number) {
+    const views: Uint8Array[] = []
+    for (let i = 0; i < VIEWS_COUNT; i++) {
+      const bytes = new Uint8Array(length)
+      for (let j = 0; j < length; j++) {
+        bytes[j] = (i * 32 + j) % 256
+      }
+      views.push(bytes)
+    }
+    return views
+  }
+
+  // The new Uint8Array of 32 bytes that sha256 gives for each hash
+  const VIEWS_HASH = createViews(32)
+  // A long input, the worst case of other callers
+  const VIEWS_LONG = createViews(1024)
+  // The test looks a result up as a use of the string
+  const RESULTS = new Set([...VIEWS_HASH, ...VIEWS_LONG].map(o => toHex(o)))
+  // A call lasts a few steps of the counter, so each measured function makes many calls
+  const CALLS_COUNT = 100
+
+  function createRepeatedCall(views: Uint8Array[]) {
+    // Vitest turns an import into a getter that every call reads, while the bundle calls the function directly
+    const target = toHex
+    return () => {
+      let count = 0
+      for (let i = 0; i < CALLS_COUNT; i++) {
+        if (RESULTS.has(target(views[i % VIEWS_COUNT]))) {
+          count++
+        }
+      }
+      return count
+    }
+  }
+
+  it('toHex on hashes of 32 bytes and on inputs of 1024 bytes', () => {
+    const result = calcPerformance({
+      time: 5000,
+      timeGc: 1000,
+      funcs: [
+        () => {},
+        createRepeatedCall(VIEWS_HASH),
+        createRepeatedCall(VIEWS_LONG),
+      ],
+    })
+    console.log(
+      '[test][toHex] measured every path' +
+        `\nresult:\n${inspect(result, { depth: null })}\n`,
+    )
+    // Best cycles.absoluteDiff, the mean of 3 processes +/- its 95% interval:
+    // [85402 +/- 1997, 1487592 +/- 9472]
+    // Best gc.allocatedBytes.absoluteDiff, the mean of 3 processes +/- its 95% interval:
+    // [34400 +/- 0, 224800 +/- 0]
+  })
+})
