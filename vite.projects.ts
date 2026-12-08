@@ -101,6 +101,10 @@ export default defineConfig(env => {
               exclude: ['src/browser/**'],
               // Measurements running at the same time slow each other down
               fileParallelism: false,
+              // Without it, vitest wraps a package that Node loads as CommonJS in a Proxy, whose get trap every read of
+              // an import of the package goes through: a read of AbortError of @flemist/abort-controller-fast took
+              // about 195 cycles there, while a bundle reads an import directly
+              deps: { interopDefault: false },
             },
           },
           {

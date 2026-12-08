@@ -9,7 +9,14 @@ describe('setOwnProperty', () => {
     setOwnProperty(obj, 'a', 2)
     expect(Object.keys(obj)).toEqual(['a', 'b'])
     expect(obj.a).toBe(2)
-    expect(obj.b).toBe(undefined)
+    expect(obj.b).toBeUndefined()
+  })
+
+  it('a setter of the prototype of obj runs, as with obj[key] = value', () => {
+    const item = new ItemWithSetter()
+    setOwnProperty(item, 'value', 1)
+    expect(item.valuesSet).toEqual([1])
+    expect(Object.keys(item)).toEqual(['valuesSet'])
   })
 
   it('attacks', () => {
@@ -17,7 +24,13 @@ describe('setOwnProperty', () => {
 
     setOwnProperty(obj, '__proto__', { isAdmin: true })
     expect(Object.getPrototypeOf(obj)).toBe(Object.prototype)
-    expect(obj.isAdmin).toBe(undefined)
+    expect(Object.getOwnPropertyDescriptor(obj, '__proto__')).toEqual({
+      value: { isAdmin: true },
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    })
+    expect(obj.isAdmin).toBeUndefined()
     expect(Object.keys(obj)).toEqual(['__proto__'])
     expect(JSON.stringify(obj)).toBe('{"__proto__":{"isAdmin":true}}')
 
@@ -28,14 +41,23 @@ describe('setOwnProperty', () => {
     setOwnProperty(obj, 'constructor', { prototype: { isAdmin: true } })
     setOwnProperty(obj, 'prototype', { isAdmin: true })
     expect(Object.getPrototypeOf(obj)).toBe(Object.prototype)
-    expect(({} as Record<string, unknown>).isAdmin).toBe(undefined)
-    expect(
-      Object.prototype.hasOwnProperty.call(Object.prototype, 'isAdmin'),
-    ).toBe(false)
+    expect(({} as Record<string, unknown>).isAdmin).toBeUndefined()
 
-    const objNullPrototype: Record<string, unknown> = Object.create(null)
+    const objNullPrototype: Record<string, unknown> = { __proto__: null }
     setOwnProperty(objNullPrototype, '__proto__', { isAdmin: true })
-    expect(Object.getPrototypeOf(objNullPrototype)).toBe(null)
-    expect(objNullPrototype.isAdmin).toBe(undefined)
+    expect(Object.getPrototypeOf(objNullPrototype)).toBeNull()
+    expect(objNullPrototype.isAdmin).toBeUndefined()
   })
+
+  class ItemWithSetter {
+    valuesSet: unknown[] = []
+
+    get value(): unknown {
+      return this.valuesSet.at(-1)
+    }
+
+    set value(value: unknown) {
+      this.valuesSet.push(value)
+    }
+  }
 })

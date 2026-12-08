@@ -13,6 +13,11 @@ const FILES = [
   'src/common/object/isNullish.*',
   'src/common/object/weak-or/**',
   'src/common/async/promise/isPromiseLike.*',
+  'src/common/async/abort/constants.*',
+  'src/common/object/isPlainObject.*',
+  'src/node/fs/pathNormalize.*',
+  'src/common/object/equalArray.*',
+  'src/common/object/setOwnProperty.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [
@@ -196,6 +201,9 @@ export default FILES.length === 0
           // A test runs its steps in order, each on the state that the steps before it left, so an await in a loop of a
           // test waits for each step on purpose, where the rule assumes operations that could run at the same time
           'no-await-in-loop': 'off',
+          // A test rejects a promise with each value that a rejection can carry, an error or not, as an input of the
+          // code that it checks
+          '@typescript-eslint/prefer-promise-reject-errors': 'off',
         },
       },
       {

@@ -1,6 +1,9 @@
-/** Simple strict equality check of array items */
-export function equalArray(a: any[], b: any[]): boolean {
-  const length = a.length
+/** Whether two arrays have the same length and the same item at every index, by === */
+export function equalArray(
+  a: readonly unknown[],
+  b: readonly unknown[],
+): boolean {
+  const { length } = a
   if (length !== b.length) {
     return false
   }

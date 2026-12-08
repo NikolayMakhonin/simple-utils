@@ -5,6 +5,7 @@ import {
   urlGetInt,
   urlGetParams,
   urlGetString,
+  urlGetStrings,
   urlParamToBoolean,
   urlParamToFloat,
   urlParamToInt,
@@ -47,16 +48,56 @@ describe('urlGet', () => {
 
   it('urlGet', () => {
     const url = 'https://example.test/?some-name=x&flag=yes&count=5&rate=0.5'
-    // Names are compared ignoring case and non-word characters,
-    // so SomeName finds some-name
-    expect(urlGetString('SomeName', url)).toBe('x')
     expect(urlGetString('absent', url)).toBe(null)
+    expect(urlGetString('SomeName', url)).toBe(null)
+    // With looseNames, names are compared ignoring case and every character
+    // other than letters, digits, and _, so SomeName finds some-name
+    expect(urlGetString('SomeName', url, { looseNames: true })).toBe('x')
     // Letters outside ASCII count, so a Cyrillic name finds its own param
-    expect(urlGetString('язык', 'https://example.test/?режим=a&язык=ru')).toBe(
-      'ru',
-    )
+    expect(
+      urlGetString('язык', 'https://example.test/?режим=a&язык=ru', {
+        looseNames: true,
+      }),
+    ).toBe('ru')
     expect(urlGetBoolean('flag', url)).toBe(true)
     expect(urlGetInt('count', url)).toBe(5)
     expect(urlGetFloat('rate', url)).toBe(0.5)
+    expect(urlGetBoolean('some-name', url)).toBe(null)
+    expect(urlGetString('flag', url, { strict: true })).toBe('yes')
+    expect(urlGetBoolean('absent', url, { strict: true })).toBe(null)
+  })
+
+  it('repeated names', () => {
+    const url = 'https://example.test/?a=1&b=2&a=3&A=4'
+    expect(urlGetStrings('absent', url)).toBe(null)
+    expect(urlGetStrings('b', url)).toEqual(['2'])
+    expect(urlGetStrings('a', url)).toEqual(['1', '3'])
+    expect(urlGetStrings('a', url, { looseNames: true })).toEqual([
+      '1',
+      '3',
+      '4',
+    ])
+    // A person who adds a param again expects the value typed last to apply
+    expect(urlGetString('a', url)).toBe('3')
+    expect(urlGetString('a', url, { looseNames: true })).toBe('4')
+  })
+
+  it('errors', () => {
+    const url = 'https://example.test/?a=1&a=2&flag=x&count=1.5&rate=x&B=1&b=2'
+    expect(() => urlGetString('a', url, { strict: true })).toThrow(
+      '[urlGetString] the URL sets the param (a) 2 times',
+    )
+    expect(() =>
+      urlGetString('b', url, { looseNames: true, strict: true }),
+    ).toThrow('[urlGetString] the URL sets the param (b) 2 times')
+    expect(() => urlGetBoolean('flag', url, { strict: true })).toThrow(
+      '[urlGetBoolean] the param (flag) has the value (x), which is no boolean',
+    )
+    expect(() => urlGetInt('count', url, { strict: true })).toThrow(
+      '[urlGetInt] the param (count) has the value (1.5), which is no safe integer',
+    )
+    expect(() => urlGetFloat('rate', url, { strict: true })).toThrow(
+      '[urlGetFloat] the param (rate) has the value (x), which is no number',
+    )
   })
 })
