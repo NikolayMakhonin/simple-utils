@@ -11,7 +11,7 @@ import ts from 'typescript-eslint'
 const FILES = [
   'src/common/constants.*',
   'src/common/object/isNullish.*',
-  'src/common/object/weak-or/isWeakKey.*',
+  'src/common/object/weak-or/**',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [
@@ -52,7 +52,6 @@ export default FILES.length === 0
             },
           ],
           eqeqeq: ['warn', 'always', { null: 'ignore' }],
-          '@typescript-eslint/consistent-type-definitions': ['warn', 'type'],
 
           // Configured so that they allow what the code rules of the project allow
           camelcase: ['warn', { properties: 'never' }],
@@ -100,6 +99,9 @@ export default FILES.length === 0
           'sonarjs/no-implicit-dependencies': ['warn', { whitelist: ['src'] }],
 
           // Off because the code rules of the project prescribe what they reject
+          // ai/project/base/docs/rules/code/TypeScript/rules/lib.md declares a class interface with interface and every
+          // other type with type, while this rule asks for one of the two everywhere
+          '@typescript-eslint/consistent-type-definitions': 'off',
           'no-console': 'off',
           'no-eq-null': 'off',
           'no-nested-ternary': 'off',
@@ -190,6 +192,9 @@ export default FILES.length === 0
           // must reject, and opens none of them, so a script address or a page of http in a test runs and sends nothing
           'no-script-url': 'off',
           'sonarjs/no-clear-text-protocols': 'off',
+          // A test runs its steps in order, each on the state that the steps before it left, so an await in a loop of a
+          // test waits for each step on purpose, where the rule assumes operations that could run at the same time
+          'no-await-in-loop': 'off',
         },
       },
       {

@@ -1,26 +1,29 @@
 import { isWeakKey } from './isWeakKey'
 
-/** Key-value map accepting keys of any type */
-export interface IWeakOrMap<K, V> {
-  get(key: K): V | undefined
-  has(key: K): boolean
-  set(key: K, value: V): this
-  delete(key: K): boolean
+/**
+ * A map of keys of any type that holds an object or a function key weakly, as WeakMap does, and every other key, a
+ * symbol too, strongly, as Map does
+ */
+export interface IWeakOrMap<Key, Value> {
+  get(key: Key): Value | undefined
+  has(key: Key): boolean
+  set(key: Key, value: Value): this
+  delete(key: Key): boolean
 }
 
-export class WeakOrMap<K, V> implements IWeakOrMap<K, V> {
-  private readonly _strong = new Map<K, V>()
-  private readonly _weak = new WeakMap<K & object, V>()
+export class WeakOrMap<Key, Value> implements IWeakOrMap<Key, Value> {
+  private readonly _strong = new Map<Key, Value>()
+  private readonly _weak = new WeakMap<Key & object, Value>()
 
-  get(key: K): V | undefined {
+  get(key: Key): Value | undefined {
     return isWeakKey(key) ? this._weak.get(key) : this._strong.get(key)
   }
 
-  has(key: K): boolean {
+  has(key: Key): boolean {
     return isWeakKey(key) ? this._weak.has(key) : this._strong.has(key)
   }
 
-  set(key: K, value: V): this {
+  set(key: Key, value: Value): this {
     if (isWeakKey(key)) {
       this._weak.set(key, value)
     } else {
@@ -29,7 +32,7 @@ export class WeakOrMap<K, V> implements IWeakOrMap<K, V> {
     return this
   }
 
-  delete(key: K): boolean {
+  delete(key: Key): boolean {
     return isWeakKey(key) ? this._weak.delete(key) : this._strong.delete(key)
   }
 }

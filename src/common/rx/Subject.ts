@@ -37,6 +37,7 @@ export class Subject<From = void> implements ISubject<From> {
   #emitting: boolean = false
   #subscribing: boolean = false
   #invalidated: boolean = false
+  #invalidating: boolean = false
   readonly #actionOnCircular: ActionOnCircular
   readonly #autoClear: boolean
 
@@ -161,7 +162,20 @@ export class Subject<From = void> implements ISubject<From> {
   }
 
   #notifyInvalidate(): void {
-    this.#invalidates.forEach(o => o())
+    // An invalidation that reaches the subject while it notifies came back through its own subscribers,
+    // so the subscriptions form a cycle, around which the invalidation would go without end
+    if (this.#invalidating) {
+      if (this.#actionOnCircular === 'throw') {
+        throw new Error('[Rx][Subject] Circular invalidate detected')
+      }
+      return
+    }
+    this.#invalidating = true
+    try {
+      this.#invalidates.forEach(o => o())
+    } finally {
+      this.#invalidating = false
+    }
   }
 
   emit(event: From): PromiseOrValue<void> {

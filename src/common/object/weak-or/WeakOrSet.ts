@@ -1,6 +1,9 @@
 import { isWeakKey } from './isWeakKey'
 
-/** Set accepting values of any type */
+/**
+ * A set of values of any type that holds an object or a function weakly, as WeakSet does, and every other value, a
+ * symbol too, strongly, as Set does
+ */
 export interface IWeakOrSet<T> {
   has(value: T): boolean
   add(value: T): this

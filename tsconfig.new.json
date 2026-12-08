@@ -28,6 +28,6 @@
   "include": [
     "./src/common/constants.*",
     "./src/common/object/isNullish.*",
-    "./src/common/object/weak-or/isWeakKey.*"
+    "./src/common/object/weak-or/**/*"
   ]
 }

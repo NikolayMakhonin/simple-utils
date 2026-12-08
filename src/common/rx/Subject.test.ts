@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Subject } from './Subject'
+import type { ActionOnCircular, Invalidate } from './types'
 
 describe('Subject', () => {
   it('base', () => {
@@ -153,5 +154,46 @@ describe('Subject', () => {
       }),
     ).toThrow(error)
     expect(subject.hasListeners).toBe(false)
+  })
+
+  it('an invalidation that comes back to the subject while it notifies', () => {
+    function test(actionOnCircular: ActionOnCircular) {
+      let invalidate: Invalidate = null!
+      const subject = new Subject<number>({
+        actionOnCircular,
+        startStopNotifier: (emit, update, _invalidate) => {
+          invalidate = _invalidate
+        },
+      })
+      let invalidateCalls = 0
+      // The subscriber passes the invalidation back to the subject, as a cycle of subscriptions does
+      const unsubscribe = subject.subscribe(
+        () => {},
+        () => {
+          invalidateCalls++
+          invalidate()
+        },
+      )
+
+      if (actionOnCircular === 'throw') {
+        expect(() => invalidate()).toThrow(
+          '[Rx][Subject] Circular invalidate detected',
+        )
+        // The subject must not stay in the middle of a notification after the throw
+        expect(() => invalidate()).toThrow(
+          '[Rx][Subject] Circular invalidate detected',
+        )
+      } else {
+        invalidate()
+        invalidate()
+      }
+      expect(invalidateCalls).toBe(2)
+
+      unsubscribe()
+    }
+
+    test('throw')
+    test('emitLast')
+    test(false)
   })
 })
