@@ -25,5 +25,5 @@
     //   accepts every key in both forms
   },
   // Must match FILES of eslint.config.new.mjs: the rules of ESLint that need type information take it from this config
-  "include": ["./src/common/constants.*"]
+  "include": ["./src/common/constants.*", "./src/common/object/isNullish.*"]
 }
