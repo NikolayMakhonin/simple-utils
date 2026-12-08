@@ -12,6 +12,7 @@ const FILES = [
   'src/common/constants.*',
   'src/common/object/isNullish.*',
   'src/common/object/weak-or/**',
+  'src/common/async/promise/isPromiseLike.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [
