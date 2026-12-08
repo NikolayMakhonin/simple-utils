@@ -8,5 +8,12 @@ export function numberMod(value: number, mod: number) {
       `[numberMod] value (${value}) should be finite, and mod (${mod}) a finite number > 0`,
     )
   }
-  return ((value % mod) + mod) % mod
+  const remainder = value % mod
+  if (remainder < 0) {
+    // The sum rounds up to mod for a remainder close to 0, while a result stays below mod
+    const sum = remainder + mod
+    return sum < mod ? sum : 0
+  }
+  // Adding 0 turns the remainder -0 of a negative multiple of mod into 0
+  return remainder + 0
 }

@@ -1,7 +1,7 @@
 import { describe, it, assert } from 'vitest'
 import crypto from 'node:crypto'
 import { sha256 } from './sha256'
-import { sha256Node } from './sha256Node'
+import { sha256Node } from './-test/sha256Node'
 
 function test(data: string | Uint8Array | number[] | null | undefined) {
   if (data instanceof Array) {

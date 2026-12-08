@@ -18,6 +18,11 @@ const FILES = [
   'src/node/fs/pathNormalize.*',
   'src/common/object/equalArray.*',
   'src/common/object/setOwnProperty.*',
+  'src/common/debug/console/alertReplace.*',
+  'src/common/string/escape/escapeRegExp.*',
+  'src/common/string/format/getObjectId.*',
+  'src/node/test/helpers/clickAll.*',
+  'src/common/number/numberMod.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [

@@ -2,7 +2,7 @@ import { describe, it } from 'vitest'
 import crypto from 'node:crypto'
 import { calcPerformance } from 'rdtsc/node'
 import { sha256 } from './sha256'
-import { sha256Node } from './sha256Node'
+import { sha256Node } from './-test/sha256Node'
 
 describe('calcSha256', () => {
   it('perf', { timeout: 60 * 1000 }, () => {
