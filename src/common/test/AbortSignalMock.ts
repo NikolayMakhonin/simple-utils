@@ -17,11 +17,18 @@ export class AbortSignalMock implements IAbortSignalFast {
     return this.#subscriptionCount
   }
 
-  throwIfAborted(): void {}
+  throwIfAborted(): void {
+    // The signal never aborts, so it has no reason to throw
+  }
 
   subscribe(): IUnsubscribe {
     this.#subscriptionCount++
+    let unsubscribed = false
     return () => {
+      if (unsubscribed) {
+        return
+      }
+      unsubscribed = true
       this.#subscriptionCount--
     }
   }

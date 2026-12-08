@@ -6,7 +6,7 @@ export async function promiseAllWait<T extends readonly unknown[] | []>(
   promises: T,
 ): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }> {
   const states = await Promise.allSettled(promises)
-  const results: any[] = []
+  const results: unknown[] = []
   for (let i = 0, len = states.length; i < len; i++) {
     const state = states[i]
     if (state.status === 'fulfilled') {
@@ -15,5 +15,5 @@ export async function promiseAllWait<T extends readonly unknown[] | []>(
       throw state.reason
     }
   }
-  return results as any
+  return results as { -readonly [P in keyof T]: Awaited<T[P]> }
 }

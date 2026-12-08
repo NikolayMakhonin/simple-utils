@@ -1,17 +1,22 @@
-/** Promise with externally accessible resolve and reject */
+/**
+ * Like the object that Promise.withResolvers returns: a promise with the functions that resolve and reject it, also
+ * in environments without that method
+ */
 export class ManualPromise<T = void> {
   readonly promise: Promise<T>
   readonly resolve: (value: T | PromiseLike<T>) => void
-  readonly reject: (reason?: any) => void
+  readonly reject: (reason?: unknown) => void
 
   constructor() {
-    let _resolve: (value: T | PromiseLike<T>) => void
-    let _reject: (reason?: any) => void
+    // The Promise constructor calls the executor synchronously, so resolvePromise and rejectPromise
+    // are set before the fields take them
+    let resolvePromise!: (value: T | PromiseLike<T>) => void
+    let rejectPromise!: (reason?: unknown) => void
     this.promise = new Promise<T>((resolve, reject) => {
-      _resolve = resolve
-      _reject = reject
+      resolvePromise = resolve
+      rejectPromise = reject
     })
-    this.resolve = _resolve!
-    this.reject = _reject!
+    this.resolve = resolvePromise
+    this.reject = rejectPromise
   }
 }

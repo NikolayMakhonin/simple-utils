@@ -23,6 +23,11 @@ const FILES = [
   'src/common/string/format/getObjectId.*',
   'src/node/test/helpers/clickAll.*',
   'src/common/number/numberMod.*',
+  'src/common/async/promise/ManualPromise.*',
+  'src/common/async/abort/promiseToAbortSignal.*',
+  'src/common/debug/stack-trace/getStackTrace.*',
+  'src/common/async/promise/promiseAllWait.*',
+  'src/common/test/AbortSignalMock.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [
