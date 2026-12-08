@@ -8,7 +8,11 @@ import ts from 'typescript-eslint'
 // When no old code remains, these rules move to eslint.config.mjs and this file goes away
 
 // Must match include of tsconfig.new.json: the rules that need type information get it from that config
-const FILES = ['src/common/constants.*', 'src/common/object/isNullish.*']
+const FILES = [
+  'src/common/constants.*',
+  'src/common/object/isNullish.*',
+  'src/common/object/weak-or/isWeakKey.*',
+]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [
   '**/*.{test,node,browser,chrome}.ts',
