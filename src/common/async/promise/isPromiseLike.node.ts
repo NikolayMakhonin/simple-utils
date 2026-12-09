@@ -5,6 +5,6 @@ describe('isPromiseLike', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./isPromiseLike.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(99)
+    ).toBeLessThanOrEqual(129)
   })
 })

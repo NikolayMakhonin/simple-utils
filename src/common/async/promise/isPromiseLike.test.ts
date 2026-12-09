@@ -18,5 +18,24 @@ describe('isPromiseLike', () => {
     test({ then: 1 }, false)
     test({ then() {} }, true)
     test(Promise.resolve(), true)
+    test(() => {}, false)
+    test(
+      Object.assign(() => {}, { then: 1 }),
+      false,
+    )
+    test(
+      Object.assign(() => {}, { then() {} }),
+      true,
+    )
+  })
+
+  it('a primitive is no thenable also when its prototype has a then method, as for await', () => {
+    const stringPrototype = String.prototype as { then?: unknown }
+    stringPrototype.then = () => {}
+    try {
+      test('text', false)
+    } finally {
+      delete stringPrototype.then
+    }
   })
 })

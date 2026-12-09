@@ -5,8 +5,8 @@ import type {
 import { isPromiseLike } from './isPromiseLike'
 
 /**
- * Like Promise.resolve for an object with a then method, but calls its then at once, returns a promise as it is, and
- * returns any other value as it is, without a promise
+ * Like Promise.resolve for an object or a function with a then method, but calls its then at once, returns a promise
+ * as it is, and returns any other value as it is, without a promise
  */
 export function promiseLikeToPromise<T>(
   value: PromiseLike<T> | Promise<T>,

@@ -2,10 +2,10 @@ import type { PromiseLikeOrValue } from 'src/common/types/common'
 import { isPromiseLike } from './isPromiseLike'
 
 /**
- * Like promise.finally(onFinally), but for any object with a then method, which need not have finally, and returns
- * the promise as it is for a null or undefined onFinally. For a function onFinally, it returns what the then method of
- * the promise returns, typed as the promise. A member that the promise object alone has, such as one assigned to it,
- * is missing from that result despite its type
+ * Like promise.finally(onFinally), but for any object or function with a then method, which need not have finally,
+ * and returns the promise as it is for a null or undefined onFinally. For a function onFinally, it returns what the
+ * then method of the promise returns, typed as the promise. A member that the promise object alone has, such as one
+ * assigned to it, is missing from that result despite its type
  */
 export function promiseFinally<TPromise extends PromiseLike<unknown>>(
   promise: TPromise,
