@@ -1,39 +1,61 @@
 import { inspect } from 'util'
 import { describe, it } from 'vitest'
 import { calcPerformance } from 'rdtsc/node'
-import { createUniquePseudoRandom } from './createUniquePseudoRandom'
+import {
+  createUniquePseudoRandom,
+  UNIQUE_PSEUDO_RANDOM_MAX_COUNT,
+} from './createUniquePseudoRandom'
 
 describe('createUniquePseudoRandom perf', () => {
   // A call lasts a few steps of the counter, so each measured function makes many calls
   const CALLS_COUNT = 100
-  // Each creation gets another count, as callers create a sequence for the size of their own data
+  // Each creation gets another of the 16 largest counts, whose search of a step runs the most rounds per tried step
   const COUNTS_COUNT = 16
-  const COUNTS = Array.from({ length: COUNTS_COUNT }, (_, i) => 1000 + i * 37)
-  // The callers use each number as an index of their data
-  const ITEMS = new Uint8Array(2000).fill(1)
+  const COUNTS = Array.from(
+    { length: COUNTS_COUNT },
+    (_, i) => UNIQUE_PSEUDO_RANDOM_MAX_COUNT - i,
+  )
+  // The count whose search of a step runs the most rounds, 330, among the multiples of 15 and the largest million counts
+  const COUNT_SEARCH_LONGEST = 856419795
 
   it('the returned function and the creation of a function', () => {
     // Vitest turns an import into a getter that every call reads, while the bundle calls the function directly
     const create = createUniquePseudoRandom
-    const random = createUniquePseudoRandom(1000, 0)
+    const random = createUniquePseudoRandom(UNIQUE_PSEUDO_RANDOM_MAX_COUNT, 0)
     const result = calcPerformance({
       time: 5000,
       timeGc: 1000,
       funcs: [
         () => {},
+        // The calls of a function of the largest count, whose numbers callers take as unique values
         () => {
-          let count = 0
+          let hash = 0
           for (let i = 0; i < CALLS_COUNT; i++) {
-            count += ITEMS[random()]
+            hash ^= random()
           }
-          return count
+          return hash
         },
         () => {
-          let count = 0
+          let hash = 0
           for (let i = 0; i < CALLS_COUNT; i++) {
-            count += ITEMS[create(COUNTS[i % COUNTS_COUNT], i)()]
+            hash ^= create(COUNTS[i % COUNTS_COUNT], i)()
           }
-          return count
+          return hash
+        },
+        () => {
+          let hash = 0
+          for (let i = 0; i < CALLS_COUNT; i++) {
+            hash ^= create(COUNT_SEARCH_LONGEST, i)()
+          }
+          return hash
+        },
+        // The default count and a random start, for callers that take the numbers as unique values
+        () => {
+          let hash = 0
+          for (let i = 0; i < CALLS_COUNT; i++) {
+            hash ^= create()()
+          }
+          return hash
         },
       ],
     })
@@ -42,8 +64,8 @@ describe('createUniquePseudoRandom perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // Best cycles.absoluteDiff, the mean of 3 processes +/- its 95% interval:
-    // [837 +/- 0, 2424 +/- 41]
+    // [693 +/- 140, 36753 +/- 6111, 276513 +/- 19683, 31617 +/- 5566]
     // Best gc.allocatedBytes.absoluteDiff, the mean of 3 processes +/- its 95% interval:
-    // [0 +/- 0, 15200 +/- 0]
+    // [0 +/- 0, 15200 +/- 0, 15200 +/- 0, 16800 +/- 0]
   })
 })

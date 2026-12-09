@@ -7,6 +7,6 @@ describe('createUniquePseudoRandom', () => {
       await calcMinifiedSize([
         new URL('./createUniquePseudoRandom.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(575)
+    ).toBeLessThanOrEqual(755)
   })
 })
