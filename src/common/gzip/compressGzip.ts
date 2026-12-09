@@ -13,11 +13,15 @@ export type CompressGzipOptions = {
   level: CompressLevel
 }
 
+/**
+ * Like gzipSync of the Node.js module zlib, also in browsers: equal data at one level gives equal bytes whenever it is
+ * compressed
+ */
 export function compressGzip(
-  buffer: Uint8Array,
+  data: Uint8Array,
   options: CompressGzipOptions,
 ): Uint8Array {
   // Without mtime: 0, the gzip header gets the current time,
   // so equal data compressed at different times gets different bytes
-  return gzipSync(buffer, { level: options.level, mtime: 0 })
+  return gzipSync(data, { level: options.level, mtime: 0 })
 }
