@@ -37,6 +37,11 @@ const FILES = [
   'src/common/async/promise/rejectAsResolve.*',
   'src/common/types/common.*',
   'src/common/random/createUniquePseudoRandom.*',
+  'src/common/debug/LogLevel.*',
+  'src/common/object/setFuncName.*',
+  'src/common/async/promise/promiseLikeToPromise.*',
+  'src/common/async/promise/toPromise.*',
+  'src/common/async/promise/promiseFinally.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [
