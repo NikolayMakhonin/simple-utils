@@ -64,6 +64,8 @@
     "./src/common/gzip/**/*",
     "./src/common/object/checkJsonLike.*",
     "./src/node/fs/glob/globToRelative.*",
-    "./src/common/async/runWithFinally.*"
+    "./src/common/async/runWithFinally.*",
+    "./src/common/async/abort/useAbortController.*",
+    "./src/common/async/abort/withAbortSignal.*"
   ]
 }

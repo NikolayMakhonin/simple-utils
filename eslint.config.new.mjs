@@ -48,6 +48,8 @@ const FILES = [
   'src/common/object/checkJsonLike.*',
   'src/node/fs/glob/globToRelative.*',
   'src/common/async/runWithFinally.*',
+  'src/common/async/abort/useAbortController.*',
+  'src/common/async/abort/withAbortSignal.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [
