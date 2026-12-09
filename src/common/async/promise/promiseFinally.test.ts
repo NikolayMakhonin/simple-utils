@@ -18,6 +18,11 @@ describe('promiseFinally', () => {
       error,
     )
     expect(calls).toBe(2)
+    const set = new Set([1])
+    await expect(
+      promiseFinally(Promise.resolve(1), () => set.delete(1)),
+    ).resolves.toBe(1)
+    expect(set.size).toBe(0)
   })
 
   it('waits for the promise that onFinally returns', async () => {
@@ -49,13 +54,11 @@ describe('promiseFinally', () => {
   })
 
   it('reads a thenable of onFinally as promise.finally does, also one whose then returns nothing', async () => {
-    // A thenable whose then calls back in a later microtask and returns nothing, which PromiseLike does not describe,
-    // so the cast gives it as code without types gives it
     const thenable = {
       then(onFulfilled: () => void) {
         queueMicrotask(onFulfilled)
       },
-    } as unknown as PromiseLike<void>
+    }
     await expect(
       promiseFinally(Promise.resolve(1), () => thenable),
     ).resolves.toBe(1)

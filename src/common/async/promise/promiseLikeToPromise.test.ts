@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import type { PromiseOrValue } from 'src/common/types/common'
 import { promiseLikeToPromise } from './promiseLikeToPromise'
 
 describe('promiseLikeToPromise', () => {
@@ -43,5 +44,25 @@ describe('promiseLikeToPromise', () => {
         },
       }),
     ).rejects.toBe(error)
+  })
+
+  it('types a promise, a value, and an object with a then method by what they give', () => {
+    function promiseOrValue(): PromiseOrValue<number> {
+      return 1
+    }
+    expectTypeOf(promiseLikeToPromise(Promise.resolve(1))).toEqualTypeOf<
+      Promise<number>
+    >()
+    expectTypeOf(promiseLikeToPromise(1)).toEqualTypeOf<1>()
+    expectTypeOf(promiseLikeToPromise(promiseOrValue())).toEqualTypeOf<
+      PromiseOrValue<number>
+    >()
+    expectTypeOf(
+      promiseLikeToPromise({
+        then(onFulfilled: (value: number) => void) {
+          onFulfilled(2)
+        },
+      }),
+    ).toEqualTypeOf<Promise<number>>()
   })
 })

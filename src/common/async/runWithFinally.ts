@@ -1,7 +1,10 @@
 import { promiseFinally } from './promise/promiseFinally'
 import type {
+  NonThenable,
   PromiseLikeOrValue,
   PromiseOrValue,
+  Thenable,
+  ThenableOrValue,
 } from 'src/common/types/common'
 import { isPromiseLike } from './promise/isPromiseLike'
 import { promiseLikeToPromise } from './promise/promiseLikeToPromise'
@@ -19,33 +22,35 @@ import { promiseLikeToPromise } from './promise/promiseLikeToPromise'
  * ```
  */
 export function runWithFinally<Context, Result>(
-  init: (() => PromiseLikeOrValue<Context>) | null | undefined,
-  func: (context: Context) => PromiseLike<Result>,
-  onFinally: (() => PromiseLikeOrValue<void>) | null | undefined,
+  init: (() => ThenableOrValue<Context>) | null | undefined,
+  func: (context: Context) => Thenable<Result>,
+  onFinally: (() => unknown) | null | undefined,
 ): Promise<Result>
 export function runWithFinally<Context, Result>(
-  init: () => PromiseLike<Context>,
-  func: (context: Context) => PromiseLikeOrValue<Result>,
-  onFinally: (() => PromiseLikeOrValue<void>) | null | undefined,
+  init: () => Thenable<Context>,
+  func: (context: Context) => ThenableOrValue<Result>,
+  onFinally: (() => unknown) | null | undefined,
 ): Promise<Result>
-export function runWithFinally<Context, Result>(
-  init: (() => PromiseLikeOrValue<Context>) | null | undefined,
-  func: (context: Context) => PromiseLikeOrValue<Result>,
-  onFinally: (() => PromiseLikeOrValue<void>) | null | undefined,
-): PromiseOrValue<Result>
-// TypeScript picks this overload exclusively for a call that the overloads above reject, such as one whose func returns
-// an object with a then method that PromiseLike does not describe; it types the result of such a call as the result
-// of func, while a promise comes back
-export function runWithFinally<Context, Result>(
+export function runWithFinally<
+  Context extends NonThenable,
+  Result extends NonThenable,
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- Finally takes the result of onFinally for its constraint to check, since a parameter of the type NonThenable would refuse an object without then, such as a Set, in the first pass of overload resolution, which matches by the subtype relation, and the overload below would type the call; the default serves explicit type arguments
+  Finally extends NonThenable = NonThenable,
+>(
   init: (() => Context) | null | undefined,
   func: (context: Context) => Result,
-  onFinally: (() => void) | null | undefined,
+  onFinally: (() => Finally) | null | undefined,
 ): Result
+export function runWithFinally<Context, Result>(
+  init: (() => ThenableOrValue<Context>) | null | undefined,
+  func: (context: Context) => ThenableOrValue<Result>,
+  onFinally: (() => unknown) | null | undefined,
+): PromiseOrValue<Result>
 // eslint-disable-next-line sonarjs/function-return-type -- It returns without a promise while init, func, and onFinally return no promise, by design
 export function runWithFinally<Context, Result>(
   init: (() => PromiseLikeOrValue<Context>) | null | undefined,
   func: (context: Context) => PromiseLikeOrValue<Result>,
-  onFinally: (() => PromiseLikeOrValue<void>) | null | undefined,
+  onFinally: (() => unknown) | null | undefined,
 ): PromiseOrValue<Result> {
   const contextOrPromise = init ? init() : (undefined as Context)
   if (!isPromiseLike(contextOrPromise)) {
@@ -63,7 +68,7 @@ export function runWithFinally<Context, Result>(
 // eslint-disable-next-line sonarjs/function-return-type -- It returns without a promise while func and onFinally return no promise, by design
 function runFuncWithFinally<Context, Result>(
   func: (context: Context) => PromiseLikeOrValue<Result>,
-  onFinally: (() => PromiseLikeOrValue<void>) | null | undefined,
+  onFinally: (() => unknown) | null | undefined,
   context: Context,
 ): PromiseLikeOrValue<Result> {
   if (!onFinally) {

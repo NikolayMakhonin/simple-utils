@@ -1,7 +1,17 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, expectTypeOf } from 'vitest'
+import { EMPTY_FUNC } from 'src/common/constants'
+import type { PromiseOrValue } from 'src/common/types/common'
 import { runWithFinally } from './runWithFinally'
 
 describe('runWithFinally', () => {
+  function thenableOf<T>(value: T) {
+    return {
+      then(onFulfilled: (value: T) => void) {
+        onFulfilled(value)
+      },
+    }
+  }
+
   it('base', async () => {
     const events: string[] = []
     function onFinally() {
@@ -128,13 +138,6 @@ describe('runWithFinally', () => {
   })
 
   it('reads a thenable of init, func, or onFinally as await does, also one whose then returns nothing', async () => {
-    function thenableOf<T>(value: T) {
-      return {
-        then(onFulfilled: (value: T) => void) {
-          onFulfilled(value)
-        },
-      }
-    }
     const error = new Error('error of func')
     const events: string[] = []
     function onFinally() {
@@ -148,10 +151,10 @@ describe('runWithFinally', () => {
     expect(
       await runWithFinally(
         () => thenableOf(9),
-        (context: unknown) => context,
+        context => context + 1,
         null,
       ),
-    ).toBe(9)
+    ).toBe(10)
     await expect(
       runWithFinally(
         null,
@@ -168,5 +171,50 @@ describe('runWithFinally', () => {
         () => thenableOf(undefined),
       ),
     ).rejects.toBe(error)
+  })
+
+  it('types a call by what init, func, and onFinally return, also with explicit type arguments', () => {
+    const set = new Set<number>()
+    function onFinallyUnknown(): unknown {
+      return undefined
+    }
+    expectTypeOf(runWithFinally(null, () => 1, null)).toEqualTypeOf<number>()
+    expectTypeOf(
+      runWithFinally(
+        null,
+        () => 1,
+        () => set.add(1),
+      ),
+    ).toEqualTypeOf<number>()
+    expectTypeOf(runWithFinally(null, () => 1, EMPTY_FUNC)).toEqualTypeOf<
+      PromiseOrValue<number>
+    >()
+    expectTypeOf(runWithFinally(null, () => 1, onFinallyUnknown)).toEqualTypeOf<
+      PromiseOrValue<number>
+    >()
+    expectTypeOf(
+      runWithFinally(
+        null,
+        () => 1,
+        () => thenableOf(undefined),
+      ),
+    ).toEqualTypeOf<PromiseOrValue<number>>()
+    expectTypeOf(runWithFinally(null, () => thenableOf(1), null)).toEqualTypeOf<
+      Promise<number>
+    >()
+    expectTypeOf(
+      runWithFinally(
+        () => Promise.resolve(1),
+        context => context + 1,
+        () => set.delete(1),
+      ),
+    ).toEqualTypeOf<Promise<number>>()
+    expectTypeOf(
+      runWithFinally<number, string>(
+        () => 1,
+        () => Promise.resolve('x'),
+        null,
+      ),
+    ).toEqualTypeOf<Promise<string>>()
   })
 })

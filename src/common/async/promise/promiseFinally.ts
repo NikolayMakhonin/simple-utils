@@ -1,4 +1,3 @@
-import type { PromiseLikeOrValue } from 'src/common/types/common'
 import { isPromiseLike } from './isPromiseLike'
 
 /**
@@ -9,7 +8,7 @@ import { isPromiseLike } from './isPromiseLike'
  */
 export function promiseFinally<TPromise extends PromiseLike<unknown>>(
   promise: TPromise,
-  onFinally: (() => PromiseLikeOrValue<void>) | null | undefined,
+  onFinally: (() => unknown) | null | undefined,
 ): TPromise {
   if (!onFinally) {
     return promise
@@ -40,14 +39,14 @@ export function promiseFinally<TPromise extends PromiseLike<unknown>>(
 // onFinally returned no promise and the arrow was never created. Each of them reads the thenable of onFinally as await
 // does, through Promise.resolve, because a thenable whose then returns nothing gives nothing to chain on
 function resolveAfter<T>(
-  promise: PromiseLike<void>,
+  promise: PromiseLike<unknown>,
   result: T,
 ): PromiseLike<T> {
   return Promise.resolve(promise).then(() => result)
 }
 
 function rejectAfter(
-  promise: PromiseLike<void>,
+  promise: PromiseLike<unknown>,
   err: unknown,
 ): PromiseLike<never> {
   return Promise.resolve(promise).then(() => {
