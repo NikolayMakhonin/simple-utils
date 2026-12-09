@@ -42,6 +42,7 @@ const FILES = [
   'src/common/async/promise/promiseLikeToPromise.*',
   'src/common/async/promise/toPromise.*',
   'src/common/async/promise/promiseFinally.*',
+  'src/common/object/getEnumValues.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [

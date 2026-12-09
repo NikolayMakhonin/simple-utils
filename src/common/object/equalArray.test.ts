@@ -27,6 +27,9 @@ describe('equalArray', () => {
     test(['1'], [1], false)
     test([null], [undefined], false)
     test([NaN], [NaN], false)
+    // An early return for the same array would give true here, while NaN is not === NaN
+    const itemsWithNaN = [NaN]
+    test(itemsWithNaN, itemsWithNaN, false)
     test([0], [-0], true)
   })
 })

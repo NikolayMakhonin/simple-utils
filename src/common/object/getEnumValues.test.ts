@@ -1,29 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import { getEnumValues } from './getEnumValues'
 
-enum NumericEnum {
-  A,
-  B,
-  C,
-}
-
-enum FractionalEnum {
-  A = -1,
-  B = 1.5,
-}
-
-enum StringEnum {
-  A = 'a',
-  B = 'b',
-}
-
-enum MixedEnum {
-  A = 1,
-  B = 'A',
-}
+// The objects that TypeScript emits for enums, where a numeric member also maps its value back to its name. The test
+// writes them out, because erasableSyntaxOnly of tsconfig.new.json rejects the syntax of enum
+const NumericEnum = { A: 0, '0': 'A', B: 1, '1': 'B', C: 2, '2': 'C' }
+const FractionalEnum = { A: -1, '-1': 'A', B: 1.5, '1.5': 'B' }
+const StringEnum = { A: 'a', B: 'b' }
+const MixedEnum = { A: 1, '1': 'A', B: 'A' }
 
 describe('getEnumValues', () => {
-  function test(enumObject: Record<string, any>, expected: unknown[]) {
+  function test(enumObject: Record<string, unknown>, expected: unknown[]) {
     expect(getEnumValues(enumObject)).toEqual(expected)
   }
 
@@ -32,6 +18,9 @@ describe('getEnumValues', () => {
     test({ a: 1 }, [1])
     test({ x: 'y', y: 5 }, ['y', 5])
     test({ '0': 'a', a: 1 }, ['a', 1])
+    // A reverse mapping maps a number back to a name, so values that name each other are no reverse mapping
+    test({ '5': 7, '7': 5 }, [7, 5])
+    test({ a: 'b', b: 'a' }, ['b', 'a'])
     test(NumericEnum, [0, 1, 2])
     test(FractionalEnum, [-1, 1.5])
     test(StringEnum, ['a', 'b'])

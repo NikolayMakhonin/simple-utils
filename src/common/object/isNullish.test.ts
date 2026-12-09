@@ -16,4 +16,27 @@ describe('isNullish', () => {
     test(NaN, false)
     test({}, false)
   })
+
+  it('a type argument checks the type of a value that can be null', () => {
+    function testWithTypeArgument(value: string | null, expected: boolean) {
+      expect(isNullish<string>(value)).toBe(expected)
+      expect(isNotNullish<string>(value)).toBe(!expected)
+    }
+    testWithTypeArgument(null, true)
+    testWithTypeArgument('text', false)
+  })
+
+  it('isNotNullish narrows a value of a generic type to its type without null and undefined', () => {
+    function findNotNullish<Value>(
+      values: readonly Value[],
+    ): NonNullable<Value> | undefined {
+      for (const value of values) {
+        if (isNotNullish(value)) {
+          return value
+        }
+      }
+      return undefined
+    }
+    expect(findNotNullish([null, undefined, 0, 1])).toBe(0)
+  })
 })

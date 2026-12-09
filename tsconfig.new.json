@@ -58,6 +58,7 @@
     "./src/common/object/setFuncName.*",
     "./src/common/async/promise/promiseLikeToPromise.*",
     "./src/common/async/promise/toPromise.*",
-    "./src/common/async/promise/promiseFinally.*"
+    "./src/common/async/promise/promiseFinally.*",
+    "./src/common/object/getEnumValues.*"
   ]
 }
