@@ -27,6 +27,24 @@ describe('compressGzip', () => {
     }
   })
 
+  it('data of 100000 bytes at every level', () => {
+    // Longer than the 65535 bytes that one stored block of level 0 holds, and than the 32768 bytes back that a
+    // compressed block can repeat; a text of a few words compresses as text does
+    const rnd = new Random(1)
+    const words = ['gzip', 'data', 'level', 'block', 'window']
+    let text = ''
+    while (text.length < 100000) {
+      text += `${words[randomInt(rnd, 0, words.length)]} `
+    }
+    const data = new TextEncoder().encode(text)
+    for (let level = 0; level <= 9; level++) {
+      const compressed = compressGzip(data, { level: level as CompressLevel })
+      // The texts, because toEqual compares the 100000 numbers of two arrays one by one, which took 5.4 s for the ten
+      // levels, against 0.13 s for the texts
+      expect(new TextDecoder().decode(decompressGzip(compressed))).toBe(text)
+    }
+  })
+
   it('equal data compresses to equal bytes at different system times', () => {
     vi.useFakeTimers()
     try {

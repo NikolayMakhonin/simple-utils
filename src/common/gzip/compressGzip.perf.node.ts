@@ -2,40 +2,11 @@ import { inspect } from 'util'
 import { describe, it } from 'vitest'
 import { calcPerformance } from 'rdtsc/node'
 import { compressGzip, type CompressLevel } from './compressGzip'
-import { Random } from 'src/common/random/Random'
-import { randomInt } from 'src/common/random/helpers'
+import { createJsonBytes } from './-test/createJsonBytes'
 
 describe('compressGzip perf', () => {
-  const WORDS = [
-    'gzip',
-    'cache',
-    'value',
-    'level',
-    'file',
-    'name',
-    'data',
-    'time',
-  ]
   // Each measured call compresses this many different inputs, as the callers compress different values
   const INPUTS_COUNT = 16
-
-  // The inputs in the form that the callers give: the values of a cache are JSON texts that TextEncoder encodes
-  function createJsonBytes(seed: number, minLength: number): Uint8Array {
-    const rnd = new Random(seed)
-    const items: unknown[] = []
-    let length = 0
-    while (length < minLength) {
-      const item = {
-        id: randomInt(rnd, 0, 1000000),
-        name: WORDS[randomInt(rnd, 0, WORDS.length)],
-        tags: [WORDS[randomInt(rnd, 0, WORDS.length)]],
-        value: randomInt(rnd, 0, 1000) / 10,
-      }
-      items.push(item)
-      length += JSON.stringify(item).length + 1
-    }
-    return new TextEncoder().encode(JSON.stringify(items))
-  }
 
   function createRepeatedCall(minLength: number, level: CompressLevel) {
     const inputs: Uint8Array[] = []
