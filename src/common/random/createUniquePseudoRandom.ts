@@ -36,7 +36,7 @@ export function createUniquePseudoRandom(
     // The sign bit of a negative value then adds count back.
     // A branch in place of these two lines took 62 to 67% longer at the counts 1000, 1025, and 268435459
     value += stepMinusCount
-    // eslint-disable-next-line no-magic-numbers -- The shift by 31 spreads the sign bit of a 32-bit integer over all bits
+    // eslint-disable-next-line @typescript-eslint/no-magic-numbers -- The shift by 31 spreads the sign bit of a 32-bit integer over all bits
     value += (value >> 31) & count
     return value
   }
@@ -53,7 +53,7 @@ function findScatteringStep(count: number): number {
   // The numbers of such counts would rise or fall one by one
   let step = Math.round(count * GOLDEN_RATIO_INVERSE)
   let stepIncrement = 1
-  /* eslint-disable no-magic-numbers -- An even number is a multiple of 2, and consecutive odd numbers differ by 2 */
+  /* eslint-disable @typescript-eslint/no-magic-numbers -- An even number is a multiple of 2, and consecutive odd numbers differ by 2 */
   if (count % 2 === 0) {
     // An even count shares the divisor 2 with every even step.
     // Its search therefore tries the odd steps alone, which gives the same step as a search of every step.
@@ -62,7 +62,7 @@ function findScatteringStep(count: number): number {
     step |= 1
     stepIncrement = 2
   }
-  /* eslint-enable no-magic-numbers */
+  /* eslint-enable @typescript-eslint/no-magic-numbers */
   while (greatestCommonDivisor(count, step) !== 1) {
     step += stepIncrement
   }

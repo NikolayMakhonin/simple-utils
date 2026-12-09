@@ -44,6 +44,7 @@ const FILES = [
   'src/common/async/promise/promiseFinally.*',
   'src/common/object/getEnumValues.*',
   'src/common/async/abort/promiseToAbortable.*',
+  'src/common/gzip/**',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [
@@ -108,7 +109,14 @@ export default FILES.length === 0
           'sonarjs/expression-complexity': ['warn', { max: 5 }],
           'no-duplicate-imports': ['warn', { allowSeparateTypeImports: true }],
           'no-implicit-coercion': ['warn', { boolean: false }],
-          'no-magic-numbers': ['warn', { ignore: [-1, 0, 1] }],
+          // Replaced by the version of typescript-eslint, which exempts the numbers of a type of literal numbers, such as
+          // the levels of a compression: such a type lists the values that it allows, which a constant per number would
+          // only repeat
+          'no-magic-numbers': 'off',
+          '@typescript-eslint/no-magic-numbers': [
+            'warn',
+            { ignore: [-1, 0, 1], ignoreNumericLiteralTypes: true },
+          ],
           'no-void': ['warn', { allowAsStatement: true }],
           'prefer-destructuring': [
             'warn',
@@ -218,7 +226,7 @@ export default FILES.length === 0
           'max-lines': 'off',
           'sonarjs/no-duplicate-string': 'off',
           'max-lines-per-function': 'off',
-          'no-magic-numbers': 'off',
+          '@typescript-eslint/no-magic-numbers': 'off',
           '@typescript-eslint/no-empty-function': 'off',
           // A test holds addresses as inputs of the code that it checks, such as a javascript: address that a sanitizer
           // must reject, and opens none of them, so a script address or a page of http in a test runs and sends nothing

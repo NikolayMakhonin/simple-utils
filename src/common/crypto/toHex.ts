@@ -38,10 +38,10 @@ export function toHex(data: ArrayBufferView): string {
  */
 function createHexPairs(): Uint16Array {
   let hex = ''
-  /* eslint-disable no-magic-numbers -- A byte has 256 values, which hex, radix 16, writes in two digits */
+  /* eslint-disable @typescript-eslint/no-magic-numbers -- A byte has 256 values, which hex, radix 16, writes in two digits */
   for (let i = 0; i < 256; i++) {
     hex += i.toString(16).padStart(2, '0')
   }
-  /* eslint-enable no-magic-numbers */
+  /* eslint-enable @typescript-eslint/no-magic-numbers */
   return new Uint16Array(new TextEncoder().encode(hex).buffer)
 }

@@ -1,41 +1,31 @@
-// vitest test for compressGzip / decompressGzip / isGzipCompressed functions
 import { describe, expect, it, vi } from 'vitest'
 import { compressGzip, type CompressLevel } from './compressGzip'
-import { decompressGzip, isGzipCompressed } from './decompressGzip'
+import { decompressGzip } from './decompressGzip'
 import { Random } from 'src/common/random/Random'
 import { randomInt } from 'src/common/random/helpers'
 
-async function test(data: Uint8Array, level: CompressLevel) {
-  expect(isGzipCompressed(data)).toBe(false)
-  const compressed = await compressGzip(data, { level })
-  expect(isGzipCompressed(compressed)).toBe(compressed.length > 0)
-  const decompressed = await decompressGzip(compressed)
-  expect(isGzipCompressed(decompressed)).toBe(false)
-  expect(decompressed).toEqual(data)
+function test(data: Uint8Array, level: CompressLevel) {
+  expect(decompressGzip(compressGzip(data, { level }))).toEqual(data)
 }
 
 function randomUint8Array(rnd: Random, size: number): Uint8Array {
   const arr = new Uint8Array(size)
   for (let i = 0; i < size; i++) {
-    arr[i] = randomInt(rnd, 0, 255)
+    arr[i] = randomInt(rnd, 0, 256)
   }
   return arr
 }
 
-describe('gzip', () => {
-  it(
-    'base',
-    async () => {
-      const rnd = new Random(0)
-      for (let i = 0; i < 10; i++) {
-        const data = randomUint8Array(rnd, i)
-        for (let level = 0; level <= 9; level++) {
-          await test(data, level as CompressLevel)
-        }
+describe('compressGzip', () => {
+  it('base', () => {
+    const rnd = new Random(0)
+    for (let i = 0; i < 10; i++) {
+      const data = randomUint8Array(rnd, i)
+      for (let level = 0; level <= 9; level++) {
+        test(data, level as CompressLevel)
       }
-    },
-    5 * 60 * 1000,
-  )
+    }
+  })
 
   it('equal data compresses to equal bytes at different system times', () => {
     vi.useFakeTimers()

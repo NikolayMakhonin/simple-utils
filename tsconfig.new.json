@@ -60,6 +60,7 @@
     "./src/common/async/promise/toPromise.*",
     "./src/common/async/promise/promiseFinally.*",
     "./src/common/object/getEnumValues.*",
-    "./src/common/async/abort/promiseToAbortable.*"
+    "./src/common/async/abort/promiseToAbortable.*",
+    "./src/common/gzip/**/*"
   ]
 }
