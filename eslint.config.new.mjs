@@ -47,6 +47,7 @@ const FILES = [
   'src/common/gzip/**',
   'src/common/object/checkJsonLike.*',
   'src/node/fs/glob/globToRelative.*',
+  'src/common/async/runWithFinally.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [

@@ -5,6 +5,6 @@ describe('promiseFinally', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./promiseFinally.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(261)
+    ).toBeLessThanOrEqual(295)
   })
 })

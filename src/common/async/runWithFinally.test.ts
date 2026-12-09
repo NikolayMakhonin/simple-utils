@@ -11,7 +11,7 @@ describe('runWithFinally', () => {
     expect(runWithFinally(null, () => 1, onFinally)).toBe(1)
     expect(events).toEqual(['finally'])
 
-    const result = runWithFinally(null, async () => 2, onFinally)
+    const result = runWithFinally(null, () => Promise.resolve(2), onFinally)
     expect(events).toEqual(['finally'])
     expect(await result).toBe(2)
     expect(events).toEqual(['finally', 'finally'])
@@ -25,7 +25,7 @@ describe('runWithFinally', () => {
     ).toBe(4)
     expect(
       await runWithFinally(
-        async () => 5,
+        () => Promise.resolve(5),
         context => context + 1,
         onFinally,
       ),
@@ -46,5 +46,127 @@ describe('runWithFinally', () => {
       ),
     ).toThrow('error of onFinally')
     expect(count).toBe(1)
+  })
+
+  it('onFinally runs once after func throws or rejects, and the error comes out as func gave it', async () => {
+    const error = new Error('error of func')
+    let count = 0
+    function onFinally() {
+      count++
+    }
+    expect(() =>
+      runWithFinally(
+        null,
+        () => {
+          throw error
+        },
+        onFinally,
+      ),
+    ).toThrow(error)
+    expect(count).toBe(1)
+    await expect(
+      runWithFinally(null, () => Promise.reject(error), onFinally),
+    ).rejects.toBe(error)
+    expect(count).toBe(2)
+  })
+
+  it('waits for the promise of onFinally, whose error replaces the error of func', async () => {
+    const errorFunc = new Error('error of func')
+    const errorFinally = new Error('error of onFinally')
+    function funcThrow(): number {
+      throw errorFunc
+    }
+    const events: string[] = []
+    const result = runWithFinally(
+      null,
+      () => 1,
+      () =>
+        Promise.resolve().then(() => {
+          events.push('finally')
+        }),
+    )
+    expect(result).toBeInstanceOf(Promise)
+    expect(events).toEqual([])
+    expect(await result).toBe(1)
+    expect(events).toEqual(['finally'])
+    await expect(
+      runWithFinally(null, funcThrow, () => Promise.resolve()),
+    ).rejects.toBe(errorFunc)
+    expect(() =>
+      runWithFinally(null, funcThrow, () => {
+        throw errorFinally
+      }),
+    ).toThrow(errorFinally)
+    await expect(
+      runWithFinally(null, funcThrow, () => Promise.reject(errorFinally)),
+    ).rejects.toBe(errorFinally)
+  })
+
+  it('an error of init comes out without onFinally', async () => {
+    const error = new Error('error of init')
+    let count = 0
+    function onFinally() {
+      count++
+    }
+    expect(() =>
+      runWithFinally(
+        () => {
+          throw error
+        },
+        () => 1,
+        onFinally,
+      ),
+    ).toThrow(error)
+    await expect(
+      runWithFinally(
+        () => Promise.reject(error),
+        () => 1,
+        onFinally,
+      ),
+    ).rejects.toBe(error)
+    expect(count).toBe(0)
+  })
+
+  it('reads a thenable of init, func, or onFinally as await does, also one whose then returns nothing', async () => {
+    function thenableOf<T>(value: T) {
+      return {
+        then(onFulfilled: (value: T) => void) {
+          onFulfilled(value)
+        },
+      }
+    }
+    const error = new Error('error of func')
+    const events: string[] = []
+    function onFinally() {
+      events.push('finally')
+    }
+    const result = runWithFinally(null, () => thenableOf(7), null)
+    expect(result).toBeInstanceOf(Promise)
+    expect(await result).toBe(7)
+    expect(await runWithFinally(null, () => thenableOf(8), onFinally)).toBe(8)
+    expect(events).toEqual(['finally'])
+    expect(
+      await runWithFinally(
+        () => thenableOf(9),
+        (context: unknown) => context,
+        null,
+      ),
+    ).toBe(9)
+    await expect(
+      runWithFinally(
+        null,
+        () => 10,
+        () => thenableOf(undefined),
+      ),
+    ).resolves.toBe(10)
+    await expect(
+      runWithFinally(
+        null,
+        () => {
+          throw error
+        },
+        () => thenableOf(undefined),
+      ),
+    ).rejects.toBe(error)
   })
 })

@@ -14,6 +14,8 @@ export function promiseLikeToPromise<T>(
 export function promiseLikeToPromise<T>(
   value: PromiseLikeOrValue<T> | PromiseOrValue<T>,
 ): PromiseOrValue<T>
+// TypeScript picks this overload exclusively for a value that the overloads above reject, such as an object with
+// a then method that PromiseLike does not describe; it types the result as that object, while a promise comes back
 export function promiseLikeToPromise<T>(value: T): T
 // eslint-disable-next-line sonarjs/function-return-type -- A value that is not a thenable comes back as it is, by design
 export function promiseLikeToPromise<T>(
