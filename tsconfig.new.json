@@ -61,6 +61,7 @@
     "./src/common/async/promise/promiseFinally.*",
     "./src/common/object/getEnumValues.*",
     "./src/common/async/abort/promiseToAbortable.*",
-    "./src/common/gzip/**/*"
+    "./src/common/gzip/**/*",
+    "./src/common/object/checkJsonLike.*"
   ]
 }

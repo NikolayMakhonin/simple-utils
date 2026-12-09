@@ -45,6 +45,7 @@ const FILES = [
   'src/common/object/getEnumValues.*',
   'src/common/async/abort/promiseToAbortable.*',
   'src/common/gzip/**',
+  'src/common/object/checkJsonLike.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [
