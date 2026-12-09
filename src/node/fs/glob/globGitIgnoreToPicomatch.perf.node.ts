@@ -18,6 +18,9 @@ describe('globGitIgnoreToPicomatch perf', () => {
   const PATTERNS_NO_SLASH = createPatterns(index => `*.log${index}`)
   const PATTERNS_TRAILING_SLASH = createPatterns(index => `cache${index}/`)
   const PATTERNS_NEGATED = createPatterns(index => `!keep${index}.log`)
+  const PATTERNS_ANCHORED_BANG = createPatterns(index => `/!keep${index}`)
+  const PATTERNS_ESCAPED = createPatterns(index => `\\#*${index}\\#`)
+  const PATTERNS_PARENTHESES = createPatterns(index => `report (${index}).pdf`)
   // The test looks a result up as a use of the string
   const RESULTS = new Set(
     [
@@ -26,6 +29,9 @@ describe('globGitIgnoreToPicomatch perf', () => {
       ...PATTERNS_NO_SLASH,
       ...PATTERNS_TRAILING_SLASH,
       ...PATTERNS_NEGATED,
+      ...PATTERNS_ANCHORED_BANG,
+      ...PATTERNS_ESCAPED,
+      ...PATTERNS_PARENTHESES,
     ].map(o => globGitIgnoreToPicomatch(o)),
   )
   // A call lasts a few steps of the counter, so each measured function makes many calls
@@ -45,7 +51,7 @@ describe('globGitIgnoreToPicomatch perf', () => {
     }
   }
 
-  it('patterns with a leading slash, a slash in the middle, no slash, a trailing slash, and a negation', () => {
+  it('patterns with a leading slash, a slash in the middle, no slash, a trailing slash, a negation, a ! after the leading slash, escapes, and parentheses', () => {
     const result = calcPerformance({
       time: 5000,
       timeGc: 1000,
@@ -56,6 +62,9 @@ describe('globGitIgnoreToPicomatch perf', () => {
         createRepeatedCall(PATTERNS_NO_SLASH),
         createRepeatedCall(PATTERNS_TRAILING_SLASH),
         createRepeatedCall(PATTERNS_NEGATED),
+        createRepeatedCall(PATTERNS_ANCHORED_BANG),
+        createRepeatedCall(PATTERNS_ESCAPED),
+        createRepeatedCall(PATTERNS_PARENTHESES),
       ],
     })
     console.log(
@@ -63,8 +72,8 @@ describe('globGitIgnoreToPicomatch perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // Best cycles.absoluteDiff, the mean of 3 processes +/- its 95% interval:
-    // [13611 +/- 1833, 5625 +/- 215, 16539 +/- 2016, 16431 +/- 1149, 60893 +/- 4012]
+    // [82443 +/- 9056, 58417 +/- 3358, 91468 +/- 3073, 93160 +/- 3976, 193256 +/- 6565, 185996 +/- 5865, 218911 +/- 7159, 257890 +/- 8564]
     // Best gc.allocatedBytes.absoluteDiff, the mean of 3 processes +/- its 95% interval:
-    // [2400 +/- 0, 0 +/- 0, 3200 +/- 0, 3200 +/- 0, 12800 +/- 0]
+    // [8000 +/- 0, 5600 +/- 0, 8800 +/- 0, 8800 +/- 0, 19552 +/- 0, 27200 +/- 0, 26400 +/- 0, 40800 +/- 0]
   })
 })

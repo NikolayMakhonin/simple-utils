@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { createMatchPath } from './createMatchPath'
+import { globToRelative } from './globToRelative'
 import * as path from 'path'
 
 describe('createMatchPath - Invalid Pattern Validation', () => {
@@ -37,6 +38,38 @@ describe('createMatchPath - Invalid Pattern Validation', () => {
         createMatchPath({ globs: ['[unclosed'] })
       }).toThrow(/Valid glob patterns use.*properly closed and balanced/)
     })
+  })
+})
+
+describe('createMatchPath - globs of globToRelative', () => {
+  it('matches the paths that git matches by the lines of a .gitignore file', () => {
+    function test(
+      line: string,
+      folder: string,
+      matched: string,
+      notMatched: string,
+    ) {
+      const matchPath = createMatchPath({
+        globs: [globToRelative(line, folder)],
+      })
+      expect(matchPath(matched)).toBe(true)
+      expect(matchPath(notMatched)).toBeNull()
+    }
+    // A backslash escape of a line, as in the Emacs line for autosave files such as #notes#
+    test('\\#*\\#', '', '#notes#', 'notes')
+    test('\\|x', '', '|x', 'x')
+    // Characters that git reads literally, while picomatch reads them as a group,
+    // an extglob, a list of variants, and alternatives
+    test('a(b).txt', '', 'a(b).txt', 'ab.txt')
+    test('a+(b)', '', 'a+(b)', 'abb')
+    test('*.{js,ts}', '', 'x.{js,ts}', 'x.js')
+    test('a|b', '', 'a|b', 'a')
+    // An anchored line whose name starts with !, which git reads as a part of the name
+    test('/!foo', 'src', 'src/!foo', 'src/foo')
+    // Characters of glob syntax in the folder of the file
+    test('*.log', 'app/[id]', 'app/[id]/x.log', 'app/i/x.log')
+    test('*.log', 'app/(group)', 'app/(group)/x.log', 'app/group/x.log')
+    test('*.log', 'a|b', 'a|b/x.log', 'b/x.log')
   })
 })
 

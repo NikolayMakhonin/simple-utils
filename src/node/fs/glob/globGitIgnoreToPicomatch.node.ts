@@ -7,6 +7,6 @@ describe('globGitIgnoreToPicomatch', () => {
       await calcMinifiedSize([
         new URL('./globGitIgnoreToPicomatch.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(193)
+    ).toBeLessThanOrEqual(295)
   })
 })

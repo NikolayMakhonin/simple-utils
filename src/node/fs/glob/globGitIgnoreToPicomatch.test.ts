@@ -25,4 +25,18 @@ describe('globGitIgnoreToPicomatch', () => {
     // Only the prefix lets **.log match at any level below that folder, as in git
     test('**.log', '**/**.log')
   })
+
+  it('reads ( ) { } and | literally, as git does, and keeps an escape as it is', () => {
+    test('a(b)', '**/a[(]b[)]')
+    test('*.{js,ts}', '**/*.[{]js,ts[}]')
+    test('a|b', '**/a[|]b')
+    test('a\\(b', '**/a\\(b')
+    test('a\\\\(b', '**/a\\\\[(]b')
+  })
+
+  it('escapes the ! that starts the name of an anchored pattern, which picomatch reads as a negation', () => {
+    test('/!foo', '\\!foo')
+    test('!/!foo', '!\\!foo')
+    test('!!foo/bar', '!\\!foo/bar')
+  })
 })

@@ -46,6 +46,7 @@ const FILES = [
   'src/common/async/abort/promiseToAbortable.*',
   'src/common/gzip/**',
   'src/common/object/checkJsonLike.*',
+  'src/node/fs/glob/globToRelative.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [

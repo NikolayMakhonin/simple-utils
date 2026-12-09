@@ -62,6 +62,7 @@
     "./src/common/object/getEnumValues.*",
     "./src/common/async/abort/promiseToAbortable.*",
     "./src/common/gzip/**/*",
-    "./src/common/object/checkJsonLike.*"
+    "./src/common/object/checkJsonLike.*",
+    "./src/node/fs/glob/globToRelative.*"
   ]
 }
