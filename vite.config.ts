@@ -3,6 +3,13 @@ import { createLogger } from 'vite'
 import path from 'path'
 import { builtinModules } from 'module'
 import pkg from './package.json' with { type: 'json' }
+import { constants, setPriority } from 'os'
+
+// Run every Vitest process at the lowest priority: IDLE_PRIORITY_CLASS ("Low" in Task Manager) on Windows,
+// nice 19 on Linux (WSL). Processes started afterwards inherit it
+if (process.env.VITEST) {
+  setPriority(constants.priority.PRIORITY_LOW)
+}
 
 const logger = createLogger()
 const originalWarn = logger.warn
