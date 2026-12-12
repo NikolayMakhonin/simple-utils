@@ -215,6 +215,10 @@ export class TaskRepeated<
         }
 
         const _delay = strategyResult?.delay
+        if (_delay == null) {
+          // The strategy prescribes no next execution
+          break
+        }
 
         if (typeof _delay === 'number') {
           // A negative delay means no delay.
@@ -224,7 +228,7 @@ export class TaskRepeated<
             await this.waitDelay(_delay, delayAbortSignal).catch(EMPTY_FUNC)
             this.abortDelay()
           }
-        } else if (typeof _delay === 'function') {
+        } else {
           const delayAbortSignal = this.createDelayAbortSignal(abortSignal)
           const delayResultOrPromise = callRepeatStrategyDelay(
             _delay,
@@ -256,12 +260,14 @@ export class TaskRepeated<
             afterDelay = delayFuncResult.delay
           }
 
+          if (afterDelay == null) {
+            // The delay function prescribes no next execution
+            break
+          }
+
           // A negative delay means no delay.
           // A NaN delay goes on to delay(), which throws for it
-          if (
-            afterDelay != null &&
-            (afterDelay >= 0 || Number.isNaN(afterDelay))
-          ) {
+          if (afterDelay >= 0 || Number.isNaN(afterDelay)) {
             await this.waitDelay(afterDelay, delayAbortSignal).catch(EMPTY_FUNC)
           }
 

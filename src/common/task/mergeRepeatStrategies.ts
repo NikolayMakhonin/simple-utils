@@ -1,17 +1,15 @@
 import type {
   TaskRepeatStrategy,
-  TaskRepeatStrategyAfter,
   TaskRepeatStrategyDelay,
   TaskStatusBase,
 } from './types'
-import type { PromiseLikeOrValue } from 'src/common/types/common'
 import { callRepeatStrategyDelay } from './callRepeatStrategyDelay'
 
 /**
- * Merges multiple repeat strategies into one applying sequentially
- * Non-null values from later strategies overwrite earlier
- * Delay functions start at the same time
- * The merged delay waits for all of them, or rejects with the first error of one of them
+ * Merges repeat strategies into one whose decisions are those of the first strategy that decides, as a ?? b does with values:
+ * before an execution, the first strategy that stops or skips it decides,
+ * and after the execution, the first delay that gives a number, a stop, or a delay.
+ * A delay function runs exclusively after the earlier delays give no decision, so its wait follows theirs
  */
 export function mergeRepeatStrategies<
   Result = any,
@@ -20,9 +18,7 @@ export function mergeRepeatStrategies<
   ...strategies: (TaskRepeatStrategy<Result, Status> | null | undefined)[]
 ): TaskRepeatStrategy<Result, Status> {
   return function merged(status) {
-    let stop: boolean | null | undefined
-    let stopReason: any
-    let skipRun: boolean | null | undefined
+    let skipRun = false
     const delays: (number | TaskRepeatStrategyDelay<Result, Status>)[] = []
 
     for (let i = 0, len = strategies.length; i < len; i++) {
@@ -35,32 +31,21 @@ export function mergeRepeatStrategies<
         continue
       }
 
-      if (strategyResult.stop != null) {
-        stop = strategyResult.stop
-        stopReason = strategyResult.stopReason
-      }
-      if (strategyResult.skipRun != null) {
-        skipRun = strategyResult.skipRun
+      // The first strategy that stops or skips the execution decides it
+      if (!skipRun) {
+        if (strategyResult.stop) {
+          return { stop: true, stopReason: strategyResult.stopReason }
+        }
+        if (strategyResult.skipRun) {
+          skipRun = true
+        }
       }
       if (strategyResult.delay != null) {
         delays.push(strategyResult.delay)
       }
     }
 
-    if (stop == null && skipRun == null && delays.length === 0) {
-      return undefined
-    }
-
-    if (stop) {
-      return { stop, stopReason }
-    }
-
-    if (delays.length === 0) {
-      return { stop, skipRun }
-    }
-
     return {
-      stop,
       skipRun,
       delay: mergeDelays<Result, Status>(delays),
     }
@@ -72,72 +57,33 @@ function mergeDelays<
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
 >(
   delays: (number | TaskRepeatStrategyDelay<Result, Status>)[],
-): number | TaskRepeatStrategyDelay<Result, Status> {
+): null | number | TaskRepeatStrategyDelay<Result, Status> {
+  if (delays.length === 0) {
+    return null
+  }
   if (delays.length === 1) {
     return delays[0]
   }
 
   return async function mergedDelay(status, delayAbortSignal) {
-    const promises: PromiseLikeOrValue<
-      void | undefined | null | number | TaskRepeatStrategyAfter
-    >[] = []
-
+    // The first delay that decides applies: a number, a stop, or a delay
     for (let i = 0, len = delays.length; i < len; i++) {
       const _delay = delays[i]
-      if (typeof _delay === 'function') {
-        try {
-          promises.push(
-            callRepeatStrategyDelay(_delay, status, delayAbortSignal),
-          )
-        } catch (error) {
-          // A throw would leave the promises of the delay functions
-          // started before this one without a handler.
-          // Such a promise can still reject with an error of its own, though not with the abort reason of delayAbortSignal.
-          // Promise.all below handles them together with this error
-          promises.push(Promise.reject(error))
-          break
-        }
-      } else {
-        promises.push(_delay)
+      if (typeof _delay === 'number') {
+        return _delay
+      }
+      const result = await callRepeatStrategyDelay(
+        _delay,
+        status,
+        delayAbortSignal,
+      )
+      if (
+        typeof result === 'number' ||
+        (result != null && (result.stop || result.delay != null))
+      ) {
+        return result
       }
     }
-
-    const results = await Promise.all(promises)
-
-    let resultStop: boolean | null | undefined
-    let resultStopReason: any
-    let resultDelay: number | null | undefined
-
-    for (let i = 0, len = results.length; i < len; i++) {
-      const result = results[i]
-      if (result == null) {
-        continue
-      }
-      if (typeof result === 'number') {
-        resultDelay = result
-      } else {
-        if (result.stop != null) {
-          resultStop = result.stop
-          resultStopReason = result.stopReason
-        }
-        if (result.delay != null) {
-          resultDelay = result.delay
-        }
-      }
-    }
-
-    if (resultStop) {
-      return { stop: resultStop, stopReason: resultStopReason }
-    }
-
-    if (resultStop == null && resultDelay == null) {
-      return undefined
-    }
-
-    return {
-      stop: resultStop,
-      stopReason: resultStopReason,
-      delay: resultDelay,
-    }
+    return null
   }
 }

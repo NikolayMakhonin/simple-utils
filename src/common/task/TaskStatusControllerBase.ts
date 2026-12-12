@@ -96,6 +96,7 @@ export class TaskStatusControllerBase<
       | 'lastResult'
       | 'lastSuccessRuns'
       | 'lastFailedRuns'
+      | 'timeLastFailedRunsStart'
       | 'abortSignal'
       | 'clock'
     >,
@@ -118,6 +119,7 @@ export class TaskStatusControllerBase<
       lastFailedReason: undefined,
       lastHasError: false,
       totalStarts: 0,
+      timeLastFailedRunsStart: null,
       ...initialStatus,
     } as Status
     this.#events = new Subject({
@@ -225,6 +227,7 @@ export class TaskStatusControllerBase<
         lastFailedReason: undefined,
         lastSuccessRuns: (this.#status.lastSuccessRuns ?? 0) + 1,
         lastFailedRuns: 0,
+        timeLastFailedRunsStart: null,
       }
     } else {
       this.#status = {
@@ -233,6 +236,9 @@ export class TaskStatusControllerBase<
         lastFailedReason: result.reason,
         lastSuccessRuns: 0,
         lastFailedRuns: (this.#status.lastFailedRuns ?? 0) + 1,
+        timeLastFailedRunsStart:
+          this.#status.timeLastFailedRunsStart ??
+          this.#status.timeLastStartCompleted,
       }
     }
     if (this.#abortController.signal.aborted) {

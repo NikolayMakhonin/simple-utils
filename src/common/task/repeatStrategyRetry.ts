@@ -1,4 +1,8 @@
-import type { TaskRepeatStrategy } from './types'
+import type {
+  TaskRepeatStrategy,
+  TaskRepeatStrategyBefore,
+  TaskStatusBase,
+} from './types'
 
 export type RetryDelaysExponential = {
   min: number
@@ -7,10 +11,14 @@ export type RetryDelaysExponential = {
 }
 
 export type RepeatStrategyRetryOptions = {
-  /** How many times a failed execution repeats, an integer >= 0; null - without a limit */
+  /** How many times failed executions in a row repeat, an integer >= 0; null - without a limit */
   maxRetries?: null | number
-  /** The time since the first start of the current run (status.timeFirstStart) after which no execution repeats, >= 0; null - without a limit */
+  /** The time since the start of the first of the failed executions in a row after which no retry starts, >= 0; null - without a limit */
   maxTotalTime?: null | number
+  /**
+   * The delay of each retry: by its number, with the last delay of the list for the retries after the list,
+   * or growing exponentially; null or an empty list - each retry starts at once
+   */
   delays: null | undefined | number[] | RetryDelaysExponential
   /**
    * Random multiplicative jitter factor (>= 1): result uniformly distributed
@@ -20,7 +28,10 @@ export type RepeatStrategyRetryOptions = {
   jitter?: null | number
 }
 
-/** Retries on failure with configurable delay, max retries, and max total time */
+/**
+ * Repeats a failed execution after a delay, up to maxRetries and maxTotalTime, which count anew after a success,
+ * and decides nothing after a success or past those limits
+ */
 export function repeatStrategyRetry({
   maxRetries,
   maxTotalTime,
@@ -45,49 +56,45 @@ export function repeatStrategyRetry({
       `[repeatStrategyRetry] jitter (${jitter}) should be a finite number >= 1`,
     )
   }
-  return function retryStrategy(status) {
-    const failedRuns = status.lastFailedRuns ?? 0
+  // The retry decides exclusively after an execution, so every call before an execution gets the same decision
+  const strategyResult: TaskRepeatStrategyBefore = { delay: retryDelay }
+  return function retryStrategy() {
+    return strategyResult
+  }
 
+  function retryDelay(status: TaskStatusBase): null | number {
+    const failedRuns = status.lastFailedRuns
+    if (!failedRuns || (maxRetries != null && failedRuns > maxRetries)) {
+      return null
+    }
+
+    const retryIndex = failedRuns - 1
+
+    let value: number
+    if (delays == null || (Array.isArray(delays) && delays.length === 0)) {
+      // A timer of 0 ms, so that failures that end in microtasks give other tasks a turn between their retries
+      value = 0
+    } else if (Array.isArray(delays)) {
+      value = delays[Math.min(retryIndex, delays.length - 1)]
+    } else {
+      const mult = delays.mult ?? 2
+      value = Math.min(delays.min * mult ** retryIndex, delays.max)
+    }
+    if (jitter != null && jitter !== 1) {
+      const lo = value / jitter
+      const hi = value * jitter
+      value = lo + Math.random() * (hi - lo)
+    }
+
+    // No retry starts later than maxTotalTime after the start of the first of the failed executions in a row
     if (
-      (maxRetries != null && failedRuns > maxRetries) ||
-      (maxTotalTime != null &&
-        status.timeFirstStart != null &&
-        status.clock.time.value() - status.timeFirstStart > maxTotalTime)
+      maxTotalTime != null &&
+      status.clock.time.value() + value - status.timeLastFailedRunsStart! >
+        maxTotalTime
     ) {
-      return { stop: true }
+      return null
     }
 
-    return {
-      delay: status => {
-        if (status.lastSuccessRuns) {
-          return { stop: true }
-        }
-
-        if (
-          !status.lastFailedRuns ||
-          delays == null ||
-          (Array.isArray(delays) && delays.length === 0)
-        ) {
-          return undefined
-        }
-
-        const retryIndex = status.lastFailedRuns - 1
-
-        let value: number
-        if (Array.isArray(delays)) {
-          value = delays[Math.min(retryIndex, delays.length - 1)]
-        } else {
-          const mult = delays.mult ?? 2
-          value = Math.min(delays.min * mult ** retryIndex, delays.max)
-        }
-        if (jitter != null && jitter !== 1) {
-          const lo = value / jitter
-          const hi = value * jitter
-          value = lo + Math.random() * (hi - lo)
-        }
-
-        return value
-      },
-    }
+    return value
   }
 }

@@ -92,6 +92,11 @@ export type TaskStatusBase<Result = any> = {
    * null - task never ended yet
    */
   readonly lastFailedRuns?: null | number
+  /**
+   * Start time of the first of the consecutive failed runs that lastFailedRuns counts
+   * null - no run has failed since the last success
+   */
+  readonly timeLastFailedRunsStart: null | number
 }
 
 export interface ITaskStatus<
@@ -174,42 +179,44 @@ export type TaskSuccessPredicate<
 > = (status: Status) => true | SuccessPredicateResult
 
 /**
- * Action before execution and initializing action after execution
- * for a single iteration of a repeated task
- *
- * null/undefined - not set and does not overwrite previous value when merging multiple strategies
+ * Decision of a repeat strategy before an execution of a repeated task: whether the execution comes,
+ * and when the task executes again after it
  */
 export type TaskRepeatStrategyBefore<
   Result = any,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
 > = {
-  /** Stop repeating */
+  /** true - ends the run before this execution */
   readonly stop?: null | boolean
   readonly stopReason?: any
-  /** Skip task execution this iteration and go to delay directly, if delay is set */
+  /** true - skips this execution and goes to the delay at once */
   readonly skipRun?: null | boolean
   /**
-   * Applied after execution
+   * When the task executes again after this execution
    *
-   * - -1 - no delay
-   * - 0 - delay 0 ms, like setTimeout(func, 0)
-   * - number - delay in ms
-   * - function - wait inside the function and N ms after
+   * - -1 - at once
+   * - 0 - after a timer of 0 ms, like setTimeout(func, 0)
+   * - number - after that many ms
+   * - function - decides after the execution, and can wait before its decision
+   * - null - no decision, after which the task executes no more
    */
   readonly delay?: null | number | TaskRepeatStrategyDelay<Result, Status>
 }
 
 /**
- * Applied after execution
+ * Decides after an execution of a repeated task when the task executes again, and can wait before its decision
  *
- * @returns additional delay and/or stop execution
- * - -1 - no delay
- * - 0 - delay 0 ms, like setTimeout(func, 0)
- * - number - delay in ms
+ * @returns when the task executes again after the wait of the function
+ * - -1 - at once
+ * - 0 - after a timer of 0 ms, like setTimeout(func, 0)
+ * - number - after that many ms
+ * - TaskRepeatStrategyAfter - a stop or a delay
+ * - null - no decision, after which the task executes no more
  *
  * @param status - status of the executions of the current run, as the strategy gets it
  * @param delayAbortSignal - aborts when the wait ends early, by skipDelay(), by run() with immediate, or by an abort of the task;
- * a throw or a rejection of the function with its abort reason gives no decision, as the end of a numeric delay gives none
+ * a throw or a rejection of the function with its abort reason ends its wait, and the task executes again at once,
+ * as after a numeric delay that ends early
  */
 export type TaskRepeatStrategyDelay<
   Result = any,
@@ -221,28 +228,25 @@ export type TaskRepeatStrategyDelay<
   void | undefined | null | number | TaskRepeatStrategyAfter
 >
 
-/**
- * Actions after execution for a single iteration of a repeated task
- *
- * null/undefined - not set and does not overwrite previous value when merging multiple strategies
- */
+/** Decision of a repeat strategy after an execution of a repeated task */
 export type TaskRepeatStrategyAfter = {
-  /** Stop repeating */
+  /** true - the task executes no more */
   readonly stop?: null | boolean
   readonly stopReason?: any
   /**
-   * -1 - no delay
-   * 0 - delay 0 ms, like setTimeout(func, 0)
-   * number - delay in ms
+   * When the task executes again
+   *
+   * - -1 - at once
+   * - 0 - after a timer of 0 ms, like setTimeout(func, 0)
+   * - number - after that many ms
+   * - null - no decision, after which the task executes no more
    */
   readonly delay?: null | number
 }
 
 /**
- * Controls repeated task behavior by deciding each iteration
- * Called before task execution with status reflecting all previous iterations of the current run
- *
- * null/undefined - not set and does not overwrite previous value when merging multiple strategies
+ * Decides before each execution of a repeated task whether it comes, and when the task executes again after it;
+ * null - no decision: the execution comes, and the task executes no more after it
  *
  * @param status - status of the executions of the current run, which every run starts anew
  */

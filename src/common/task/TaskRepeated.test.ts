@@ -29,6 +29,34 @@ describe('TaskRepeated', () => {
     )
   })
 
+  it('a run ends after an execution for which the strategy decides nothing', async () => {
+    async function test(
+      strategyResult: null | TaskRepeatStrategyBefore<number>,
+    ) {
+      let executions = 0
+      const { repeated } = createTaskRepeated(
+        () => {
+          executions++
+          return executions
+        },
+        null,
+        {
+          // Stops before a third execution, so that the run ends also when the result repeats the task
+          repeatStrategy: () =>
+            executions < 2 ? strategyResult : { stop: true },
+        },
+      )
+      expect(await repeated.run()).toBe(1)
+    }
+
+    await test(null)
+    await test({})
+    await test({ delay: null })
+    await test({ delay: () => null })
+    await test({ delay: () => ({ delay: null }) })
+    await test({ delay: () => ({ stop: false }) })
+  })
+
   it('a delay of NaN rejects the run after the first execution', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     async function test(
@@ -165,7 +193,7 @@ describe('TaskRepeated', () => {
           strategyCalls++
           if (strategyCalls === 1) {
             // The execution of the first run, with no wait after it
-            return {}
+            return { delay: -1 }
           }
           if (strategyCalls <= 3) {
             // The first run stops twice: after its execution,
@@ -210,7 +238,7 @@ describe('TaskRepeated', () => {
         // Two executions, then a stop
         repeatStrategy: () => {
           strategyCalls++
-          return strategyCalls > 2 ? { stop: true } : {}
+          return strategyCalls > 2 ? { stop: true } : { delay: -1 }
         },
       },
     )
@@ -341,7 +369,7 @@ describe('TaskRepeated', () => {
           if (strategyCalls > 1) {
             throw errorStrategy
           }
-          return {}
+          return { delay: -1 }
         },
       },
     )

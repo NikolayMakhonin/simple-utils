@@ -1,34 +1,33 @@
-import type { TaskRepeatStrategy } from './types'
+import type {
+  TaskRepeatStrategy,
+  TaskRepeatStrategyAfter,
+  TaskRepeatStrategyBefore,
+  TaskStatusBase,
+} from './types'
 
 export type RepeatStrategyIntervalOptions = {
   interval: number
-  /**
-   * stop repeating if last execution failed
-   */
+  /** true - stops the task after a failed execution */
   stopIfFailed?: null | boolean
 }
 
-/** Repeats with fixed interval */
+/** Repeats the task after every execution, a successful and a failed one, with a fixed interval */
 export function repeatStrategyInterval({
   interval,
   stopIfFailed,
 }: RepeatStrategyIntervalOptions): TaskRepeatStrategy {
-  return function intervalStrategy(status) {
+  // The interval decides exclusively after an execution, so every call before an execution gets the same decision
+  const strategyResult: TaskRepeatStrategyBefore = { delay: intervalDelay }
+  return function intervalStrategy() {
+    return strategyResult
+  }
+
+  function intervalDelay(
+    status: TaskStatusBase,
+  ): number | TaskRepeatStrategyAfter {
     if (stopIfFailed && status.lastFailedRuns) {
       return { stop: true }
     }
-
-    return {
-      stop: false,
-      delay: status => {
-        if (stopIfFailed && status.lastFailedRuns) {
-          return { stop: true }
-        }
-        return {
-          stop: false,
-          delay: interval,
-        }
-      },
-    }
+    return interval
   }
 }

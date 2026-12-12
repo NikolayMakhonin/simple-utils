@@ -3,6 +3,7 @@ import {
   AbortControllerFast,
   type IAbortSignalFast,
 } from '@flemist/abort-controller-fast'
+import { ClockMock } from 'src/common/time/clock'
 import { TaskStatusControllerBase } from './TaskStatusControllerBase'
 import type { TaskStatusBase } from './types'
 
@@ -106,5 +107,43 @@ describe('TaskStatusControllerBase', () => {
     })
     // The status before the run, its start, the abort during the run, and its end
     expect(reports).toEqual([false, true, true, false])
+  })
+
+  it('timeLastFailedRunsStart is the start of the first of the failed runs since the last success', async () => {
+    const clock = new ClockMock()
+    const controller = new TaskStatusControllerBase<void>({}, { clock })
+    const error = new Error('[test] the run fails as planned')
+    const timeStarts: number[] = []
+    const values: (null | number)[] = [
+      controller.status.timeLastFailedRunsStart,
+    ]
+    async function run(isSuccess: boolean): Promise<void> {
+      clock.time.addValue(10)
+      timeStarts.push(clock.time.value())
+      await controller
+        .run(() => {
+          if (!isSuccess) {
+            throw error
+          }
+        })
+        .catch(o => {
+          if (o !== error) {
+            throw o
+          }
+        })
+      values.push(controller.status.timeLastFailedRunsStart)
+    }
+
+    await run(false)
+    await run(false)
+    await run(true)
+    await run(false)
+    expect(values).toEqual([
+      null,
+      timeStarts[0],
+      timeStarts[0],
+      null,
+      timeStarts[3],
+    ])
   })
 })
