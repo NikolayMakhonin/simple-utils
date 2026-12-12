@@ -186,7 +186,7 @@ export type TaskRepeatStrategyBefore<
   Result = any,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
 > = {
-  /** true - ends the run before this execution */
+  /** true - ends the repetition before this execution */
   readonly stop?: null | boolean
   readonly stopReason?: any
   /** true - skips this execution and goes to the delay at once */
@@ -198,7 +198,7 @@ export type TaskRepeatStrategyBefore<
    * - 0 - after a timer of 0 ms, like setTimeout(func, 0)
    * - number - after that many ms
    * - function - decides after the execution, and can wait before its decision
-   * - null - no decision, after which the task executes no more
+   * - null - no decision, after which the repetition ends
    */
   readonly delay?: null | number | TaskRepeatStrategyDelay<Result, Status>
 }
@@ -211,12 +211,11 @@ export type TaskRepeatStrategyBefore<
  * - 0 - after a timer of 0 ms, like setTimeout(func, 0)
  * - number - after that many ms
  * - TaskRepeatStrategyAfter - a stop or a delay
- * - null - no decision, after which the task executes no more
+ * - null - no decision, after which the repetition ends
  *
  * @param status - status of the executions of the current run, as the strategy gets it
- * @param delayAbortSignal - aborts when the wait ends early, by skipDelay(), by run() with immediate, or by an abort of the task;
- * a throw or a rejection of the function with its abort reason ends its wait, and the task executes again at once,
- * as after a numeric delay that ends early
+ * @param delayAbortSignal - aborts when the wait ends early, by skipDelay(), by run() with immediate, by skipRepeat(), or by an abort of the task;
+ * a throw or a rejection of the function with its abort reason is no error, and ends its wait as the early end of a numeric delay does
  */
 export type TaskRepeatStrategyDelay<
   Result = any,
@@ -230,7 +229,7 @@ export type TaskRepeatStrategyDelay<
 
 /** Decision of a repeat strategy after an execution of a repeated task */
 export type TaskRepeatStrategyAfter = {
-  /** true - the task executes no more */
+  /** true - ends the repetition */
   readonly stop?: null | boolean
   readonly stopReason?: any
   /**
@@ -239,14 +238,14 @@ export type TaskRepeatStrategyAfter = {
    * - -1 - at once
    * - 0 - after a timer of 0 ms, like setTimeout(func, 0)
    * - number - after that many ms
-   * - null - no decision, after which the task executes no more
+   * - null - no decision, after which the repetition ends
    */
   readonly delay?: null | number
 }
 
 /**
  * Decides before each execution of a repeated task whether it comes, and when the task executes again after it;
- * null - no decision: the execution comes, and the task executes no more after it
+ * null - no decision: the execution comes, and the repetition ends after it
  *
  * @param status - status of the executions of the current run, which every run starts anew
  */

@@ -6,9 +6,10 @@ import type {
 import { callRepeatStrategyDelay } from './callRepeatStrategyDelay'
 
 /**
- * Merges repeat strategies into one whose decisions are those of the first strategy that decides, as a ?? b does with values:
- * before an execution, the first strategy that stops or skips it decides,
- * and after the execution, the first delay that gives a number, a stop, or a delay.
+ * Merges repeat strategies into one that takes each decision from the first strategy that makes it, as a ?? b takes a value.
+ * Before an execution, the first strategy that stops or skips it decides.
+ * No strategy after a stop is asked.
+ * After the execution, the first delay that gives a number, a stop, or a delay decides.
  * A delay function runs exclusively after the earlier delays give no decision, so its wait follows theirs
  */
 export function mergeRepeatStrategies<

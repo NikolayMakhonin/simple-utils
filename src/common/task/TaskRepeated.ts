@@ -159,8 +159,14 @@ export class TaskRepeated<
     const statusRun = this.#statusRun
     try {
       let prevTotalStarts = this.statusInner.totalStarts
+      // The decision for an execution that another caller started before this loop.
+      // The first iteration waits for such an execution without asking the strategy.
+      // The next iteration then follows at once and asks the strategy,
+      // so that the calls of run() get an execution that starts after them
       let strategyResult:
-        void | undefined | null | TaskRepeatStrategyBefore<Result>
+        void | undefined | null | TaskRepeatStrategyBefore<Result> = {
+        delay: -1,
+      }
       while (!abortSignal.aborted && !this.#skipRepeat) {
         // If task was started during delay stage, then we should wait idle and run delay with previous strategyResult
         if (

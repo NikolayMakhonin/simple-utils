@@ -41,7 +41,7 @@ describe('TaskRepeated', () => {
         },
         null,
         {
-          // Stops before a third execution, so that the run ends also when the result repeats the task
+          // Stops before a third execution, so that the run ends also when strategyResult repeats the task
           repeatStrategy: () =>
             executions < 2 ? strategyResult : { stop: true },
         },
@@ -140,6 +140,31 @@ describe('TaskRepeated', () => {
         }).repeated,
       true,
     )
+  })
+
+  it('a run() during an execution that another caller started gets an execution that starts after it', async () => {
+    let executions = 0
+    let strategyCalls = 0
+    const { rerun, repeated } = createTaskRepeated(
+      async () => {
+        executions++
+        // The execution ends after a microtask, so that the call of repeated.run() comes during it
+        await Promise.resolve()
+        return executions
+      },
+      null,
+      {
+        // Decides nothing, so that the run ends after one execution of its own
+        repeatStrategy: () => {
+          strategyCalls++
+          return null
+        },
+      },
+    )
+    const runOther = rerun.run()
+    expect(await repeated.run()).toBe(2)
+    expect(await runOther).toBe(1)
+    expect(strategyCalls).toBe(1)
   })
 
   it('skipRerun() cancels the execution that a run() during a run waits for', async () => {

@@ -28,6 +28,7 @@ import { createTestVariants } from '@flemist/test-variants'
 import { ClockMock } from 'src/common/time/clock'
 import { waitClockTimeMock } from 'src/common/async/wait/waitClockTimeMock'
 import { getRandomSeed, Random, randomItem } from 'src/common/random'
+import { deepEqualJsonLike } from 'src/common/object/deepEqualJsonLike'
 import { createTaskThrottled, type ITaskThrottled } from './TaskThrottled'
 
 export type TestVariantsArgs = {
@@ -220,6 +221,9 @@ describe('TaskThrottled', { timeout: 7 * 60 * 60 * 1000 }, () => {
       getSeed: () => getRandomSeed(),
       timeout: 1000,
       findBestError: {
+        // A saved variant reads its arrays of the values of a run from JSON as new arrays.
+        // The replay finds such arrays in the templates exclusively by their values
+        equals: deepEqualJsonLike,
         limitArgOnError: false,
       },
       iterationModes: [

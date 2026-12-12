@@ -5,9 +5,9 @@ import { createTaskRepeated } from '../TaskRepeated'
 import type { TaskRepeatStrategy } from '../types'
 
 /**
- * Runs a repeated task by repeatStrategy on a mock clock, whose executions succeed or fail in the order of isSuccessList,
- * ends the run at the last of them, and returns the times of the executions since the start of the run,
- * so that a test sees when the strategy repeats the task
+ * Returns the times of the executions of a repeated task by repeatStrategy, counted on a mock clock from the start of its run.
+ * The executions succeed or fail in the order of isSuccessList.
+ * The run ends after the last of them, or earlier when the strategy ends it
  */
 export async function getExecutionTimes(
   isSuccessList: boolean[],

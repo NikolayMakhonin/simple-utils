@@ -3,10 +3,10 @@ import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
 import type { TaskRepeatStrategyDelay, TaskStatusBase } from './types'
 
 /**
- * Calls a delay function of a repeat strategy and returns its decision,
- * or the decision to execute again at once (-1) in place of the abort reason of abortSignal that the function throws or rejects with,
- * because a delay function ends its wait early that way, as delay() and waitObservable() do,
- * and a wait that ends early leads to the next execution at once, as a numeric delay that ends early does
+ * Calls a delay function of a repeat strategy and returns its decision.
+ * For a throw or a rejection of the function with the abort reason of abortSignal, it returns -1, the decision to execute again at once.
+ * A delay function ends its wait early that way, as delay() and waitObservable() do.
+ * A numeric delay that ends early also leads to the next execution at once
  */
 export function callRepeatStrategyDelay<
   Result = any,

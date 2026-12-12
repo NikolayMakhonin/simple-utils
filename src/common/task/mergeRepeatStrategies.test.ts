@@ -28,7 +28,7 @@ describe('mergeRepeatStrategies', () => {
 
   it('the retry before the interval decides after a failure, and the interval after a success', async () => {
     // The retry repeats the first two failures by its delays.
-    // It starts anew after the success, so the fourth execution waits its first delay again
+    // It starts anew after the success, so the retry of the fourth execution waits its first delay again
     expect(
       await getExecutionTimes(
         [false, false, true, false, true],

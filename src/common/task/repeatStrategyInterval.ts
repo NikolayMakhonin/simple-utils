@@ -7,7 +7,7 @@ import type {
 
 export type RepeatStrategyIntervalOptions = {
   interval: number
-  /** true - stops the task after a failed execution */
+  /** true - ends the repetition after a failed execution */
   stopIfFailed?: null | boolean
 }
 

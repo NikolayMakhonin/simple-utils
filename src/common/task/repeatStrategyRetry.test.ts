@@ -40,7 +40,7 @@ describe('repeatStrategyRetry', () => {
         repeatStrategyRetry({ delays: { min: 10, max: 30, mult: 2 } }),
       ),
     ).toEqual([0, 10, 30, 60, 90])
-    // Without delays, a failed execution repeats at once
+    // Without delays, a failed execution repeats after a timer of 0 ms
     expect(
       await getExecutionTimes(
         [false, false, true],

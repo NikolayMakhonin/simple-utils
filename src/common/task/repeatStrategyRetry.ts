@@ -4,6 +4,7 @@ import type {
   TaskStatusBase,
 } from './types'
 
+/** Delays that start at min and grow by the factor mult, 2 by default, up to max */
 export type RetryDelaysExponential = {
   min: number
   max: number
@@ -17,7 +18,7 @@ export type RepeatStrategyRetryOptions = {
   maxTotalTime?: null | number
   /**
    * The delay of each retry: by its number, with the last delay of the list for the retries after the list,
-   * or growing exponentially; null or an empty list - each retry starts at once
+   * or growing exponentially; null or an empty list - each retry starts after a timer of 0 ms
    */
   delays: null | undefined | number[] | RetryDelaysExponential
   /**
@@ -81,9 +82,9 @@ export function repeatStrategyRetry({
       value = Math.min(delays.min * mult ** retryIndex, delays.max)
     }
     if (jitter != null && jitter !== 1) {
-      const lo = value / jitter
-      const hi = value * jitter
-      value = lo + Math.random() * (hi - lo)
+      const valueMin = value / jitter
+      const valueMax = value * jitter
+      value = valueMin + Math.random() * (valueMax - valueMin)
     }
 
     // No retry starts later than maxTotalTime after the start of the first of the failed executions in a row

@@ -112,7 +112,7 @@ describe('TaskStatusControllerBase', () => {
   it('timeLastFailedRunsStart is the start of the first of the failed runs since the last success', async () => {
     const clock = new ClockMock()
     const controller = new TaskStatusControllerBase<void>({}, { clock })
-    const error = new Error('[test] the run fails as planned')
+    const runError = new Error('[test] the run fails as planned')
     const timeStarts: number[] = []
     const values: (null | number)[] = [
       controller.status.timeLastFailedRunsStart,
@@ -123,12 +123,12 @@ describe('TaskStatusControllerBase', () => {
       await controller
         .run(() => {
           if (!isSuccess) {
-            throw error
+            throw runError
           }
         })
-        .catch(o => {
-          if (o !== error) {
-            throw o
+        .catch(error => {
+          if (error !== runError) {
+            throw error
           }
         })
       values.push(controller.status.timeLastFailedRunsStart)
