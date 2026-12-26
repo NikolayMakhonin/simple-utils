@@ -39,3 +39,6 @@ allowBuilds:
 # kinds of nodes otherwise, so sonarjs/assertions-in-tests threw on an object literal
 overrides:
   eslint-plugin-sonarjs>typescript: $typescript
+  # test-variants takes this library from its folder, and pnpm would nest the two folders until the install fails.
+  # With this line, test-variants uses the last build of this folder
+  '@flemist/test-variants>@flemist/simple-utils': 'link:.'

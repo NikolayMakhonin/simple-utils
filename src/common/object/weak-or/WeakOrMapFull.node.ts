@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import { collectGarbage } from 'src/node/test/gc/collectGarbage'
 import { calcMinifiedSize } from 'src/node/test/size/calcMinifiedSize'
-import { collectGarbage } from './-test/collectGarbage'
 import { WeakOrMap } from './WeakOrMap'
 import { WeakOrMapFull } from './WeakOrMapFull'
 

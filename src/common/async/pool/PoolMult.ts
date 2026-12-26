@@ -1,78 +1,66 @@
-import { type IAbortSignalFast } from '@flemist/abort-controller-fast'
 import type { PromiseOrValue } from 'src/common/types/common'
 import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
-import { type IPool } from './Pool'
 import { checkPoolCount } from './checkPoolCount'
-import type { IPriorityQueue } from 'src/common/async/priority-queue'
+import { limitPoolRelease } from './limitPoolRelease'
+import { type IPool } from './Pool'
+import { PoolWrapper } from './PoolWrapper'
 
-/** Pool where each hold unit equals multiplier holds in the underlying pool */
-export class PoolMult implements IPool {
-  private readonly _pool: IPool
-  private readonly _multiplier: number
+/** Like the given pool, but each slot of it is several slots of that pool. The parameter `multiplier` says how many */
+export class PoolMult extends PoolWrapper {
+  readonly #multiplier: number
 
   constructor(pool: IPool, multiplier: number) {
+    super(pool)
     if (!Number.isInteger(multiplier) || multiplier <= 0) {
       throw new Error(
         `[PoolMult][constructor] multiplier (${multiplier}) should be an integer > 0`,
       )
     }
-    this._pool = pool
-    this._multiplier = multiplier
+    this.#multiplier = multiplier
   }
 
-  get priorityQueue(): IPriorityQueue {
-    return this._pool.priorityQueue
+  override get heldCountMax(): number {
+    return Math.floor(this._pool.heldCountMax / this.#multiplier)
   }
 
-  get heldCountMax(): number {
-    return Math.ceil(this._pool.heldCountMax / this._multiplier)
+  /** Counts also a slot of which only a part is held, so it is 0 only if the given pool is empty */
+  override get heldCount(): number {
+    return Math.ceil(this._pool.heldCount / this.#multiplier)
   }
 
-  get heldCount(): number {
-    return Math.ceil(this._pool.heldCount / this._multiplier)
+  override get holdAvailable(): number {
+    return Math.floor(this._pool.holdAvailable / this.#multiplier)
   }
 
-  get holdAvailable(): number {
-    return Math.floor(this._pool.holdAvailable / this._multiplier)
+  override get releaseAvailable(): number {
+    return Math.floor(this._pool.releaseAvailable / this.#multiplier)
   }
 
-  get releaseAvailable(): number {
-    return Math.floor(this._pool.releaseAvailable / this._multiplier)
-  }
-
-  canHold(count: number): boolean {
+  override canHold(count: number): boolean {
     checkPoolCount(count, '[PoolMult][canHold]')
-    return this._pool.canHold(count * this._multiplier)
+    return this._pool.canHold(count * this.#multiplier)
   }
 
-  hold(count: number): boolean {
+  override hold(count: number): boolean {
     checkPoolCount(count, '[PoolMult][hold]')
-    return this._pool.hold(count * this._multiplier)
+    return this._pool.hold(count * this.#multiplier)
   }
 
-  release(count: number, dontThrow?: null | boolean): PromiseOrValue<number> {
-    checkPoolCount(count, '[PoolMult][release]')
-    const releaseAvailable = this.releaseAvailable
-    if (count > releaseAvailable) {
-      if (dontThrow) {
-        count = releaseAvailable
-      } else {
-        throw new Error(
-          `[PoolMult][release] count (${count}) > releaseAvailable (${releaseAvailable})`,
-        )
-      }
-    }
-    if (count === 0) {
-      return 0
-    }
-    const released = this._pool.release(count * this._multiplier)
-    if (isPromiseLike(released)) {
-      return released.then(() => count)
-    }
-    return count
-  }
-
-  tick(abortSignal?: null | IAbortSignalFast): PromiseOrValue<void> {
-    return this._pool.tick(abortSignal)
+  override release(
+    count: number,
+    dontThrow?: null | boolean,
+  ): PromiseOrValue<number> {
+    const released = limitPoolRelease(
+      count,
+      this.releaseAvailable,
+      dontThrow,
+      '[PoolMult][release]',
+    )
+    // A pool that gives slots back with a delay, such as TimeLimitPool, would wait also for a release of no slots
+    const promise =
+      released > 0
+        ? this._pool.release(released * this.#multiplier, dontThrow)
+        : null
+    return isPromiseLike(promise) ? promise.then(() => released) : released
   }
 }

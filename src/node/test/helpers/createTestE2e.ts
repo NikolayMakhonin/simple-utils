@@ -49,7 +49,8 @@ export type TestE2ePageFunc<Args extends Obj = object> = (
  * Gives a function that runs a test of a page. Each call waits for a slot of the pool, creates a context with one page
  * in the browser, and calls testPageFunc through testPage, so that errors of the page fail the test too. Args are the
  * arguments that the test needs besides TestE2eArgs.
- * If abortSignal aborts, the context closes, which ends the waits of testPageFunc, and the call resolves
+ * If abortSignal aborts, the context closes, which ends the waits of testPageFunc, and the call rejects with the reason
+ * of the abort
  */
 export function createTestE2e<Args extends Obj>(
   testPageFunc: TestE2ePageFunc<Args>,
@@ -58,39 +59,34 @@ export function createTestE2e<Args extends Obj>(
     { browser, contextOptions, name, url, pool, priority, filters, ...args },
     abortSignal,
   ) {
-    try {
-      await poolRunWait({
-        pool,
-        count: 1,
-        priority,
-        abortSignal,
-        func: () =>
-          useBrowserContext({ browser, options: contextOptions })(context =>
-            testNewPage({
-              browser,
-              context,
-              contextOptions,
-              abortSignal,
-              filters,
-              name,
-              url,
-              func: pageArgs =>
-                testPageFunc({
-                  ...pageArgs,
-                  url,
-                  // TypeScript does not see that the rest of the arguments is Args
-                  args: args as unknown as ArgsWithSeed<Args>,
-                }),
-            }),
-          ),
-      })
-    } catch (error) {
-      // The signal has aborted while the test waited for the pool
-      if (abortSignal?.aborted && error === abortSignal.reason) {
-        return
-      }
-      throw error
-    }
+    await poolRunWait({
+      pool,
+      count: 1,
+      priority,
+      abortSignal,
+      func: () =>
+        useBrowserContext({ browser, options: contextOptions })(context =>
+          testNewPage({
+            browser,
+            context,
+            contextOptions,
+            abortSignal,
+            filters,
+            name,
+            url,
+            func: pageArgs =>
+              testPageFunc({
+                ...pageArgs,
+                url,
+                // TypeScript does not see that the rest of the arguments is Args
+                args: args as unknown as ArgsWithSeed<Args>,
+              }),
+          }),
+        ),
+    })
+    // An aborted test throws only here, because an error inside of useBrowserContext starts the delay on error. During
+    // this delay, a person can look at the page of a failed test, but the abort has closed the page
+    abortSignal?.throwIfAborted()
   }
 }
 

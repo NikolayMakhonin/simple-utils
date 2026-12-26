@@ -42,7 +42,10 @@ export class TimeLimitPool extends PoolWrapper implements ITimeLimitPool {
     return this._time
   }
 
-  async release(count: number, dontThrow?: null | boolean): Promise<number> {
+  override async release(
+    count: number,
+    dontThrow?: null | boolean,
+  ): Promise<number> {
     checkPoolCount(count, '[TimeLimitPool][release]')
     await delay(this._time, null, this._clock)
     return await this._pool.release(count, dontThrow)

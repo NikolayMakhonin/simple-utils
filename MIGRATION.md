@@ -395,6 +395,23 @@ filters: {
 
 If your `errorFilter` already looks at `error`, check it. When the request of the page itself fails, `error` is now only the status, such as `404`. In version 5 it was `404 Not Found`.
 
+### `createTestE2e`, `createTestE2eVariants`
+
+A test that is aborted no longer counts as passed. There are two cases:
+
+- You pass a signal to a test of `createTestE2e`, and the signal aborts before the test has ended. The call of the test now rejects with the reason of the abort. In version 5 it resolved in most cases, as if the test had passed. So a test that hangs until its signal aborts now fails.
+- Your test function throws an `AbortError`, for example because something that it waits for was aborted. The test now fails with this error. Version 5 counted the test as passed.
+
+If you abort a test on purpose and wait for its end, catch the reason of the abort:
+
+```ts
+await testE2e(args, abortController.signal).catch(error => {
+  if (error !== abortController.signal.reason) {
+    throw error
+  }
+})
+```
+
 ### `createTestE2e`, `createTestE2eVariants`, `testPage`, `initPage`, `subscribeJsErrors`
 
 `filters.js.filter`, which is the option `filter` in `subscribeJsErrors`, gets another text for three kinds of errors. If your filter looks for one of the old texts, change it:
