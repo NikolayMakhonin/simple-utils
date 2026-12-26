@@ -2,7 +2,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { globToRelative } from './globToRelative'
 import { poolRunWait } from 'src/common/async/pool/poolRunWait'
-import { poolFs } from 'src/node/fs/pools'
+import { poolFs } from 'src/node/fs/poolFs'
 
 // TODO: write doc comments
 // see CreateMatchPathOptions['globs'] for glob syntax

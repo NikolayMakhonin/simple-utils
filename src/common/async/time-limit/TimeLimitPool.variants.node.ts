@@ -1,321 +1,161 @@
-import { describe, it, assert } from 'vitest'
-import { delay } from 'src/common/async/wait/delay'
-import { priorityCreate } from 'src/common/async/priority/Priority'
-import { type IClock, ClockMock } from 'src/common/time/clock'
-import { type IAbortSignalFast } from '@flemist/abort-controller-fast'
+import { assert, describe, expect, it } from 'vitest'
 import { createTestVariants } from '@flemist/test-variants'
 import { type IPool, Pool } from 'src/common/async/pool/Pool'
 import { poolRunWait } from 'src/common/async/pool/poolRunWait'
 import { Pools } from 'src/common/async/pool/Pools'
-import { TimeLimitPool } from './TimeLimitPool'
+import { priorityCreate } from 'src/common/async/priority/Priority'
+import { delay } from 'src/common/async/wait/delay'
 import { waitClockTimeMock } from 'src/common/async/wait/waitClockTimeMock'
+import { isNotNullish } from 'src/common/object/isNullish'
+import { Random, randomInt } from 'src/common/random'
+import { ClockMock, type IClock } from 'src/common/time/clock'
+import { TimeLimitPool } from './TimeLimitPool'
 
-describe('time-limits > TimeLimits', () => {
-  type Limit = {
-    timeMs: number
-    maxCount: number
-  }
+/** What makes up a TimeLimitPool */
+type Limit = {
+  time: number
+  /** How many slots it has */
+  size: number
+}
 
-  type Result = string | number
+/** The start of the function of a call, by the index of the call and the milliseconds from the start of the test */
+type Start = {
+  index: number
+  time: number
+}
 
-  // region createCheckedFunc
+type Args = {
+  limit1: Limit
+  limit2: Limit | null
+  limit3: Limit | null
+  /** The calls hold from 1 to countMax slots */
+  countMax: number
+  /** Decides everything else about the calls */
+  callsSeed: number
+}
 
-  type Func = (
-    abortSignal?: null | IAbortSignalFast,
-  ) => Promise<number> | number
-  type CheckedFuncContext = {
-    clock: IClock
-    timeLog: number[]
-    limits: Limit[]
-    results: Result[]
-  }
-
-  function checkedFuncCheckTimeLimits({
-    clock,
-    limits,
-    results,
-    timeLog,
-  }: CheckedFuncContext) {
-    const time = clock.time.value()
-    let maxCountTotal = 0
-    for (let i = 0; i < limits.length; i++) {
-      const limit = limits[i]
-      if (limit.maxCount > maxCountTotal) {
-        maxCountTotal = limit.maxCount
-      }
-      if (timeLog.length >= limit.maxCount) {
-        const timePrev = timeLog[timeLog.length - limit.maxCount]
-        const elapsedTime = time - timePrev
-        if (elapsedTime < limit.timeMs) {
-          results.push(
-            `ERROR: elapsedTime(${elapsedTime}) < limit.timeMs(${limit.timeMs})`,
-          )
-        }
-      }
-    }
-
-    // shift
-    const deleteSize = timeLog.length - maxCountTotal
-    if (deleteSize > 0) {
-      for (let i = 0; i < maxCountTotal; i++) {
-        timeLog[i] = timeLog[i + deleteSize]
-      }
-      timeLog.length = maxCountTotal
-    }
-  }
-
-  function checkedFuncOnCompleted(context: CheckedFuncContext) {
-    const time = context.clock.time.value()
-    context.timeLog.push(time)
-  }
-
-  function createCheckedFunc({
-    func,
-    clock,
-    limits,
-    results,
-  }: {
-    func: Func
-    clock: IClock
-    limits: Limit[]
-    results: Result[]
-  }) {
-    const context: CheckedFuncContext = {
-      clock,
-      limits,
-      results,
-      timeLog: [],
-    }
-    return async function _checkTimeLimitsFunc(
-      abortSignal?: null | IAbortSignalFast,
-    ) {
-      checkedFuncCheckTimeLimits(context)
-      try {
-        const result = await func(abortSignal)
-        return result
-      } finally {
-        checkedFuncOnCompleted(context)
-      }
-    }
-  }
-
-  // endregion
-
+describe('TimeLimitPool', () => {
   const testVariants = createTestVariants(
-    ({
-      timeLimit1,
-      timeLimit2,
-      timeLimit3,
-
-      maxCount1,
-      maxCount2,
-      maxCount3,
-    }: {
-      timeLimit1: number
-      timeLimit2: number
-      timeLimit3: number
-
-      maxCount1: number
-      maxCount2: number
-      maxCount3: number
-    }) => {
-      const clock = new ClockMock()
-      const abortSignal: IAbortSignalFast | null = null
-
-      const timeLimits: {
-        pool: IPool
-        limits: Limit[]
-      }[] = []
-
-      function addTimeLimit({
-        timeMs,
-        maxCount,
-      }: {
-        timeMs: number
-        maxCount: number
-      }) {
-        const pool = new TimeLimitPool({
-          pool: new Pool(maxCount),
-          time: timeMs,
-          clock,
-        })
-        timeLimits.push({
-          pool,
-          limits: [
-            {
-              maxCount,
-              timeMs,
-            },
-          ],
-        })
-      }
-
-      if (maxCount1) {
-        addTimeLimit({
-          maxCount: maxCount1,
-          timeMs: timeLimit1,
-        })
-      }
-      if (maxCount2) {
-        addTimeLimit({
-          maxCount: maxCount2,
-          timeMs: timeLimit2,
-        })
-      }
-      if (maxCount3) {
-        addTimeLimit({
-          maxCount: maxCount3,
-          timeMs: timeLimit3,
-        })
-      }
-
-      if (timeLimits.length === 0) {
-        return
-      }
-
-      if (timeLimits.length === 1) {
-        timeLimits.push({
-          pool: new Pools(timeLimits[0].pool),
-          limits: timeLimits[0].limits,
-        })
-      } else if (timeLimits.length === 2) {
-        timeLimits.push({
-          pool: new Pools(timeLimits[0].pool, timeLimits[1].pool),
-          limits: [timeLimits[0].limits[0], timeLimits[1].limits[0]],
-        })
-      } else if (timeLimits.length === 3) {
-        timeLimits.push({
-          pool: new Pools(timeLimits[0].pool),
-          limits: timeLimits[0].limits,
-        })
-        timeLimits.push({
-          pool: new Pools(timeLimits[1].pool, timeLimits[2].pool),
-          limits: [timeLimits[1].limits[0], timeLimits[2].limits[0]],
-        })
-        timeLimits.push({
-          pool: new Pools(timeLimits[3].pool, timeLimits[4].pool),
-          limits: [
-            timeLimits[0].limits[0],
-            timeLimits[1].limits[0],
-            timeLimits[2].limits[0],
-          ],
-        })
-      }
-
-      const countPerTimeLimit = 10
-      const results: Result[] = []
-      const promises: Promise<Result>[] = []
-      const values: number[] = []
-      const checkPromiseResults: number[] = []
-      const count = countPerTimeLimit
-
-      {
-        const i = timeLimits.length - 1
-        const timeLimit = timeLimits[i]
-        for (let j = 0; j < countPerTimeLimit; j++) {
-          const index = i * countPerTimeLimit + j
-          const startTime =
-            ((index + 3) * 4294967291) % 2 === 0
-              ? 0
-              : ((index + 3) * 4294967291) %
-                Math.min(3, Math.round(countPerTimeLimit / 5))
-          const order =
-            (((index + 1) * 4294967291) % count) + // pseudo random without duplicates
-            startTime * 10000
-          const runTime =
-            ((index + 2) * 4294967291) %
-            Math.min(3, Math.round(countPerTimeLimit / 5))
-
-          const func = createCheckedFunc({
-            func: runTime
-              ? async abortSignal => {
-                  values.push(order)
-                  if (runTime) {
-                    await delay(runTime, abortSignal, clock)
-                  }
-                  return order
-                }
-              : () => {
-                  values.push(order)
-                  return order
-                },
-            limits: timeLimit.limits,
-            results: results,
-            clock,
-          })
-
-          if (startTime) {
-            clock.time.setTimeout(() => {
-              checkPromiseResults.push(order)
-              promises.push(
-                poolRunWait({
-                  pool: timeLimit.pool,
-                  count: 1,
-                  func: ({ abortSignal }) => func(abortSignal),
-                  priority: priorityCreate(order),
-                  abortSignal,
-                }),
-              )
-            }, startTime)
-          } else {
-            checkPromiseResults.push(order)
-            promises.push(
-              poolRunWait({
-                pool: timeLimit.pool,
-                count: 1,
-                func: ({ abortSignal }) => func(abortSignal),
-                priority: priorityCreate(order),
-                abortSignal,
-              }),
-            )
-          }
-        }
-      }
-
-      async function run() {
-        await waitClockTimeMock(clock.time, null, {
-          timeout:
-            countPerTimeLimit *
-              (Math.max(timeLimit1, timeLimit2, timeLimit3) + 3) +
-            3,
-          awaitsPerIteration: 12,
-        })
-
-        assert.strictEqual(values.length, count)
-
-        const promiseResults = await Promise.all(promises)
-
-        assert.strictEqual(promiseResults.length, count)
-        assert.deepStrictEqual(promiseResults, checkPromiseResults)
-
-        assert.strictEqual(values.length, count)
-
-        let prevValue: number = values[0]
-        for (let i = 1; i < count; i++) {
-          const value = values[i]
-          if (value <= prevValue) {
-            assert.deepStrictEqual(
-              values,
-              values.slice().sort((o1, o2) => (o1 > o2 ? 1 : -1)),
-            )
-          }
-          prevValue = value
-        }
-      }
-
-      return run()
+    async ({ limit1, limit2, limit3, countMax, callsSeed }: Args) => {
+      const limits = [limit1, limit2, limit3].filter(isNotNullish)
+      const calls = generateCalls(countMax, callsSeed)
+      const starts = await runCalls(limits, calls)
+      assert.deepStrictEqual(starts, calcStarts(limits, calls))
     },
   )
 
-  it('variants', { timeout: 600000 }, async () => {
-    await testVariants({
-      timeLimit1: [1, 2, 5, 10],
-      timeLimit2: [1, 2, 5, 10],
-      timeLimit3: [1, 2, 5, 10],
-
-      maxCount1: [0, 1, 2, 5],
-      maxCount2: [0, 1, 2, 5],
-      maxCount3: [0, 1, 2, 5],
-    })({ timeout: 2000 })
+  it('each call starts in its turn, and as soon as every limit has room for it', async () => {
+    const limits = [0, 1, 5].flatMap(time =>
+      [1, 3].map(size => ({ time, size })),
+    )
+    const { iterations } = await testVariants({
+      limit1: limits,
+      limit2: [null, ...limits],
+      limit3: ({ limit2 }) => (limit2 ? [null, ...limits] : [null]),
+      countMax: [1, 4],
+      callsSeed: Array.from({ length: 10 }, (_, i) => i),
+    })()
+    // 6 x (1 + 6 x 7) = 258 sets of limits, each with 20 sets of calls
+    expect(iterations).toBe(5160)
   })
 })
+
+/** A call of poolRunWait */
+type Call = {
+  /** Milliseconds from the start of the test until the test makes the call */
+  timeCall: number
+  /** How many milliseconds its function runs */
+  duration: number
+  count: number
+  priority: number
+}
+
+/** Gives the calls in the order in which the test makes them */
+function generateCalls(countMax: number, seed: number): Call[] {
+  const rnd = new Random(seed)
+  const calls = Array.from({ length: 10 }, () => ({
+    timeCall: randomInt(rnd, 0, 6),
+    duration: randomInt(rnd, 0, 4),
+    count: randomInt(rnd, 1, countMax + 1),
+    priority: randomInt(rnd, 0, 3),
+  }))
+  return calls.sort((a, b) =>
+    a.timeCall > b.timeCall ? 1 : a.timeCall < b.timeCall ? -1 : 0,
+  )
+}
+
+/** A pool with the first limit alone, or Pools of it and of such a pool with the other limits */
+function createPool([{ time, size }, ...rest]: Limit[], clock: IClock): IPool {
+  const pool = new TimeLimitPool({ pool: new Pool(size), time, clock })
+  return rest.length > 0 ? new Pools(pool, createPool(rest, clock)) : pool
+}
+
+/** Makes the calls with a pool that has these limits, and gives their starts in the order in which they happen */
+async function runCalls(limits: Limit[], calls: Call[]): Promise<Start[]> {
+  const clock = new ClockMock()
+  const timeOrigin = clock.time.value()
+  const pool = createPool(limits, clock)
+  const starts: Start[] = []
+  calls.forEach(({ timeCall, duration, count, priority }, index) => {
+    clock.time.setTimeout(() => {
+      void poolRunWait({
+        pool,
+        count,
+        priority: priorityCreate(priority),
+        func: () => {
+          starts.push({ index, time: clock.time.value() - timeOrigin })
+          // With the duration 0, the function gives no promise
+          return duration > 0 ? delay(duration, null, clock) : undefined
+        },
+      })
+    }, timeCall)
+  })
+  await waitClockTimeMock(clock.time)
+  assert.strictEqual(pool.heldCount, 0)
+  return starts
+}
+
+/**
+ * Computes the starts that runCalls should give. The calls take turns. Each turn goes to the call with the smallest
+ * priority of those that wait at this time, and among equal priorities to the one that was made first. The call with the
+ * turn starts as soon as every limit has room for it, and then the next turn comes
+ */
+function calcStarts(limits: Limit[], calls: Call[]): Start[] {
+  const starts: Start[] = []
+  let time = 0
+
+  /** Tells whether count more slots of the limit can be held at this time */
+  function hasRoom({ time: timeLimit, size }: Limit, count: number) {
+    let heldCount = 0
+    for (const { index, time: timeStart } of starts) {
+      // A slot stays held for the time of the limit after the function of its call has ended
+      if (timeStart + calls[index].duration + timeLimit > time) {
+        heldCount += calls[index].count
+      }
+    }
+    // An empty pool can hold any count
+    return heldCount === 0 || heldCount + count <= size
+  }
+
+  const waiting = new Set(calls.keys())
+  while (waiting.size > 0) {
+    // The calls stand in the order of their times, so the first one that is left was made first
+    let [index] = waiting
+    time = Math.max(time, calls[index].timeCall)
+    for (const i of waiting) {
+      if (
+        calls[i].timeCall <= time &&
+        calls[i].priority < calls[index].priority
+      ) {
+        index = i
+      }
+    }
+    const { count } = calls[index]
+    while (!limits.every(limit => hasRoom(limit, count))) {
+      time++
+    }
+    starts.push({ index, time })
+    waiting.delete(index)
+  }
+  return starts
+}

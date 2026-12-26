@@ -31,7 +31,7 @@ const PAGES: Record<string, string> = {
   '/empty': '',
 }
 
-describe('subscribeHttpErrors', { timeout: 60 * 1000 }, () => {
+describe('subscribeHttpErrors', () => {
   for (const browserType of [chromium, firefox, webkit]) {
     const name = browserType.name()
 

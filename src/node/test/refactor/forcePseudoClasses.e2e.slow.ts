@@ -30,27 +30,23 @@ async function getColors(page: Page): Promise<string[]> {
 }
 
 describe('forcePseudoClasses', () => {
-  it(
-    'forces the classes on every element until the next call or the end of the session',
-    { timeout: 60_000 },
-    async () => {
-      await useBrowser({ browserType: chromium })(async browser => {
-        const page = await browser.newPage()
-        await page.setContent(HTML_PAGE)
-        expect(await getColors(page)).toEqual([BLACK, BLACK, BLACK])
+  it('forces the classes on every element until the next call or the end of the session', async () => {
+    await useBrowser({ browserType: chromium })(async browser => {
+      const page = await browser.newPage()
+      await page.setContent(HTML_PAGE)
+      expect(await getColors(page)).toEqual([BLACK, BLACK, BLACK])
 
-        await usingCDPSession(page, async cdp => {
-          await forcePseudoClasses(cdp, ['hover'])
-          expect(await getColors(page)).toEqual([RED, RED, RED])
-          await forcePseudoClasses(cdp, ['focus'])
-          expect(await getColors(page)).toEqual([GREEN, GREEN, GREEN])
-          await forcePseudoClasses(cdp, [])
-          expect(await getColors(page)).toEqual([BLACK, BLACK, BLACK])
-          await forcePseudoClasses(cdp, ['hover'])
-          expect(await getColors(page)).toEqual([RED, RED, RED])
-        })
+      await usingCDPSession(page, async cdp => {
+        await forcePseudoClasses(cdp, ['hover'])
+        expect(await getColors(page)).toEqual([RED, RED, RED])
+        await forcePseudoClasses(cdp, ['focus'])
+        expect(await getColors(page)).toEqual([GREEN, GREEN, GREEN])
+        await forcePseudoClasses(cdp, [])
         expect(await getColors(page)).toEqual([BLACK, BLACK, BLACK])
+        await forcePseudoClasses(cdp, ['hover'])
+        expect(await getColors(page)).toEqual([RED, RED, RED])
       })
-    },
-  )
+      expect(await getColors(page)).toEqual([BLACK, BLACK, BLACK])
+    })
+  })
 })

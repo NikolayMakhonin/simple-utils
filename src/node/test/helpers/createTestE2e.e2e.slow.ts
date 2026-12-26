@@ -16,221 +16,177 @@ describe('createTestE2e', () => {
     vi.restoreAllMocks()
   })
 
-  it(
-    'runs a test after an earlier test failed',
-    { timeout: 60 * 1000 },
-    async () => {
-      let countRuns = 0
-      const testE2e = createTestE2e<{ shouldFail: boolean }>(({ args }) => {
-        countRuns++
-        if (args.shouldFail) {
-          throw new Error('[test] failed test')
-        }
-      })
-      await useBrowser({ browserType: chromium })(async browser => {
-        const testArgs = getTestArgs(browser)
-        await expect(
-          testE2e({ ...testArgs, shouldFail: true }),
-        ).rejects.toThrow('[test] failed test')
-        await testE2e({ ...testArgs, shouldFail: false })
-      })
-      expect(countRuns).toBe(2)
-      expect(getEvents()).toEqual(['START', 'ERROR', 'START', 'END'])
-    },
-  )
+  it('runs a test after an earlier test failed', async () => {
+    let countRuns = 0
+    const testE2e = createTestE2e<{ shouldFail: boolean }>(({ args }) => {
+      countRuns++
+      if (args.shouldFail) {
+        throw new Error('[test] failed test')
+      }
+    })
+    await useBrowser({ browserType: chromium })(async browser => {
+      const testArgs = getTestArgs(browser)
+      await expect(testE2e({ ...testArgs, shouldFail: true })).rejects.toThrow(
+        '[test] failed test',
+      )
+      await testE2e({ ...testArgs, shouldFail: false })
+    })
+    expect(countRuns).toBe(2)
+    expect(getEvents()).toEqual(['START', 'ERROR', 'START', 'END'])
+  })
 
-  it(
-    'fails when the test function throws an AbortError without an abort of the test',
-    { timeout: 60 * 1000 },
-    async () => {
-      const testE2e = createTestE2e(() => {
-        throw new AbortError('[test] an operation inside the test was aborted')
-      })
-      await useBrowser({ browserType: chromium })(async browser => {
-        await expect(testE2e(getTestArgs(browser))).rejects.toThrow(AbortError)
-      })
-    },
-  )
+  it('fails when the test function throws an AbortError without an abort of the test', async () => {
+    const testE2e = createTestE2e(() => {
+      throw new AbortError('[test] an operation inside the test was aborted')
+    })
+    await useBrowser({ browserType: chromium })(async browser => {
+      await expect(testE2e(getTestArgs(browser))).rejects.toThrow(AbortError)
+    })
+  })
 
-  it(
-    'rejects with the reason when the signal of the call aborts, while the test waits for the pool and while it runs',
-    { timeout: 60 * 1000 },
-    async () => {
-      const abortController = new AbortControllerFast()
-      const reason = new Error('reason')
-      let countRuns = 0
-      const testE2e = createTestE2e(async ({ page }) => {
-        countRuns++
-        abortController.abort(reason)
-        // The abort closes the page, which ends this wait
-        await page.waitForFunction(() => false)
-      })
-      await useBrowser({ browserType: chromium })(async browser => {
-        // The pool lets one of the two tests run at a time
-        const testArgs = getTestArgs(browser)
-        await Promise.all([
-          expect(testE2e(testArgs, abortController.signal)).rejects.toBe(
-            reason,
-          ),
-          expect(testE2e(testArgs, abortController.signal)).rejects.toBe(
-            reason,
-          ),
-        ])
-      })
-      expect(countRuns).toBe(1)
-      // The test that waits for the pool never starts
-      expect(getEvents()).toEqual(['START', 'ABORTED'])
-    },
-  )
+  it('rejects with the reason when the signal of the call aborts, while the test waits for the pool and while it runs', async () => {
+    const abortController = new AbortControllerFast()
+    const reason = new Error('reason')
+    let countRuns = 0
+    const testE2e = createTestE2e(async ({ page }) => {
+      countRuns++
+      abortController.abort(reason)
+      // The abort closes the page, which ends this wait
+      await page.waitForFunction(() => false)
+    })
+    await useBrowser({ browserType: chromium })(async browser => {
+      // The pool lets one of the two tests run at a time
+      const testArgs = getTestArgs(browser)
+      await Promise.all([
+        expect(testE2e(testArgs, abortController.signal)).rejects.toBe(reason),
+        expect(testE2e(testArgs, abortController.signal)).rejects.toBe(reason),
+      ])
+    })
+    expect(countRuns).toBe(1)
+    // The test that waits for the pool never starts
+    expect(getEvents()).toEqual(['START', 'ABORTED'])
+  })
 
-  it(
-    'ends when the signal of the call aborts, also in a page that the test has opened itself',
-    { timeout: 20 * 1000 },
-    async () => {
-      const abortController = new AbortControllerFast()
-      const reason = new Error('reason')
-      const testE2e = createTestE2e(async ({ page, context }) => {
-        await page.close()
-        const pageOther = await context.newPage()
-        abortController.abort(reason)
-        // Only the abort ends this wait
-        await pageOther.waitForFunction(() => false, null, { timeout: 0 })
-      })
-      await useBrowser({ browserType: chromium })(async browser => {
-        await expect(
-          testE2e(getTestArgs(browser), abortController.signal),
-        ).rejects.toBe(reason)
-      })
-    },
-  )
+  it('ends when the signal of the call aborts, also in a page that the test has opened itself', async () => {
+    const abortController = new AbortControllerFast()
+    const reason = new Error('reason')
+    const testE2e = createTestE2e(async ({ page, context }) => {
+      await page.close()
+      const pageOther = await context.newPage()
+      abortController.abort(reason)
+      // Only the abort ends this wait
+      await pageOther.waitForFunction(() => false, null, { timeout: 0 })
+    })
+    await useBrowser({ browserType: chromium })(async browser => {
+      await expect(
+        testE2e(getTestArgs(browser), abortController.signal),
+      ).rejects.toBe(reason)
+    })
+  })
 
-  it(
-    'starts no delay on error when the signal of the call aborts',
-    { timeout: 60 * 1000 },
-    async () => {
-      // A process has only one delay on error, so the test gets modules of its own
-      vi.resetModules()
-      const delayOnError = await import('../e2e/test/delayOnError')
-      const createTest = await import('./createTestE2e')
-      delayOnError.delayOnErrorSet(1)
-      const abortController = new AbortControllerFast()
-      const testE2e = createTest.createTestE2e(async ({ page }) => {
-        abortController.abort()
-        await page.waitForFunction(() => false, null, { timeout: 0 })
-      })
-      await useBrowser({ browserType: chromium })(async browser => {
-        await expect(
-          testE2e(getTestArgs(browser), abortController.signal),
-        ).rejects.toThrow(AbortError)
-      })
-      expect(delayOnError.delayOnErrorWait()).toBeNull()
-    },
-  )
+  it('starts no delay on error when the signal of the call aborts', async () => {
+    // A process has only one delay on error, so the test gets modules of its own
+    vi.resetModules()
+    const delayOnError = await import('../e2e/test/delayOnError')
+    const createTest = await import('./createTestE2e')
+    delayOnError.delayOnErrorSet(1)
+    const abortController = new AbortControllerFast()
+    const testE2e = createTest.createTestE2e(async ({ page }) => {
+      abortController.abort()
+      await page.waitForFunction(() => false, null, { timeout: 0 })
+    })
+    await useBrowser({ browserType: chromium })(async browser => {
+      await expect(
+        testE2e(getTestArgs(browser), abortController.signal),
+      ).rejects.toThrow(AbortError)
+    })
+    expect(delayOnError.delayOnErrorWait()).toBeNull()
+  })
 
-  it(
-    'passes its arguments to the test function, and logs the start and the end',
-    { timeout: 60 * 1000 },
-    async () => {
-      const argsPassed: TestE2ePageArgs<{ id: number }>[] = []
-      const testE2e = createTestE2e<{ id: number }>(async args => {
-        argsPassed.push(args)
-        const userAgent = await args.page.evaluate(() => navigator.userAgent)
-        expect(userAgent).toBe('test')
+  it('passes its arguments to the test function, and logs the start and the end', async () => {
+    const argsPassed: TestE2ePageArgs<{ id: number }>[] = []
+    const testE2e = createTestE2e<{ id: number }>(async args => {
+      argsPassed.push(args)
+      const userAgent = await args.page.evaluate(() => navigator.userAgent)
+      expect(userAgent).toBe('test')
+    })
+    const contextOptions = { userAgent: 'test' }
+    const filters = { js: null }
+    await useBrowser({ browserType: chromium })(async browser => {
+      await testE2e({
+        ...getTestArgs(browser),
+        contextOptions,
+        filters,
+        id: 1,
       })
-      const contextOptions = { userAgent: 'test' }
-      const filters = { js: null }
-      await useBrowser({ browserType: chromium })(async browser => {
-        await testE2e({
-          ...getTestArgs(browser),
-          contextOptions,
-          filters,
-          id: 1,
-        })
-        expect(argsPassed).toHaveLength(1)
-        const [{ page, context, abortSignal, checkErrors, ...args }] =
-          argsPassed
-        expect(args).toEqual({
-          browser,
-          contextOptions,
-          filters,
-          url: 'about:blank',
-          args: { id: 1 },
-        })
-        expect(page.context()).toBe(context)
-        expect(abortSignal.aborted).toBe(false)
-        await checkErrors()
+      expect(argsPassed).toHaveLength(1)
+      const [{ page, context, abortSignal, checkErrors, ...args }] = argsPassed
+      expect(args).toEqual({
+        browser,
+        contextOptions,
+        filters,
+        url: 'about:blank',
+        args: { id: 1 },
       })
-      expect(getEvents()).toEqual(['START', 'END'])
-    },
-  )
+      expect(page.context()).toBe(context)
+      expect(abortSignal.aborted).toBe(false)
+      await checkErrors()
+    })
+    expect(getEvents()).toEqual(['START', 'END'])
+  })
 
-  it(
-    'the waiting tests start in the order of their priorities',
-    { timeout: 60 * 1000 },
-    async () => {
-      const ids: number[] = []
-      const testE2e = createTestE2e<{ id: number }>(({ args }) => {
-        ids.push(args.id)
-      })
-      await useBrowser({ browserType: chromium })(async browser => {
-        const testArgs = getTestArgs(browser)
-        await Promise.all([
-          testE2e({ ...testArgs, id: 0 }),
-          testE2e({ ...testArgs, id: 2, priority: priorityCreate(2) }),
-          testE2e({ ...testArgs, id: 1, priority: priorityCreate(1) }),
-        ])
-      })
-      expect(ids).toEqual([0, 1, 2])
-    },
-  )
+  it('the waiting tests start in the order of their priorities', async () => {
+    const ids: number[] = []
+    const testE2e = createTestE2e<{ id: number }>(({ args }) => {
+      ids.push(args.id)
+    })
+    await useBrowser({ browserType: chromium })(async browser => {
+      const testArgs = getTestArgs(browser)
+      await Promise.all([
+        testE2e({ ...testArgs, id: 0 }),
+        testE2e({ ...testArgs, id: 2, priority: priorityCreate(2) }),
+        testE2e({ ...testArgs, id: 1, priority: priorityCreate(1) }),
+      ])
+    })
+    expect(ids).toEqual([0, 1, 2])
+  })
 
-  it(
-    'fails when the context does not close after an abort',
-    { timeout: 60 * 1000 },
-    async () => {
-      const abortController = new AbortControllerFast()
-      const errorClose = new Error('close')
-      const testE2e = createTestE2e(async ({ context, page }) => {
-        // Only the first close fails. Vitest would handle the rejection of a mock itself, and hide that nothing else does
-        context.close = () => {
-          Reflect.deleteProperty(context, 'close')
-          return Promise.reject(errorClose)
-        }
-        abortController.abort('reason')
-        // The test goes on for a while, because its page is still open
-        await page.waitForTimeout(100)
-      })
-      await useBrowser({ browserType: chromium })(async browser => {
-        await expect(
-          testE2e(getTestArgs(browser), abortController.signal),
-        ).rejects.toBe(errorClose)
-      })
-    },
-  )
+  it('fails when the context does not close after an abort', async () => {
+    const abortController = new AbortControllerFast()
+    const errorClose = new Error('close')
+    const testE2e = createTestE2e(async ({ context, page }) => {
+      // Only the first close fails. Vitest would handle the rejection of a mock itself, and hide that nothing else does
+      context.close = () => {
+        Reflect.deleteProperty(context, 'close')
+        return Promise.reject(errorClose)
+      }
+      abortController.abort('reason')
+      // The test goes on for a while, because its page is still open
+      await page.waitForTimeout(100)
+    })
+    await useBrowser({ browserType: chromium })(async browser => {
+      await expect(
+        testE2e(getTestArgs(browser), abortController.signal),
+      ).rejects.toBe(errorClose)
+    })
+  })
 
-  it(
-    'leaves no subscription on the signal of the call after the test',
-    { timeout: 60 * 1000 },
-    async () => {
-      const testE2e = createTestE2e<{ shouldFail: boolean }>(({ args }) => {
-        if (args.shouldFail) {
-          throw new Error('[test] failed test')
-        }
-      })
-      const abortSignal = new AbortSignalMock()
-      await useBrowser({ browserType: chromium })(async browser => {
-        await testE2e(
-          { ...getTestArgs(browser), shouldFail: false },
-          abortSignal,
-        )
-        expect(abortSignal.subscriptionCount).toBe(0)
-        await expect(
-          testE2e({ ...getTestArgs(browser), shouldFail: true }, abortSignal),
-        ).rejects.toThrow('[test] failed test')
-        expect(abortSignal.subscriptionCount).toBe(0)
-      })
-    },
-  )
+  it('leaves no subscription on the signal of the call after the test', async () => {
+    const testE2e = createTestE2e<{ shouldFail: boolean }>(({ args }) => {
+      if (args.shouldFail) {
+        throw new Error('[test] failed test')
+      }
+    })
+    const abortSignal = new AbortSignalMock()
+    await useBrowser({ browserType: chromium })(async browser => {
+      await testE2e({ ...getTestArgs(browser), shouldFail: false }, abortSignal)
+      expect(abortSignal.subscriptionCount).toBe(0)
+      await expect(
+        testE2e({ ...getTestArgs(browser), shouldFail: true }, abortSignal),
+      ).rejects.toThrow('[test] failed test')
+      expect(abortSignal.subscriptionCount).toBe(0)
+    })
+  })
 })
 
 /** Gives the events that createTestE2e has logged for the tests of getTestArgs, such as START */

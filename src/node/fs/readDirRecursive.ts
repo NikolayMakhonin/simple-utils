@@ -1,65 +1,51 @@
 import { type IPool } from 'src/common/async/pool/Pool'
 import { poolRunWait } from 'src/common/async/pool/poolRunWait'
 import * as fs from 'fs'
-import { type Dirent } from 'fs'
 import * as path from 'path'
-import { poolFs } from './pools'
-import { pathNormalize } from './pathNormalize'
-
-function readDir(dir: string, pool?: null | IPool): Promise<Dirent[]> {
-  return poolRunWait({
-    pool: pool ?? poolFs,
-    count: 1,
-    func: () => {
-      return fs.promises.readdir(dir, { withFileTypes: true })
-    },
-  })
-}
+import { poolFs } from './poolFs'
 
 /**
- * Like fs.promises.readdir with recursive and withFileTypes,
- * but gives each entry with its path relative to dir, with forward slashes,
- * and reads the folders through the pool, poolFs by default.
- * The entries come in no fixed order.
- * A subfolder that disappears during the read is left out, while a missing dir rejects
+ * Like fs.promises.readdir with the options recursive and withFileTypes, but it gives each entry as a pair of its path
+ * and its Dirent. The path is relative to dir and has forward slashes. The order of the pairs is not fixed.
+ * Each read of a folder holds a slot of the pool, which is poolFs by default.
+ * If a subfolder disappears before its read, only its own entry is in the result. If dir is missing, the promise rejects
  */
 export async function readDirRecursive(
   dir: string,
   pool?: null | IPool,
-): Promise<[string, Dirent][]> {
-  const result: [string, Dirent][] = []
-  async function readDirRecursiveInner(
-    dir: string,
-    subPath: string,
-  ): Promise<void> {
-    let entries: Dirent[]
+): Promise<[string, fs.Dirent][]> {
+  const result: [string, fs.Dirent][] = []
+
+  /** Adds the entries of the folder dirPath and of all folders inside it. The path subPath leads to it from dir */
+  async function addEntries(dirPath: string, subPath: string): Promise<void> {
+    let entries: fs.Dirent[]
     try {
-      entries = await readDir(dir, pool)
-    } catch (err) {
-      // tolerate concurrent removal of nested subdirectories;
-      // top-level ENOENT is handled by the caller
-      if (subPath !== '' && err.code === 'ENOENT') {
+      entries = await poolRunWait({
+        pool: pool ?? poolFs,
+        count: 1,
+        func: () => fs.promises.readdir(dirPath, { withFileTypes: true }),
+      })
+    } catch (error) {
+      // A subfolder can disappear after the read of the folder that holds it
+      if (subPath && (error as NodeJS.ErrnoException).code === 'ENOENT') {
         return
       }
-      throw err
+      throw error
     }
-    let promises: Promise<void>[] | null = null
-    entries.forEach(entry => {
-      const entrySubpath = path.join(subPath, entry.name)
-      result.push([pathNormalize(entrySubpath), entry])
+
+    const promises: Promise<void>[] = []
+    for (let i = 0, len = entries.length; i < len; i++) {
+      const entry = entries[i]
+      // A name of Linux can hold a backslash, which path.posix keeps
+      const entrySubPath = path.posix.join(subPath, entry.name)
+      result.push([entrySubPath, entry])
       if (entry.isDirectory()) {
-        if (promises == null) {
-          promises = []
-        }
-        promises.push(
-          readDirRecursiveInner(path.join(dir, entry.name), entrySubpath),
-        )
+        promises.push(addEntries(path.join(dirPath, entry.name), entrySubPath))
       }
-    })
-    if (promises != null) {
-      await Promise.all(promises)
     }
+    await Promise.all(promises)
   }
-  await readDirRecursiveInner(dir, '')
+
+  await addEntries(dir, '')
   return result
 }

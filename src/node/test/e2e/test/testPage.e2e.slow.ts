@@ -6,7 +6,7 @@ import { useBrowser } from './useBrowser'
 import { useBrowserContext } from './useBrowserContext'
 import { testPage, type TestPageArgs, type TestPageFuncArgs } from './testPage'
 
-describe('testPage', { timeout: 30 * 1000 }, () => {
+describe('testPage', () => {
   beforeEach(() => {
     // The log of initPage
     vi.spyOn(console, 'error').mockImplementation(() => {})

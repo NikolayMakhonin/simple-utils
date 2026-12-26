@@ -1,7 +1,7 @@
 import * as path from 'path'
 import { type IPool } from 'src/common/async/pool/Pool'
 import { poolRunWait } from 'src/common/async/pool/poolRunWait'
-import { poolFs } from 'src/node/fs/pools'
+import { poolFs } from 'src/node/fs/poolFs'
 import * as fs from 'fs'
 import { type IStorage } from 'src/common/cache/types'
 import { writeFileThroughTmp } from './writeFileThroughTmp'

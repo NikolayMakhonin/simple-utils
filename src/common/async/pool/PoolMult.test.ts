@@ -124,12 +124,12 @@ describe('PoolMult', () => {
       3,
     )
     expect(poolMult.release(0)).toBe(0)
-    // Both calls see two held slots, and the second one finds only one left at the end of the time
-    const releases = [poolMult.release(1, true), poolMult.release(2, true)]
+    // The first call leaves one slot for the second one
+    const releases = [poolMult.release(1), poolMult.release(2, true)]
     expect(pool.heldCount).toBe(6)
     clock.time.addValue(10)
     await expect(releases[0]).resolves.toBe(1)
-    await releases[1]
+    await expect(releases[1]).resolves.toBe(1)
     expect(pool.heldCount).toBe(0)
   })
 

@@ -1,7 +1,7 @@
 import { type IPool } from 'src/common/async/pool/Pool'
 import { poolRunWait } from 'src/common/async/pool/poolRunWait'
 import * as path from 'path'
-import { poolFs } from 'src/node/fs/pools'
+import { poolFs } from 'src/node/fs/poolFs'
 import * as fs from 'fs'
 import { promiseAllWait } from 'src/common'
 

@@ -38,7 +38,7 @@ const PAGES: Record<string, string> = {
     </script>`,
 }
 
-describe('subscribeJsErrors', { timeout: 60 * 1000 }, () => {
+describe('subscribeJsErrors', () => {
   for (const browserType of [chromium, firefox, webkit]) {
     it(`names every error of a page and its frames with its place, in ${browserType.name()}`, async () => {
       await usePage(browserType, async page => {

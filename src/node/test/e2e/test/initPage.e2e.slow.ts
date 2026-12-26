@@ -16,7 +16,7 @@ import { type Filters, initPage } from './initPage'
 // Playwright answers every request to this site, so the test needs no server
 const SITE = 'https://example.test'
 
-describe('initPage', { timeout: 30 * 1000 }, () => {
+describe('initPage', () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })

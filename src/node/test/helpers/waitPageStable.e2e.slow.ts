@@ -60,179 +60,161 @@ describe('waitPageStable', () => {
   }
 
   for (const browserType of [chromium, firefox, webkit]) {
-    it(
-      `counts the changes that the options name, in ${browserType.name()}`,
-      { timeout: 60 * 1000 },
-      async () => {
-        await usePageContext(browserType, async context => {
-          await Promise.all([
-            // A child of the element
-            testChange(context, () => {
-              document.querySelector('#parent')!.append('x')
-            }, ['childList', 'childList, subtree', 'whole document']),
-            // A child of a descendant
-            testChange(context, () => {
-              document.querySelector('#child')!.append('x')
-            }, ['childList, subtree', 'whole document']),
-            // An assignment to textContent replaces the text node, so it changes the childs
-            testChange(context, () => {
-              document.querySelector('#child')!.textContent = 'x'
-            }, ['childList, subtree', 'whole document']),
-            // An edit of a text node in place
-            testChange(context, () => {
-              document.querySelector('#child')!.firstChild!.nodeValue = 'x'
-            }, ['characterData, subtree', 'whole document']),
-            // An attribute of the element
-            testChange(context, () => {
-              document.querySelector('#parent')!.setAttribute('title', 'x')
-            }, ['attributes', 'attributes, subtree', 'whole document']),
-            // An attribute of a descendant
-            testChange(context, () => {
-              document.querySelector('#child')!.setAttribute('title', 'x')
-            }, ['attributes, subtree', 'whole document']),
-            // An attribute of the root element
-            testChange(context, () => {
-              document.documentElement.setAttribute('title', 'x')
-            }, ['attributes of the root', 'whole document']),
-            // A change outside of the element
-            testChange(context, () => {
-              document.body.append('x')
-            }, ['whole document']),
-            // A change inside a frame of the page
-            testChange(context, () => {
-              window.frames[0].document.body.append('x')
-            }, []),
-            // A loaded resource
-            testChange(context, () => {
-              void fetch('/data')
-            }, ['resource']),
-            // A task longer than 50 ms, which exclusively Chromium reports
-            testChange(
-              context,
-              () => {
-                const timeEnd = performance.now() + 60
-                while (performance.now() < timeEnd) {
-                  // Keeps the thread of the page busy
-                }
-              },
-              browserType === chromium ? ['longTask'] : [],
-            ),
-          ])
-        })
-      },
-    )
+    it(`counts the changes that the options name, in ${browserType.name()}`, async () => {
+      await usePageContext(browserType, async context => {
+        await Promise.all([
+          // A child of the element
+          testChange(context, () => {
+            document.querySelector('#parent')!.append('x')
+          }, ['childList', 'childList, subtree', 'whole document']),
+          // A child of a descendant
+          testChange(context, () => {
+            document.querySelector('#child')!.append('x')
+          }, ['childList, subtree', 'whole document']),
+          // An assignment to textContent replaces the text node, so it changes the childs
+          testChange(context, () => {
+            document.querySelector('#child')!.textContent = 'x'
+          }, ['childList, subtree', 'whole document']),
+          // An edit of a text node in place
+          testChange(context, () => {
+            document.querySelector('#child')!.firstChild!.nodeValue = 'x'
+          }, ['characterData, subtree', 'whole document']),
+          // An attribute of the element
+          testChange(context, () => {
+            document.querySelector('#parent')!.setAttribute('title', 'x')
+          }, ['attributes', 'attributes, subtree', 'whole document']),
+          // An attribute of a descendant
+          testChange(context, () => {
+            document.querySelector('#child')!.setAttribute('title', 'x')
+          }, ['attributes, subtree', 'whole document']),
+          // An attribute of the root element
+          testChange(context, () => {
+            document.documentElement.setAttribute('title', 'x')
+          }, ['attributes of the root', 'whole document']),
+          // A change outside of the element
+          testChange(context, () => {
+            document.body.append('x')
+          }, ['whole document']),
+          // A change inside a frame of the page
+          testChange(context, () => {
+            window.frames[0].document.body.append('x')
+          }, []),
+          // A loaded resource
+          testChange(context, () => {
+            void fetch('/data')
+          }, ['resource']),
+          // A task longer than 50 ms, which exclusively Chromium reports
+          testChange(
+            context,
+            () => {
+              const timeEnd = performance.now() + 60
+              while (performance.now() < timeEnd) {
+                // Keeps the thread of the page busy
+              }
+            },
+            browserType === chromium ? ['longTask'] : [],
+          ),
+        ])
+      })
+    })
 
-    it(
-      `resolves when stableTime has passed since the last change, also after page.clock.setFixedTime, in ${browserType.name()}`,
-      { timeout: 60 * 1000 },
-      async () => {
-        await usePageContext(browserType, async context => {
-          await context.clock.setFixedTime('2026-01-01')
-          await Promise.all([
-            testLastChange(
-              context,
-              'text',
-              { mutation: { childList: true, subtree: true } },
-              appendTextLater,
-            ),
-            // The first text of an empty page gives its first paint
-            testLastChange(
-              context,
-              'empty',
-              { resource: { paint: true } },
-              appendTextLater,
-            ),
-            // The slow image delays the load event of the page
-            testLastChange(
-              context,
-              'image',
-              { resource: { navigation: true } },
-              () => {
-                window.addEventListener('load', () => {
-                  document.body.dataset.timeLastChange = String(
-                    performance.now(),
-                  )
-                })
-              },
-            ),
-          ])
-        })
-      },
-    )
+    it(`resolves when stableTime has passed since the last change, also after page.clock.setFixedTime, in ${browserType.name()}`, async () => {
+      await usePageContext(browserType, async context => {
+        await context.clock.setFixedTime('2026-01-01')
+        await Promise.all([
+          testLastChange(
+            context,
+            'text',
+            { mutation: { childList: true, subtree: true } },
+            appendTextLater,
+          ),
+          // The first text of an empty page gives its first paint
+          testLastChange(
+            context,
+            'empty',
+            { resource: { paint: true } },
+            appendTextLater,
+          ),
+          // The slow image delays the load event of the page
+          testLastChange(
+            context,
+            'image',
+            { resource: { navigation: true } },
+            () => {
+              window.addEventListener('load', () => {
+                document.body.dataset.timeLastChange = String(performance.now())
+              })
+            },
+          ),
+        ])
+      })
+    })
 
-    it(
-      `rejects after timeout, for an absent element, and for a navigation, in ${browserType.name()}`,
-      { timeout: 60 * 1000 },
-      async () => {
-        await usePageContext(browserType, async context => {
-          // A paused clock stops the timers of the page, so the wait has to end without them
-          await context.clock.install({ time: 0 })
-          await context.clock.pauseAt(1000)
-          const page = await openPage(context, 'text')
-          await expect(
-            waitPageStable(page, { stableTime: 100, timeout: 500 }),
-          ).rejects.toThrow(
-            new TimeoutError(
-              '[test][waitPageStable] timed out after 500ms waiting for page to stabilize',
-            ),
-          )
-          await expect(
-            waitPageStable(page, {
-              stableTime: 100,
-              timeout: 10 * 1000,
-              mutation: { childList: true, selector: '#absent' },
-            }),
-          ).rejects.toThrow('[test][waitPageStable] element not found: #absent')
-          // An empty selector is an error, not the whole page
-          await expect(
-            waitPageStable(page, {
-              stableTime: 100,
-              timeout: 10 * 1000,
-              mutation: { childList: true, selector: '' },
-            }),
-          ).rejects.toThrow('selector')
-          await Promise.all([
-            expect(
-              waitPageStable(page, { stableTime: 100, timeout: 10 * 1000 }),
-            ).rejects.toThrow('Execution context was destroyed'),
-            page.goto(`${ORIGIN}/empty`),
-          ])
-        })
-      },
-    )
+    it(`rejects after timeout, for an absent element, and for a navigation, in ${browserType.name()}`, async () => {
+      await usePageContext(browserType, async context => {
+        // A paused clock stops the timers of the page, so the wait has to end without them
+        await context.clock.install({ time: 0 })
+        await context.clock.pauseAt(1000)
+        const page = await openPage(context, 'text')
+        await expect(
+          waitPageStable(page, { stableTime: 100, timeout: 500 }),
+        ).rejects.toThrow(
+          new TimeoutError(
+            '[test][waitPageStable] timed out after 500ms waiting for page to stabilize',
+          ),
+        )
+        await expect(
+          waitPageStable(page, {
+            stableTime: 100,
+            timeout: 10 * 1000,
+            mutation: { childList: true, selector: '#absent' },
+          }),
+        ).rejects.toThrow('[test][waitPageStable] element not found: #absent')
+        // An empty selector is an error, not the whole page
+        await expect(
+          waitPageStable(page, {
+            stableTime: 100,
+            timeout: 10 * 1000,
+            mutation: { childList: true, selector: '' },
+          }),
+        ).rejects.toThrow('selector')
+        await Promise.all([
+          expect(
+            waitPageStable(page, { stableTime: 100, timeout: 10 * 1000 }),
+          ).rejects.toThrow('Execution context was destroyed'),
+          page.goto(`${ORIGIN}/empty`),
+        ])
+      })
+    })
   }
 
-  it(
-    'leaves no observer in the page, also after its timeout',
-    { timeout: 60 * 1000 },
-    async () => {
-      await usePageContext(chromium, async context => {
-        const page = await openPage(context, 'text')
-        await page.evaluate(countObservers)
-        const options: ObserveOptions = {
-          mutation: { childList: true, subtree: true },
-          resource: { resource: true },
-        }
-        const timer = await page.evaluate(() =>
-          window.setInterval(() => {
-            document.body.append('x')
-          }, 50),
-        )
-        expect(await isPageStable(page, options)).toBe(false)
-        const body = page.locator('body')
-        expect(await body.getAttribute('data-observers-count')).toBe('2')
-        await page.evaluate(o => {
-          clearInterval(o)
-        }, timer)
-        // The first wait still goes on in the page after its timeout. It ends before the second one, because the page
-        // has not changed since the second one began
-        expect(await isPageStable(page, options)).toBe(true)
-        expect(await body.getAttribute('data-observers-count')).toBe('0')
-      })
-    },
-  )
+  it('leaves no observer in the page, also after its timeout', async () => {
+    await usePageContext(chromium, async context => {
+      const page = await openPage(context, 'text')
+      await page.evaluate(countObservers)
+      const options: ObserveOptions = {
+        mutation: { childList: true, subtree: true },
+        resource: { resource: true },
+      }
+      const timer = await page.evaluate(() =>
+        window.setInterval(() => {
+          document.body.append('x')
+        }, 50),
+      )
+      expect(await isPageStable(page, options)).toBe(false)
+      const body = page.locator('body')
+      expect(await body.getAttribute('data-observers-count')).toBe('2')
+      await page.evaluate(o => {
+        clearInterval(o)
+      }, timer)
+      // The first wait still goes on in the page after its timeout. It ends before the second one, because the page
+      // has not changed since the second one began
+      expect(await isPageStable(page, options)).toBe(true)
+      expect(await body.getAttribute('data-observers-count')).toBe('0')
+    })
+  })
 
-  it('errors of stableTime and timeout', { timeout: 60 * 1000 }, async () => {
+  it('errors of stableTime and timeout', async () => {
     await usePageContext(chromium, async context => {
       const page = await openPage(context, 'text')
       async function testError(
