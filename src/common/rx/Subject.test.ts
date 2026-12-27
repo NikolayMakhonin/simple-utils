@@ -35,6 +35,28 @@ describe('Subject', () => {
     expect(resultsLate).toEqual([1, 2])
   })
 
+  it('passes each value on as it is, also undefined and null', () => {
+    function test(value: unknown) {
+      const subject = new Subject<unknown>({ emitLastEvent: true })
+      const values: unknown[] = []
+      function subscribe() {
+        subject.subscribe(o => {
+          values.push(o)
+        })
+      }
+      subscribe()
+      void subject.emit(value)
+      // The new listener gets it at once
+      subscribe()
+      expect(values).toHaveLength(2)
+      expect(values.every(o => o === value)).toBe(true)
+    }
+    test(undefined)
+    test(null)
+    test(0)
+    test({})
+  })
+
   it('invalidate', () => {
     const subject = new Subject<number>()
     const events: string[] = []
@@ -143,6 +165,28 @@ describe('Subject', () => {
       'restarted value 2',
     ])
     unsubscribeRestarted()
+  })
+
+  it('with autoClear, each first listener finds the last value that the options gave', () => {
+    function test(hasLast: boolean) {
+      const subject = new Subject<number>({
+        emitLastEvent: true,
+        autoClear: true,
+        hasLast,
+        last: 1,
+      })
+      const events: string[] = []
+      for (const name of ['first', 'second']) {
+        const unsubscribe = subject.subscribe(o => {
+          events.push(`${name} ${o}`)
+        })
+        void subject.update(last => last + 1)
+        unsubscribe()
+      }
+      return events
+    }
+    expect(test(true)).toEqual(['first 1', 'first 2', 'second 1', 'second 2'])
+    expect(test(false)).toEqual(['first 2', 'second 2'])
   })
 
   it('with autoClear, a second call of unsubscribe does not clear what was emitted after the first one', () => {

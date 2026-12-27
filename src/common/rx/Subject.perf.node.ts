@@ -86,8 +86,7 @@ describe('Subject perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [9702 +/- 1737, 64986 +/- 13377, 9836 +/- 2159, 26950 +/- 5483, 55991 +/- 10298,
-    // 29637 +/- 1709]
-    // gc.allocatedBytes.absoluteDiff: [1600 +/- 0, 16000 +/- 0, 3200 +/- 0, 26400 +/- 0, 37600 +/- 0, 53067 +/- 14907]
+    // cycles.absoluteDiff: [7518 +/- 655, 50891 +/- 5508, 7702 +/- 814, 20495 +/- 2724, 42361 +/- 6274, 24259 +/- 3408]
+    // gc.allocatedBytes.absoluteDiff: [1600 +/- 0, 16000 +/- 0, 3200 +/- 0, 26400 +/- 0, 37600 +/- 0, 59733 +/- 8027]
   })
 })

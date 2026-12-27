@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest'
 import { createTestVariants } from '@flemist/test-variants'
+import { describe, expect, it } from 'vitest'
 import { Random, randomBoolean, randomInt, randomItem } from 'src/common/random'
 import type { Unsubscribe } from 'src/common/types/common'
-import { Derived } from './Derived'
+import { Derived, type DerivedOptions } from './Derived'
 import { Subject } from './Subject'
 import type { IObservable } from './types'
 
@@ -25,11 +25,15 @@ type GraphNode = {
   observable: IObservable<Versions>
   /** The sources on which it depends, also through other nodes. For a source, it is the source itself */
   sources: Set<Source>
+  /** Whether its value is out of date, or it has none yet */
+  isWaiting: () => boolean
 }
 
 type Graph = {
   sources: Source[]
   nodes: GraphNode[]
+  /** Each of them lets an asynchronous function of a node emit or invalidate, also after its computation has ended */
+  emits: (() => void)[]
 }
 
 type ListenerRecord = {
@@ -43,7 +47,7 @@ type ListenerRecord = {
 }
 
 type Args = {
-  /** Whether the listeners themselves also change sources, and add and remove listeners */
+  /** Whether the listeners themselves also change the graph, and add and remove listeners */
   isNested: boolean
   /** Decides the graph and everything that happens to it */
   graphSeed: number
@@ -78,21 +82,37 @@ function generateGraph(rnd: Random): Graph {
   const nodes: GraphNode[] = sources.map(o => ({
     observable: o.subject,
     sources: new Set([o]),
+    isWaiting: () => o.isInvalid,
   }))
+  const emits: Graph['emits'] = []
   const derivedCount = randomInt(rnd, 1, 13)
   for (let i = 0; i < derivedCount; i++) {
-    const parents = Array.from({ length: randomInt(rnd, 1, 4) }, () =>
-      randomItem(rnd, nodes),
-    )
-    nodes.push({
-      observable: new Derived<IObservable<Versions>[], Versions>(
-        parents.map(o => o.observable),
-        joinVersions,
-      ),
-      sources: new Set(parents.flatMap(o => [...o.sources])),
-    })
+    if (randomInt(rnd, 0, 4) === 0) {
+      nodes.push(createAsyncNode(randomItem(rnd, nodes), emits, rnd))
+    } else {
+      const parents = Array.from({ length: randomInt(rnd, 1, 4) }, () =>
+        randomItem(rnd, nodes),
+      )
+      nodes.push({
+        observable: new Derived<IObservable<Versions>[], Versions>(
+          parents.map(o => o.observable),
+          joinVersions,
+          createOptions(rnd),
+        ),
+        sources: new Set(parents.flatMap(o => [...o.sources])),
+        isWaiting: () => parents.some(o => o.isWaiting()),
+      })
+    }
   }
-  return { sources, nodes }
+  return { sources, nodes, emits }
+}
+
+function createOptions(rnd: Random): DerivedOptions<Versions> {
+  return {
+    dontAutoClear: randomBoolean(rnd),
+    // The graph has no cycles, so this option must not change anything
+    actionOnCircular: randomItem(rnd, ['throw', 'emitLast', false] as const),
+  }
 }
 
 /** Joins the versions of several values, and throws if they come from different versions of a source */
@@ -110,9 +130,63 @@ function joinVersions(values: Versions[]): Versions {
   return result
 }
 
-/** Changes sources and adds and removes listeners at random, and checks all listeners after each of these actions */
+/**
+ * Creates a Derived with an asynchronous function. Each call of it adds a function to emits, which passes the value of
+ * parent on, or tells that this value is out of date
+ */
+function createAsyncNode(
+  parent: GraphNode,
+  emits: Graph['emits'],
+  rnd: Random,
+): GraphNode {
+  let isRunning = false
+  // Whether the node has a present value
+  let hasEmitted = false
+  // Whether the node calls its listeners now, so that another emit would be a cycle
+  let isBusy = false
+  return {
+    observable: new Derived<[IObservable<Versions>], Versions>(
+      [parent.observable],
+      ([versions], emit, update, invalidate) => {
+        if (isRunning) {
+          throw new Error('A computation begins before the last one has ended')
+        }
+        isRunning = true
+        let isEnded = false
+        emits.push(() => {
+          if (isBusy) {
+            return
+          }
+          isBusy = true
+          const isInvalidation = randomInt(rnd, 0, 4) === 0
+          if (!isEnded) {
+            hasEmitted = !isInvalidation
+          }
+          if (isInvalidation) {
+            invalidate()
+          } else if (randomBoolean(rnd)) {
+            void update(() => versions)
+          } else {
+            void emit(versions)
+          }
+          isBusy = false
+        })
+        return () => {
+          isEnded = true
+          isRunning = false
+          hasEmitted = false
+        }
+      },
+      createOptions(rnd),
+    ),
+    sources: parent.sources,
+    isWaiting: () => !hasEmitted || parent.isWaiting(),
+  }
+}
+
+/** Changes the graph and adds and removes listeners at random, and checks all listeners after each of these actions */
 function testGraph(
-  { sources, nodes }: Graph,
+  { sources, nodes, emits }: Graph,
   rnd: Random,
   isNested: boolean,
 ): void {
@@ -176,27 +250,37 @@ function testGraph(
   }
 
   function act(): void {
-    const action = randomInt(rnd, 0, 6)
+    const action = randomInt(rnd, 0, 9)
     if (action === 0) {
       addListener()
     } else if (action === 1) {
       removeListener()
+    } else if (action <= 4 && emits.length > 0) {
+      // The last ones, because most of the others belong to computations that have ended
+      randomItem(rnd, emits.slice(-4))()
     } else {
       changeSource()
     }
   }
 
   addListener()
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 15; i++) {
     nestedCount = 0
     act()
     listeners.forEach(checkListener)
   }
+
+  listeners.forEach(o => {
+    o.unsubscribe!()
+  })
+  if (sources.some(o => o.subject.hasListeners)) {
+    throw new Error('A source has a listener, although no listener is left')
+  }
 }
 
 /**
- * If all sources of the listener have a present value, the listener has to have the value that comes from these values.
- * If one of them has none, a listener with invalidate has to know that its value is out of date
+ * If the node of the listener has a present value, the listener has to have it, and it has to come from the present
+ * versions of all sources. If the node has none, a listener with invalidate has to know that its value is out of date
  */
 function checkListener({
   node,
@@ -204,14 +288,15 @@ function checkListener({
   isInvalid,
   hasInvalidate,
 }: ListenerRecord): void {
-  const sources = [...node.sources]
-  const isWaiting = sources.some(o => o.isInvalid)
+  const isWaiting = node.isWaiting()
   if (hasInvalidate && isInvalid !== isWaiting) {
     throw new Error(
       `A listener takes its value for ${isInvalid ? 'out of date' : 'up to date'}`,
     )
   }
-  const sourceMissed = sources.find(o => versions?.get(o.index) !== o.version)
+  const sourceMissed = [...node.sources].find(
+    o => versions?.get(o.index) !== o.version,
+  )
   if (!isWaiting && sourceMissed) {
     throw new Error(
       `A listener has no value from version ${sourceMissed.version} of source ${sourceMissed.index}`,

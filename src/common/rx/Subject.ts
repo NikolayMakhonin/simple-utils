@@ -21,7 +21,7 @@ export type SubjectOptions<T> = {
   last?: T
   /** The default is `throw` */
   actionOnCircular?: null | ActionOnCircular
-  /** Forgets the last event after the last listener has left, also the one that the options gave */
+  /** Forgets the last event after the last listener has left, and begins again with `hasLast` and `last` */
   autoClear?: null | boolean
 }
 
@@ -34,6 +34,8 @@ export class Subject<From = void> implements ISubject<From> {
   readonly #startStopNotifier: null | undefined | StartStopNotifier<From>
   readonly #actionOnCircular: ActionOnCircular
   readonly #autoClear: null | undefined | boolean
+  readonly #hasLastInitial: boolean
+  readonly #lastInitial: From | undefined
   readonly #subscriptions = new Set<Subscription<From>>()
   #hasLast: boolean
   #last: From | undefined
@@ -59,7 +61,9 @@ export class Subject<From = void> implements ISubject<From> {
   }: SubjectOptions<From> = {}) {
     this.#emitLast = emitLastEvent ?? false
     this.#startStopNotifier = startStopNotifier
-    this.#hasLast = hasLast ?? false
+    this.#hasLastInitial = hasLast ?? false
+    this.#lastInitial = last
+    this.#hasLast = this.#hasLastInitial
     this.#last = last
     this.#actionOnCircular = actionOnCircular ?? 'throw'
     this.#autoClear = autoClear
@@ -164,8 +168,8 @@ export class Subject<From = void> implements ISubject<From> {
     stop?.()
     // The function stop can have led to a new listener
     if (this.#autoClear && this.#subscriptions.size === 0) {
-      this.#hasLast = false
-      this.#last = undefined
+      this.#hasLast = this.#hasLastInitial
+      this.#last = this.#lastInitial
       this.#invalidated = false
     }
   }

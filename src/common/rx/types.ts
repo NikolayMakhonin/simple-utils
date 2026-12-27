@@ -51,7 +51,9 @@ export interface ISubject<From = void, To = From>
  *   as usual
  * - `emitLast`: Like `false`, but the value of an inner emit becomes the last value, although no listener gets it. A
  *   listener that subscribes while startStopNotifier runs gets the last value at once, and undefined if there is none.
- *   So a cycle can start, and it ends after one round
+ *   So a cycle can start, and each change goes round once. But if several subjects of the cycle pass it on later, as
+ *   asynchronous code does, it goes round without an end. A cycle that has started does not stop by itself, because its
+ *   subjects are listeners of each other
  */
 export type ActionOnCircular = 'emitLast' | 'throw' | false
 
@@ -78,7 +80,11 @@ export type StartStopNotifier<T> = (
 
 /** Like IObservable, but with values and listeners of its own for each id */
 export interface IObservableWithId<Id, T = void> {
-  subscribe(id: Id, listener: Listener<T>): Unsubscribe
+  subscribe(
+    id: Id,
+    listener: Listener<T>,
+    invalidate?: null | Invalidate,
+  ): Unsubscribe
   observable(id: Id): IObservable<T>
 }
 

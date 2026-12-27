@@ -8,8 +8,12 @@ import type {
   DerivedFunc,
   DerivedOrValueFunc,
   DerivedOrValuesFunc,
+  Emit,
+  Invalidate,
+  IObservable,
   ObservableOrValue,
   Stores,
+  Update,
 } from '../types'
 import { staticObservable } from '../staticObservable'
 import { EMPTY_FUNC } from 'src/common/constants'
@@ -20,18 +24,13 @@ export function derivedOrValues<S extends Stores, T>(
   func: DerivedOrValuesFunc<S, T>,
   initialValue?: T,
 ) {
-  return new Derived(
-    sources,
-    values => {
-      return func(values)
-    },
-    {
-      last: initialValue,
-      hasLast: initialValue !== undefined,
-    },
-  )
+  return new Derived(sources, values => func(values), {
+    last: initialValue,
+    hasLast: initialValue !== undefined,
+  })
 }
 
+// eslint-disable-next-line sonarjs/function-return-type -- It gives a value for a value and an observable for an observable, by design
 export function derivedOrValue<Value, T>(
   source: ObservableOrValue<Value>,
   func: DerivedOrValueFunc<Value, T>,
@@ -52,6 +51,45 @@ export function derived<S extends Stores, T>(
     hasLast: initialValue !== undefined,
   })
 }
+
+new Derived([staticObservable(1), '2'], ([value1, value2]) => {
+  expectTypeOf(value1).toEqualTypeOf<number>()
+  expectTypeOf(value2).toEqualTypeOf<string>()
+  return `${value1}${value2}`
+}).subscribe(value => {
+  expectTypeOf(value).toEqualTypeOf<string>()
+})
+
+// The result of this function fits the end of an asynchronous one too, so its type has to be given
+new Derived<[IObservable<number>], () => number>(
+  [staticObservable(1)],
+  ([value]) =>
+    () =>
+      value,
+).subscribe(func => {
+  expectTypeOf(func).toEqualTypeOf<() => number>()
+})
+
+new Derived<[IObservable<number>, string], string>(
+  [staticObservable(1), '2'],
+  ([value1, value2], emit, update, invalidate) => {
+    expectTypeOf(value1).toEqualTypeOf<number>()
+    expectTypeOf(value2).toEqualTypeOf<string>()
+    expectTypeOf(emit).toEqualTypeOf<Emit<string>>()
+    expectTypeOf(update).toEqualTypeOf<Update<string>>()
+    expectTypeOf(invalidate).toEqualTypeOf<Invalidate>()
+  },
+).subscribe(value => {
+  expectTypeOf(value).toEqualTypeOf<string>()
+})
+
+new Derived([staticObservable(1), '2'], ([value1, value2], emit) => {
+  expectTypeOf(value1).toEqualTypeOf<number>()
+  expectTypeOf(value2).toEqualTypeOf<string>()
+  expectTypeOf(emit).toEqualTypeOf<Emit<unknown>>()
+}).subscribe(value => {
+  expectTypeOf(value).toEqualTypeOf<unknown>()
+})
 
 derivedOrValues([staticObservable(1), '2'], ([value1, value2]) => {
   expectTypeOf(value1).toEqualTypeOf<number>()
@@ -74,7 +112,7 @@ derived(
   ([value1, value2], set) => {
     expectTypeOf(value1).toEqualTypeOf<number>()
     expectTypeOf(value2).toEqualTypeOf<string>()
-    set(`${value1}${value2}`)
+    void set(`${value1}${value2}`)
     return EMPTY_FUNC
   },
   '',

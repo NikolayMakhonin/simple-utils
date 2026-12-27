@@ -276,10 +276,16 @@ These changes concern calls with a signal that is already aborted at the time of
 
 ### `Subject`, `Derived`
 
-Both changes concern the method `subscribe`:
-
 - `subscribe` can call your listener with the last value before it returns. If the listener throws an error then, `subscribe` throws this error, as in version 5. But now the listener is not subscribed after that. In version 5 it got the later values all the same. If your code catches the error of `subscribe` and needs the later values, catch the error inside the listener instead.
 - A new value goes to the listeners one after another. If one of them changes something, so that this value is out of date, the listeners after it that you have subscribed with `invalidate`, the second argument, no longer get this value. They get only the next one. In version 5 they got both. For example, `total` is a `Derived` of a count and a price. It gives 100, and its first listener then lowers the price. The second listener, subscribed with `invalidate`, gets only the new total, 80. If a listener needs every value, subscribe it without `invalidate`.
+- If you pass `hasLast: true`, the value `last` comes back after all listeners have left. The next listener then gets `last` at once, like the very first one. This concerns each `Derived` without `dontAutoClear: true`, and each `Subject` with `autoClear: true`. In version 5 `last` did not come back. For example, if nobody else listens to `derived`, each call of `waitObservable(derived)` now resolves with `last`. In version 5 only the first call did. If you need a computed value and `last` is `null`, call `waitObservable(derived, value => value !== null)`.
+
+### `Derived`
+
+These changes concern a `Derived` whose function gives its values by `emit`, its second parameter:
+
+- `emit`, `update`, and `invalidate` belong to one call of your function. As soon as a source changes or the last listener leaves, they do nothing any more. In version 5 they went on working. This matters if your function does something only when it is called for the first time. For example, it opens a connection then, and passes all later messages to the `emit` of this first call. Now these messages get lost after a source has changed. So open the connection in each call, and close it in the function that you return.
+- With `dontAutoClear: true`, the kept value counts as out of date as soon as all listeners have left. If another `Derived` depends on this one and gets a new listener after that, it waits until your function emits again. In version 5 it computed from the kept value at once. If its listeners need a value at once, pass `dontAutoClear: true` to this other `Derived` too.
 
 ### `getStackTrace`
 
