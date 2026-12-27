@@ -1,4 +1,4 @@
-export * from './formatAny'
+export * from './format-any'
 export * from './formatDate'
 export * from './formatDateFileName'
 export * from './getObjectId'

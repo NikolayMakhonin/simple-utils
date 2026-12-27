@@ -15,6 +15,7 @@ export type CreateMatchPathOptions = {
    * - `^!glob` ignores it no longer, as a line with ! does in a .gitignore file. This alone does not include the path.
    *   It is included or excluded again as the globs before it without ^ say
    *
+   * A list that only excludes, such as `['!dist']`, includes everything else, and an empty list includes everything.
    * `*.log` matches only names directly in rootDir, not in its subfolders. `dist` matches only the file or folder
    * itself, and `dist/**` also everything inside the folder. A glob with a slash at the end, such as `dist/`, matches
    * only folders.
@@ -36,10 +37,8 @@ export type CreateMatchPathOptions = {
 
 /**
  * Creates a function that decides by globs whether to include a path. It gives true for an included path, false for an
- * excluded one, and null if no glob decides about the path.
- * There is one exception, so that a caller can skip folders that hold nothing for it. If some of the globs include
- * paths, but none of these can match anything inside a folder, the function gives false for this folder instead of
- * null.
+ * excluded one, and null if the globs include some paths, but say nothing about this one.
+ * A folder gets false instead of null if no glob can include anything inside it. So a caller can skip this folder.
  * A path counts as a folder if isDirectory is true, or if isDirectory is missing and the path ends with a slash
  */
 export function createMatchPath({
@@ -50,10 +49,10 @@ export function createMatchPath({
   const conditions = globs
     .map(o => createCondition(o, rootDir, noCase))
     .filter(o => o != null)
+  const includeConditions = conditions.filter(o => !o.exclude && !o.negative)
   // Several globs can have the same folder above their matches, so the key is the pattern of the folder
   const parents = new Map<string, GlobPath>()
-  conditions
-    .filter(o => !o.exclude && !o.negative)
+  includeConditions
     .flatMap(o => getParents(o.globPath))
     .forEach(o => parents.set(o.pattern, o))
   const parentRegExps = [...parents.values()].map(o => createRegExp(o, noCase))
@@ -64,9 +63,14 @@ export function createMatchPath({
     const isDir = isDirectory ?? pathWithSlashes.endsWith('/')
     const pathMatched = removeOuterSlashes(pathWithSlashes)
     const result = matchConditions(conditions, pathMatched, isDir)
-    return result == null && isDir && !canInclude(parentRegExps, pathMatched)
-      ? false
-      : result
+    if (result != null) {
+      return result
+    }
+    // A list that only excludes, such as ['!dist'], includes everything else
+    if (includeConditions.length === 0) {
+      return true
+    }
+    return isDir && !canInclude(parentRegExps, pathMatched) ? false : null
   }
 }
 
@@ -98,8 +102,6 @@ function matchConditions(
  */
 function canInclude(parentRegExps: RegExp[], dirPath: string): boolean {
   return (
-    // Without a glob that includes paths, the caller decides about the paths that no glob matches
-    parentRegExps.length === 0 ||
     // Two folders hold every path: the root folder /, whose path is empty here without its slash, and the folder from
     // which relative paths count, whose path is empty or a dot
     dirPath === '' ||

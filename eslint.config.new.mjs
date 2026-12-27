@@ -108,6 +108,7 @@ const FILES = [
   'src/node/test/refactor/getObjectsDiff.*',
   'src/common/cache/MemoryStorage.*',
   'src/common/cache/CacheStats.*',
+  'src/common/string/format/format-any/**',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [

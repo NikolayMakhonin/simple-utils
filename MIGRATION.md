@@ -355,6 +355,11 @@ handlePath: ({ path }) =>
 
 ### `createMatchPath`
 
+If none of your globs includes paths, as in `['!dist']`, the result is now `true` for every path that they do not exclude. With an empty list, it is `true` for every path. Version 5 gave `null` in both cases, so `walkPaths` found nothing. Check two kinds of places in your code:
+
+- The list can be empty, for example because a user has entered no glob. If your code must then do nothing, check the list before the call. This matters most if your code deletes or changes what it finds.
+- Your code asks a second function after `null`, for example by `matchIgnored(path) ?? matchWanted(path)`. If the globs of the first function only exclude, the second function is not called any more. Write `matchIgnored(path) && matchWanted(path)` instead.
+
 If you pass `rootDir`, a glob that ends with a slash, such as `build/`, matches only folders. Version 5 ignored the slash, so this glob matched files too. The function that `createMatchPath` returns now has a second argument, which tells whether the path is a folder. Without this argument, a glob with a slash at the end matches only a path that ends with a slash too. So pass the argument, or remove the slash from the glob:
 
 ```ts

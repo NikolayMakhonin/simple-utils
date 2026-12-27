@@ -1,6 +1,6 @@
 import { WorkerNode } from './WorkerNode'
 import { type IWorker, WorkerError, WorkerErrorType } from '../types'
-import { formatAny } from 'src/common/string/format/formatAny'
+import { formatAny } from 'src/common/string/format/format-any'
 
 // The module name is in a variable, so that bundlers cannot follow the import.
 // A bundler that follows the import would put Vite into the build of this library

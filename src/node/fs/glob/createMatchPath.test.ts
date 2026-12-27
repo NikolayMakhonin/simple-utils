@@ -158,11 +158,6 @@ describe('createMatchPath - folders that no glob matches', () => {
     return folder === '.' ? [folder] : [folder, ...getFoldersAbove(folder)]
   }
 
-  it('get null if the globs only exclude', () => {
-    test(['!a', '^b', '^!c'], ['', 'c', 'd', 'd/e'], ['a', 'b'])
-    test([], ['', 'a'], [])
-  })
-
   it('get null above rootDir, and false beside it', () => {
     const rootDir = path.resolve('a/b')
     const matchPath = createMatchPath({ globs: ['*.ts'], rootDir })
@@ -209,7 +204,7 @@ describe('createMatchPath - marks', () => {
   })
 
   it('! excludes, and a later glob overrides an earlier one', () => {
-    test(['!*.js'], [], ['a.js'], ['a.ts'])
+    test(['!*.js'], ['a.ts'], ['a.js'], [])
     test(['*.js', '!*.test.js'], ['a.js'], ['a.test.js'], ['a.ts'])
     test(
       ['*.js', '!*.test.js', 'a.test.js'],
@@ -227,8 +222,8 @@ describe('createMatchPath - marks', () => {
   })
 
   it('^ excludes too, and ^! gives back what the globs without ^ say', () => {
-    test(['^*.js'], [], ['a.js'], ['a.ts'])
-    test(['^!*.js'], [], [], ['a.js', 'a.ts'])
+    test(['^*.js'], ['a.ts'], ['a.js'], [])
+    test(['^!*.js'], ['a.js', 'a.ts'], [], [])
     test(['*.js', '^*.test.js'], ['a.js'], ['a.test.js'], ['a.ts'])
     test(
       ['a/*', '!a/b*', '^a/**', '^b', '^!a/*.js', '^!b'],
@@ -246,7 +241,7 @@ describe('createMatchPath - marks', () => {
 
   it('a later glob without ^ overrides ^ too', () => {
     test(['^a/**', 'a/b', '!a/c'], ['a/b'], ['a/a', 'a/c'], ['b'])
-    test(['^a/**', '!a/c', '^!a/**'], [], ['a/c'], ['a/a'])
+    test(['^a/**', '!a/c', '^!a/**'], ['a/a'], ['a/c'], [])
     test(['a/*', '^a/b', 'a/b', '^a/b'], ['a/a'], ['a/b'], [])
   })
 
@@ -254,11 +249,22 @@ describe('createMatchPath - marks', () => {
     test([' * ', ' ! a ', '^ b', '^ ! c'], ['c', 'd'], ['a', 'b'], ['a/d'])
   })
 
-  it('an empty glob says nothing', () => {
-    test([], [], [], ['a', 'a/', ''])
-    test(['', ' ', '!', '^', '^!'], [], [], ['a', 'a/', ''])
+  it('a list that only excludes includes everything else, and an empty list everything', () => {
+    test(['!a', '^b', '^!c'], ['', 'c', 'd', 'd/', 'd/e'], ['a', 'a/', 'b'], [])
+    test([], ['', 'a', 'a/', 'a/b'], [], [])
     const rootDir = path.resolve('root')
-    const matchPath = createMatchPath({ globs: ['', '!', '^'], rootDir })
+    const matchPath = createMatchPath({ globs: ['!a'], rootDir })
+    expect(matchPath(path.join(rootDir, 'a'), true)).toBe(false)
+    expect(matchPath(path.resolve('beside'), true)).toBe(true)
+  })
+
+  it('an empty glob does not count', () => {
+    for (const glob of ['', ' ', '!', '^', '^!']) {
+      test([glob], ['', 'a', 'a/'], [], [])
+      test([glob, 'a'], ['a'], [], ['', 'b'])
+    }
+    const rootDir = path.resolve('root')
+    const matchPath = createMatchPath({ globs: ['', '!', '^', 'a'], rootDir })
     expect(matchPath(rootDir)).toBeNull()
   })
 
@@ -601,7 +607,6 @@ describe('createMatchPath - one glob', () => {
     })
 
     it('edge cases', () => {
-      test('', [], ['a', 'src/a'])
       test('/', [], ['/', '/a', 'a'])
       test('\\', [], ['\\', '\\a', 'a'])
       test('.', ['.'], ['..', 'a', './a'])

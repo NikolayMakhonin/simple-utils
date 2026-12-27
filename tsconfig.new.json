@@ -124,6 +124,7 @@
     "./src/common/converter/**/*",
     "./src/node/test/refactor/getObjectsDiff.*",
     "./src/common/cache/MemoryStorage.*",
-    "./src/common/cache/CacheStats.*"
+    "./src/common/cache/CacheStats.*",
+    "./src/common/string/format/format-any/**/*"
   ]
 }

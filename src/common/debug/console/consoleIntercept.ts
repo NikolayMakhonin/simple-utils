@@ -1,7 +1,7 @@
 import {
   formatAny,
   type FormatAnyOptions,
-} from 'src/common/string/format/formatAny'
+} from 'src/common/string/format/format-any'
 import { ConsoleMethod, consoleReplace } from './consoleReplace'
 import { Subject } from 'src/common/rx/Subject'
 import type { Emit, IObservable } from 'src/common/rx/types'

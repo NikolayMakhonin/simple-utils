@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { formatAny, type FormatAnyOptions } from './formatAny'
-import { getObjectId } from './getObjectId'
+import { formatAny } from './formatAny'
+import type { FormatAnyOptions } from './types'
+import { formatDate } from '../formatDate'
+import { getObjectId } from '../getObjectId'
 
 describe('formatAny', () => {
   function test(
@@ -49,6 +51,8 @@ describe('formatAny', () => {
   it('maxItems', () => {
     test([1, 2, 3], '[1, 2, ...]', { maxItems: 2 })
     test([1, 2], '[1, 2]', { maxItems: 2 })
+    // A fraction counts as the integer below it
+    test([1, 2, 3], '[1, 2, ...]', { maxItems: 2.9 })
     test([1, 2], '[...]', { maxItems: 0 })
     test([], '[]', { maxItems: 0 })
     test({ a: 1, b: 2, c: 3 }, '{a: 1, b: 2, ...}', { maxItems: 2 })
@@ -68,9 +72,11 @@ describe('formatAny', () => {
   })
 
   it('filter', () => {
-    const filter = (path: string[], value: unknown) => value !== 2
+    function filter(_path: readonly string[], value: unknown) {
+      return value !== 2
+    }
     test([1, 2, 3], '[1, 3]', { filter })
-    test({ a: 1, b: 2 }, '{a: 1}', { filter })
+    test({ a: 1, b: 2, c: 3 }, '{a: 1, c: 3}', { filter })
     test([1, 3, 2], '[1, 3]', { filter, maxItems: 2 })
     test([1, 2, 3, 4], '[1, 3, ...]', { filter, maxItems: 2 })
     test({ a: { b: 1 } }, '{a: {}}', { filter: path => path.length < 2 })
@@ -87,12 +93,12 @@ describe('formatAny', () => {
   })
 
   it('path passed to filter and customToString', () => {
-    function getPaths(value: unknown) {
+    function getPaths(value: unknown, lengthMaximum = Infinity) {
       const paths: string[] = []
       formatAny(value, {
         filter: path => {
           paths.push(path.join('.'))
-          return true
+          return path.length <= lengthMaximum
         },
       })
       return paths
@@ -107,26 +113,51 @@ describe('formatAny', () => {
       'c.d',
       'e',
     ])
-    expect(
-      getPaths([new Map([['k', { a: 1 }]]), new Set([{ b: 1 }]), 1]),
-    ).toEqual(['0', '0.0', '0.0.a', '1', '1.0', '1.0.b', '2'])
+    const map = new Map<string, unknown>([
+      ['k', { a: 1 }],
+      ['l', 2],
+    ])
+    expect(getPaths([map, new Set([{ b: 1 }, 3]), 1])).toEqual([
+      ...['0', '0.0', '0.0.a', '0.1'],
+      ...['1', '1.0', '1.0.b', '1.1'],
+      '2',
+    ])
+    // The filter leaves out every property of the error
+    const error: Error & { code?: number } = new Error('msg')
+    error.code = 5
+    expect(getPaths([error, 1], 1)).toEqual(['0', '0.code', '1'])
 
     const paths: string[] = []
     formatAny(
       { a: [1], b: {} },
       {
-        customToString: (obj, path) => {
+        customToString: (_value, path) => {
           paths.push(path.join('.'))
+          return null
         },
       },
     )
     expect(paths).toEqual(['', 'a', 'a.0', 'b'])
+
+    // The path is the same after format has gone through the items of another value
+    const pathsAfter: string[] = []
+    formatAny([new Date(0)], {
+      customToString: (value, path, format) => {
+        if (value instanceof Date) {
+          format({ a: [1] })
+          pathsAfter.push(path.join('.'))
+        }
+        return null
+      },
+    })
+    expect(pathsAfter).toEqual(['0'])
   })
 
   it('maxDepth', () => {
     test({ a: 1 }, 'Object', { maxDepth: 0 })
     test([1], 'Array', { maxDepth: 0 })
     test({ a: { b: 1 }, c: [1] }, '{a: Object, c: Array}', { maxDepth: 1 })
+    test({ a: { b: 1 } }, '{a: Object}', { maxDepth: 1.9 })
     test(new Map([['a', { b: 1 }]]), 'Map [["a", Object]]', { maxDepth: 1 })
     test(new Set([[1]]), 'Set [Array]', { maxDepth: 1 })
   })
@@ -134,7 +165,7 @@ describe('formatAny', () => {
   it('maxStringLength', () => {
     test('abcdef', 'abc', { maxStringLength: 3 })
     test(['abcdef'], '["abc"]', { maxStringLength: 3 })
-    test(/abcdef/, '/ab', { maxStringLength: 3 })
+    test(/abcdef/u, '/ab', { maxStringLength: 3 })
     test(function func() {}, 'function', { maxStringLength: 8 })
     test('abcdef', 'ab…', {
       maxStringLength: 3,
@@ -158,6 +189,11 @@ describe('formatAny', () => {
     test(new Set(), 'Set []')
     test(new Set([1, 'a']), 'Set [1, "a"]')
     test(new Set([1, 2, 3]), 'Set [1, ...]', { maxItems: 1 })
+
+    class Names extends Map<string, number> {}
+    test(new Names([['a', 1]]), 'Names [["a", 1]]')
+    class Ids extends Set<number> {}
+    test(new Ids([1]), 'Ids [1]')
   })
 
   it('showObjectId', () => {
@@ -183,7 +219,7 @@ describe('formatAny', () => {
   })
 
   it('showObjectId for values printed without their contents', () => {
-    const func = function func() {}
+    function func() {}
     test(func, `function func#${getObjectId(func)}`, {
       showObjectId: true,
       dontExpandFunctions: true,
@@ -277,6 +313,7 @@ describe('formatAny', () => {
     test(new Item(), 'Item', options)
     test([new Item()], '[Item]', options)
     test({ constructor: 'x' }, '{constructor: "x"}', options)
+    test({ constructor: { name: 'x' } }, '{constructor: {name: "x"}}', options)
     test(Object.create({ __proto__: null }), 'Object', options)
   })
 
@@ -284,35 +321,41 @@ describe('formatAny', () => {
     const options = { dontExpandFunctions: true }
     test(function func() {}, 'function func', options)
     test(() => {}, 'function anonymous', options)
-    test({ f: function func() {} }, '{f: function func}', options)
+    test({ func: function func() {} }, '{func: function func}', options)
   })
 
   it('customToString', () => {
     test({ a: new Date(0), b: 1 }, '{a: DATE, b: 1}', {
-      customToString: obj => (obj instanceof Date ? 'DATE' : null),
+      customToString: value => (value instanceof Date ? 'DATE' : null),
     })
+    test(1, 'ONE', { customToString: value => (value === 1 ? 'ONE' : null) })
 
     class Box {
-      value: unknown
-      constructor(value: unknown) {
-        this.value = value
+      readonly values: unknown[]
+      constructor(...values: unknown[]) {
+        this.values = values
       }
     }
     const options: FormatAnyOptions = {
-      customToString: (obj, path, toString) =>
-        obj instanceof Box ? `Box(${toString(obj.value)})` : null,
+      customToString: (value, _path, format) =>
+        value instanceof Box
+          ? `Box(${value.values.map(format).join(', ')})`
+          : null,
     }
     test(new Box('x'), 'Box(x)', options)
     test({ a: new Box({ b: 'x' }) }, '{a: Box({b: "x"})}', options)
+    // Only a string inside an object has quotes, whatever was formatted before it
+    test(new Box({ b: 'x' }, 'y'), 'Box({b: "x"}, y)', options)
     test(1, '1', options)
     test('x', 'x', options)
   })
 
   it('special objects', () => {
-    test(/a/g, '/a/g')
+    test(/a/gu, '/a/gu')
     test(new Date(NaN), 'Invalid Date')
     test(new Uint8Array(2), 'Uint8Array[2]')
     test(new ArrayBuffer(3), 'ArrayBuffer[3]')
+    test(Object.create({ a: 1 }), '{a: 1}')
     test(
       {
         get a() {
@@ -331,10 +374,29 @@ describe('formatAny', () => {
     )
   })
 
+  /* eslint-disable no-new-wrappers, sonarjs/no-primitive-wrappers -- The test needs exactly these objects */
+  it('objects of Number, String, and Boolean show their value', () => {
+    for (const dontExpandClassInstances of [false, true]) {
+      const options = { dontExpandClassInstances }
+      test(new Number(1), 'Number(1)', options)
+      test([new String('a')], '[String("a")]', options)
+      test(new Boolean(false), 'Boolean(false)', options)
+    }
+    const zero = new Number(0)
+    const id = getObjectId(zero)
+    test(
+      [zero, zero, new Number(0)],
+      `[Number#${id}(0), Number#${id}, Number(0)]`,
+    )
+    test([zero], '[Number]', { maxDepth: 1 })
+  })
+  /* eslint-enable no-new-wrappers, sonarjs/no-primitive-wrappers */
+
   it('error text', () => {
     const error = new Error('msg')
     error.stack = 'Error: msg\n    at a\n    at b'
     test(error, 'Error: msg\n    at a\n    at b')
+    test({ e: error }, '{e: Error: msg\n    at a\n    at b}')
     test({ e: error }, '{\n  e: Error: msg\n      at a\n      at b\n}', {
       pretty: true,
     })
@@ -342,6 +404,9 @@ describe('formatAny', () => {
 
     const errorNoStack = new Error('msg')
     errorNoStack.stack = ''
+    test(errorNoStack, 'Error: msg')
+    // Error.prepareStackTrace of V8 can give any value
+    errorNoStack.stack = [] as unknown as string
     test(errorNoStack, 'Error: msg')
 
     const errorFramesOnly = new Error('msg')
@@ -389,6 +454,13 @@ describe('formatAny', () => {
       error.name = 'Custom'
       error.stack = 'Custom: msg'
       test(error, 'Custom: msg')
+
+      class ErrorWithFields extends Error {
+        override name = 'Custom'
+        override message = 'msg'
+        override stack = 'Custom: msg'
+      }
+      test(new ErrorWithFields(), 'Custom: msg')
     })
 
     it('cause and errors', () => {
@@ -413,6 +485,29 @@ describe('formatAny', () => {
       const aggregate = new AggregateError([cause], 'many')
       aggregate.stack = 'AggregateError: many'
       test(aggregate, 'AggregateError: many {errors: [Error: inner]}')
+
+      // Both stay with dontExpandClassInstances, because they say what went wrong
+      const options = { dontExpandClassInstances: true }
+      const errorWithCode = createError('outer', { cause })
+      errorWithCode.code = 5
+      test(errorWithCode, 'Error: outer {cause: Error: inner}', options)
+      test(aggregate, 'AggregateError: many {errors: [Error: inner]}', options)
+    })
+
+    it('inherited properties are printed, except those of DOMException', () => {
+      const property = { value: 5, enumerable: true }
+      class ErrorOfLibrary extends Error {}
+      Object.defineProperty(ErrorOfLibrary.prototype, 'detail', property)
+      expect(formatAny(new ErrorOfLibrary('msg'))).toMatch(/\{detail: 5\}$/u)
+      // Browsers have such classes too. For example, an OverconstrainedError has the property constraint
+      class ErrorOfBrowser extends DOMException {}
+      Object.defineProperty(ErrorOfBrowser.prototype, 'detail', property)
+      expect(formatAny(new ErrorOfBrowser('msg'))).toMatch(/\{detail: 5\}$/u)
+
+      // The error of an aborted fetch. It inherits 25 constants, such as INDEX_SIZE_ERR
+      const text = formatAny(new DOMException('msg', 'AbortError'))
+      expect(text).toMatch(/^AbortError: msg/u)
+      expect(text).not.toContain('{')
     })
 
     it('references', () => {
@@ -436,6 +531,8 @@ describe('formatAny', () => {
       [new Date('-000001-06-15T00:00:00.000Z')],
       '[-000001-06-15T00:00:00.000Z]',
     )
+    const dateYearZero = new Date('0000-06-15T00:00:00.000Z')
+    test(dateYearZero, formatDate(dateYearZero))
   })
 
   it('errors', () => {

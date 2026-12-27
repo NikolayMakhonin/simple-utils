@@ -1,7 +1,7 @@
 import {
   formatAny,
   type FormatAnyOptions,
-} from 'src/common/string/format/formatAny'
+} from 'src/common/string/format/format-any'
 import { Matcher, type MatcherArgs } from './Matcher'
 
 function formatObject(obj: any, options?: null | FormatAnyOptions): string {
