@@ -106,6 +106,16 @@ const FILES = [
   'src/common/cache/MemoryStorage.*',
   'src/common/cache/CacheStats.*',
   'src/common/string/format/format-any/**',
+  'src/common/rx/types.*',
+  'src/common/rx/isObservable.*',
+  'src/common/rx/get.*',
+  'src/common/rx/staticObservable.*',
+  'src/common/rx/waitObservable.*',
+  'src/common/rx/Subject.ts',
+  'src/common/rx/Subject.test.ts',
+  'src/common/rx/Subject.node.ts',
+  'src/common/rx/Subject.perf.node.ts',
+  'src/common/rx/Derived.graph.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [

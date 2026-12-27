@@ -274,6 +274,13 @@ These changes concern calls with a signal that is already aborted at the time of
 
 `delay` rejects with the reason of the signal, whatever time you pass. In version 5 it resolved if the time was 0, negative, `null`, or `undefined`.
 
+### `Subject`, `Derived`
+
+Both changes concern the method `subscribe`:
+
+- `subscribe` can call your listener with the last value before it returns. If the listener throws an error then, `subscribe` throws this error, as in version 5. But now the listener is not subscribed after that. In version 5 it got the later values all the same. If your code catches the error of `subscribe` and needs the later values, catch the error inside the listener instead.
+- A new value goes to the listeners one after another. If one of them changes something, so that this value is out of date, the listeners after it that you have subscribed with `invalidate`, the second argument, no longer get this value. They get only the next one. In version 5 they got both. For example, `total` is a `Derived` of a count and a price. It gives 100, and its first listener then lowers the price. The second listener, subscribed with `invalidate`, gets only the new total, 80. If a listener needs every value, subscribe it without `invalidate`.
+
 ### `getStackTrace`
 
 The first line of the result shows the place in your code that called `getStackTrace`. In Node.js and in Chrome and other Chromium browsers, version 5 returned one more line before it, with `getStackTrace` itself. If your code removes this line, stop removing it.

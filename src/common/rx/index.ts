@@ -1,5 +1,5 @@
 export * from './types'
-export * from './helpers'
+export * from './isObservable'
 export * from './Derived'
 export * from './Subject'
 export * from './SubjectWithId'

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { Subject } from './Subject'
+import { ManualPromise } from 'src/common/async/promise/ManualPromise'
+import { toPromise } from 'src/common/async/promise/toPromise'
+import { waitMicrotasks } from 'src/common/async/wait/waitMicrotasks'
+import { get } from './get'
+import { Subject, type SubjectOptions } from './Subject'
 import type { ActionOnCircular, Invalidate } from './types'
 
 describe('Subject', () => {
@@ -11,7 +15,7 @@ describe('Subject', () => {
     })
     expect(results).toEqual([])
 
-    subject.emit(1)
+    void subject.emit(1)
     expect(results).toEqual([1])
 
     const resultsLate: number[] = []
@@ -20,13 +24,13 @@ describe('Subject', () => {
     })
     expect(resultsLate).toEqual([1])
 
-    subject.emit(2)
+    void subject.emit(2)
     expect(results).toEqual([1, 2])
     expect(resultsLate).toEqual([1, 2])
 
     unsubscribe()
     unsubscribeLate()
-    subject.emit(3)
+    void subject.emit(3)
     expect(results).toEqual([1, 2])
     expect(resultsLate).toEqual([1, 2])
   })
@@ -44,7 +48,7 @@ describe('Subject', () => {
     )
 
     // Emit notifies invalidate callbacks before delivering the value
-    subject.emit(1)
+    void subject.emit(1)
     expect(events).toEqual(['invalidate', 'value 1'])
 
     // Invalidate notifies once until the next emit
@@ -53,7 +57,7 @@ describe('Subject', () => {
     expect(events).toEqual(['invalidate', 'value 1', 'invalidate'])
 
     // Emit always notifies invalidate callbacks before delivering
-    subject.emit(2)
+    void subject.emit(2)
     expect(events).toEqual([
       'invalidate',
       'value 1',
@@ -63,7 +67,7 @@ describe('Subject', () => {
     ])
 
     // Emit of a valid subject invalidates again
-    subject.emit(3)
+    void subject.emit(3)
     expect(events).toEqual([
       'invalidate',
       'value 1',
@@ -75,8 +79,8 @@ describe('Subject', () => {
     ])
 
     unsubscribe()
-    subject.emit(4)
-    expect(events.length).toBe(7)
+    void subject.emit(4)
+    expect(events).toHaveLength(7)
   })
 
   it('subscribe while invalidated', () => {
@@ -99,7 +103,7 @@ describe('Subject', () => {
     // The current value is stale, the subscriber learns it immediately
     expect(events).toEqual(['value 1', 'invalidate'])
 
-    subject.emit(2)
+    void subject.emit(2)
     expect(events).toEqual(['value 1', 'invalidate', 'invalidate', 'value 2'])
 
     unsubscribe()
@@ -114,7 +118,7 @@ describe('Subject', () => {
     const unsubscribe = subject.subscribe(o => {
       events.push(`value ${o}`)
     })
-    subject.emit(1)
+    void subject.emit(1)
     subject.invalidate()
     expect(subject.hasLast).toBe(true)
 
@@ -132,13 +136,380 @@ describe('Subject', () => {
     )
     expect(events).toEqual(['value 1'])
 
-    subject.emit(2)
+    void subject.emit(2)
     expect(events).toEqual([
       'value 1',
       'restarted invalidate',
       'restarted value 2',
     ])
     unsubscribeRestarted()
+  })
+
+  it('with autoClear, a second call of unsubscribe does not clear what was emitted after the first one', () => {
+    const subject = new Subject<number>({
+      emitLastEvent: true,
+      autoClear: true,
+    })
+    const unsubscribe = subject.subscribe(() => {})
+    unsubscribe()
+    void subject.emit(1)
+    unsubscribe()
+    expect(subject.last).toBe(1)
+  })
+
+  it('a listener that is added during an emit gets each value once', () => {
+    function test(isAddedByInvalidate: boolean) {
+      const subject = new Subject<number>({
+        emitLastEvent: true,
+        hasLast: true,
+        last: 1,
+      })
+      const events: string[] = []
+      let isAdded = false
+      function add() {
+        if (!isAdded) {
+          isAdded = true
+          subject.subscribe(o => {
+            events.push(`second ${o}`)
+          })
+        }
+      }
+      subject.subscribe(
+        o => {
+          events.push(`first ${o}`)
+          if (o === 2) {
+            add()
+          }
+        },
+        isAddedByInvalidate ? add : null,
+      )
+      void subject.emit(2)
+      void subject.emit(3)
+      return events
+    }
+    // At the moment of invalidate, the last value is still the old one
+    expect(test(true)).toEqual([
+      ...['first 1', 'second 1'],
+      ...['first 2', 'second 2'],
+      ...['first 3', 'second 3'],
+    ])
+    expect(test(false)).toEqual([
+      'first 1',
+      ...['first 2', 'second 2'],
+      ...['first 3', 'second 3'],
+    ])
+  })
+
+  it('an event that a listener has made out of date does not reach the listeners after it that have invalidate', () => {
+    const subject = new Subject<number>()
+    subject.subscribe(value => {
+      if (value === 1) {
+        subject.invalidate()
+      }
+    })
+    const events: string[] = []
+    subject.subscribe(
+      o => {
+        events.push(`with ${o}`)
+      },
+      () => {
+        events.push('invalidate')
+      },
+    )
+    subject.subscribe(o => {
+      events.push(`without ${o}`)
+    })
+    void subject.emit(1)
+    expect(events).toEqual(['invalidate', 'invalidate', 'without 1'])
+    void subject.emit(2)
+    expect(events.slice(3)).toEqual(['invalidate', 'with 2', 'without 2'])
+  })
+
+  it('a listener that is removed during an emit gets nothing more', () => {
+    const subject = new Subject<number>()
+    const events: string[] = []
+    const unsubscribe1 = subject.subscribe(o => {
+      events.push(`first ${o}`)
+      unsubscribe1()
+      unsubscribe2()
+    })
+    const unsubscribe2 = subject.subscribe(o => {
+      events.push(`second ${o}`)
+    })
+    subject.subscribe(o => {
+      events.push(`third ${o}`)
+    })
+    void subject.emit(1)
+    void subject.emit(2)
+    expect(events).toEqual(['first 1', 'third 1', 'third 2'])
+  })
+
+  describe('startStopNotifier', () => {
+    /** Creates a subject whose notifier emits 1 at the start, and lists its starts and stops among the events */
+    function createSubject(options?: SubjectOptions<number>) {
+      const events: string[] = []
+      const subject = new Subject<number>({
+        emitLastEvent: true,
+        startStopNotifier: emit => {
+          events.push('start')
+          void emit(1)
+          return () => {
+            events.push('stop')
+          }
+        },
+        ...options,
+      })
+      return { subject, events }
+    }
+
+    it('starts at the first listener and stops after the last one has left', () => {
+      const { subject, events } = createSubject()
+      const unsubscribe1 = subject.subscribe(o => {
+        events.push(`first ${o}`)
+      })
+      const unsubscribe2 = subject.subscribe(o => {
+        events.push(`second ${o}`)
+      })
+      unsubscribe1()
+      expect(events).toEqual(['start', 'first 1', 'second 1'])
+      unsubscribe2()
+      expect(events.at(-1)).toBe('stop')
+      unsubscribe2()
+      expect(events).toHaveLength(4)
+      subject.subscribe(() => {})
+      expect(events.at(-1)).toBe('start')
+    })
+
+    it('can give its values by update too', () => {
+      const { subject, events } = createSubject({
+        startStopNotifier: (emit, update) => {
+          void emit(1)
+          void update(last => last + 1)
+        },
+      })
+      subject.subscribe(o => {
+        events.push(`value ${o}`)
+      })
+      expect(events).toEqual(['value 1', 'value 2'])
+    })
+
+    it('starts also if the first listener subscribes another one while it gets the last value', () => {
+      const { subject, events } = createSubject({ hasLast: true, last: 0 })
+      let isInner = false
+      subject.subscribe(value => {
+        events.push(`outer ${value}`)
+        if (!isInner) {
+          isInner = true
+          subject.subscribe(o => {
+            events.push(`inner ${o}`)
+          })
+        }
+      })
+      expect(events).toEqual([
+        'outer 0',
+        'inner 0',
+        'start',
+        'outer 1',
+        'inner 1',
+      ])
+    })
+
+    it('a listener can subscribe another one also at a value that the start emits', () => {
+      const { subject, events } = createSubject()
+      subject.subscribe(value => {
+        events.push(`outer ${value}, get ${get(subject)}`)
+      })
+      void subject.emit(2)
+      expect(events).toEqual(['start', 'outer 1, get 1', 'outer 2, get 2'])
+    })
+
+    it('starts again if the last listener leaves during an emit and a new one comes', () => {
+      const { subject, events } = createSubject()
+      const unsubscribe = subject.subscribe(value => {
+        events.push(`old ${value}`)
+        if (value === 2) {
+          unsubscribe()
+          for (const name of ['new', 'newer']) {
+            subject.subscribe(o => {
+              events.push(`${name} ${o}`)
+            })
+          }
+        }
+      })
+      void subject.emit(2)
+      // The emit of 2 goes on after the new start, but it calls none of the new listeners
+      expect(events).toEqual([
+        ...['start', 'old 1', 'old 2', 'stop'],
+        ...['new 2', 'start', 'new 1', 'newer 1'],
+      ])
+    })
+
+    it('with autoClear, keeps the state if its stop subscribes a listener again', () => {
+      const values: number[] = []
+      let startsCount = 0
+      const subject: Subject<number> = new Subject<number>({
+        emitLastEvent: true,
+        autoClear: true,
+        startStopNotifier: emit => {
+          startsCount++
+          void emit(startsCount)
+          return () => {
+            if (startsCount === 1) {
+              subject.subscribe(o => {
+                values.push(o)
+              })
+            }
+          }
+        },
+      })
+      const unsubscribe = subject.subscribe(o => {
+        values.push(o)
+      })
+      unsubscribe()
+      expect(values).toEqual([1, 1, 2])
+      expect(subject.last).toBe(2)
+    })
+  })
+
+  it('emit waits for the promises of the listeners', async () => {
+    const subject = new Subject<number>()
+    expect(subject.emit(1)).toBeUndefined()
+    subject.subscribe(() => {})
+    expect(subject.emit(1)).toBeUndefined()
+
+    const promises = [new ManualPromise(), new ManualPromise()]
+    promises.forEach(o => {
+      subject.subscribe(() => o.promise)
+    })
+    let isEnded = false
+    const result = toPromise(subject.emit(1)).then(value => {
+      isEnded = true
+      expect(value).toBeUndefined()
+    })
+    // The next emit does not wait for the one before it
+    const error = new Error('error')
+    const unsubscribe = subject.subscribe(() => Promise.reject(error))
+    await expect(subject.emit(2)).rejects.toBe(error)
+    unsubscribe()
+    promises[0].resolve()
+    await waitMicrotasks()
+    expect(isEnded).toBe(false)
+    promises[1].resolve()
+    await result
+  })
+
+  it('an error of a listener goes to the code that emits, and the next emit works again', () => {
+    const subject = new Subject<number>()
+    const error = new Error('error')
+    const values: number[] = []
+    subject.subscribe(value => {
+      if (value === 1) {
+        throw error
+      }
+    })
+    subject.subscribe(value => {
+      values.push(value)
+    })
+    expect(() => subject.emit(1)).toThrow(error)
+    void subject.emit(2)
+    expect(values).toEqual([2])
+  })
+
+  it('update', () => {
+    const subject = new Subject<number>({ emitLastEvent: true, last: 1 })
+    expect(subject.emitLast).toBe(true)
+    void subject.update(last => last + 1)
+    expect(get(subject)).toBe(2)
+
+    const subjectWithoutLast = new Subject<number>()
+    expect(subjectWithoutLast.emitLast).toBe(false)
+    expect(() => subjectWithoutLast.update(last => last)).toThrow(
+      '[Rx][Subject] update available only for subjects with emitLastEvent',
+    )
+  })
+
+  describe('actionOnCircular', () => {
+    it('an emit inside of an emit', () => {
+      function test(actionOnCircular: ActionOnCircular | null) {
+        const subject = new Subject<number>({ actionOnCircular })
+        const values: number[] = []
+        subject.subscribe(value => {
+          if (value === 1) {
+            // A cycle of observables brings the invalidation back before the value
+            subject.invalidate()
+            void subject.emit(2)
+          }
+        })
+        for (const invalidate of [null, () => {}]) {
+          subject.subscribe(value => {
+            values.push(value)
+          }, invalidate)
+        }
+        if (actionOnCircular == null || actionOnCircular === 'throw') {
+          expect(() => subject.emit(1)).toThrow(
+            '[Rx][Subject] Circular emit detected',
+          )
+        } else {
+          void subject.emit(1)
+        }
+        return { values, hasLast: subject.hasLast, last: subject.last }
+      }
+      const withoutLast = { hasLast: false, last: undefined }
+      expect(test(null)).toEqual({ values: [], ...withoutLast })
+      expect(test('throw')).toEqual({ values: [], ...withoutLast })
+      // Nobody gets the value 2, so both listeners after the first one get the value 1
+      expect(test(false)).toEqual({ values: [1, 1], ...withoutLast })
+      expect(test('emitLast')).toEqual({
+        values: [1, 1],
+        hasLast: true,
+        last: 2,
+      })
+    })
+
+    it('two subjects that subscribe to each other', () => {
+      function test(actionOnCircular: ActionOnCircular) {
+        const events: string[] = []
+        /** Emits the value of the other subject + 1 */
+        function createSubject(
+          name: string,
+          getOther: () => Subject<number | undefined>,
+        ): Subject<number | undefined> {
+          return new Subject<number | undefined>({
+            emitLastEvent: true,
+            actionOnCircular,
+            startStopNotifier: emit =>
+              getOther().subscribe(value => {
+                events.push(`${name} gets ${value}`)
+                void emit((value ?? 0) + 1)
+              }),
+          })
+        }
+        const subject1 = createSubject('1', () => subject2)
+        const subject2 = createSubject('2', () => subject1)
+        function subscribe() {
+          return subject1.subscribe(value => {
+            events.push(`listener gets ${value}`)
+          })
+        }
+        if (actionOnCircular === 'throw') {
+          expect(subscribe).toThrow(
+            '[Rx][Subject] Circular subscription detected',
+          )
+          expect(subject1.hasListeners || subject2.hasListeners).toBe(false)
+        } else {
+          subscribe()
+        }
+        return events
+      }
+      expect(test('throw')).toEqual([])
+      expect(test(false)).toEqual([])
+      expect(test('emitLast')).toEqual([
+        '2 gets undefined',
+        '1 gets 1',
+        'listener gets 2',
+        '2 gets 2',
+      ])
+    })
   })
 
   it('a listener that throws on the last value stays unsubscribed', () => {
@@ -161,7 +532,7 @@ describe('Subject', () => {
       let invalidateSubject: Invalidate = null!
       const subject = new Subject<number>({
         actionOnCircular,
-        startStopNotifier: (emit, update, invalidate) => {
+        startStopNotifier: (_emit, _update, invalidate) => {
           invalidateSubject = invalidate
         },
       })

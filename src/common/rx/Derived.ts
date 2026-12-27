@@ -13,7 +13,7 @@ import type {
 } from './types'
 import type { Unsubscribe } from 'src/common/types/common'
 import { Subject } from './Subject'
-import { isObservable } from './helpers'
+import { isObservable } from './isObservable'
 
 export type DerivedOptions<T> = {
   /** Does not auto-clear state when the last subscriber unsubscribes */

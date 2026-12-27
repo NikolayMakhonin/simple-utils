@@ -13,7 +13,7 @@ import type {
 } from '../types'
 import { staticObservable } from '../staticObservable'
 import { EMPTY_FUNC } from 'src/common/constants'
-import { isObservable } from '../helpers'
+import { isObservable } from '../isObservable'
 
 export function derivedOrValues<S extends Stores, T>(
   sources: S,

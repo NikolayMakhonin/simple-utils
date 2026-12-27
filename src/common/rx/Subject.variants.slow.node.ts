@@ -53,7 +53,7 @@ function generateContext(args: TestVariantsArgs): TestContext {
   const dest = new Subject<Value>({
     emitLastEvent: args.dest_emitLastEvent,
     startStopNotifier: args.dest_startStopNotifier
-      ? (emit, update, invalidate) => {
+      ? (emit, _update, invalidate) => {
           return source.subscribe(emit, invalidate)
         }
       : null,
