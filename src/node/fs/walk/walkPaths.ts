@@ -33,7 +33,10 @@ type Item = {
   /** The path that the walk reads. With walkLinks, it leads through no link, so all ways to the item give the same one */
   realPath: string
   level: number
-  /** False if matchPath gave null, so that the item counts only together with an item inside it */
+  /**
+   * False if matchPath gave null, so that the item counts only together with an item inside it. When the walk follows a
+   * link to a folder, matchPath is asked again, and countLinkTarget puts the new answer here
+   */
   isMatched: boolean
 }
 
@@ -156,10 +159,9 @@ async function countItem(
   item: Item,
   stat: FsStats,
 ): Promise<WalkPathStat | null> {
-  const { isMatched } = item
   const isFollowedLink = stat.isSymbolicLink && !!walk.options.walkLinks
   const isContainer = stat.isDirectory || isFollowedLink
-  if ((!isMatched && !isContainer) || !takeItem(walk, item)) {
+  if ((!item.isMatched && !isContainer) || !takeItem(walk, item)) {
     return null
   }
 
@@ -173,7 +175,8 @@ async function countItem(
           maxFileDateModified: stat.mtimeMs,
         }
   const { countFiles, countDirs, countLinks } = itemStat
-  if (!isMatched && countFiles + countDirs + countLinks === 0) {
+  // While the walk followed a link, isMatched can have changed
+  if (!item.isMatched && countFiles + countDirs + countLinks === 0) {
     return null
   }
   itemStat[getCountName(stat)]++
@@ -247,8 +250,8 @@ function addSeparator(dirPath: string): string {
 }
 
 /**
- * Walks the file or folder to which the link leads, and gives its totals. The totals are zeros if it does not exist, or
- * if the walk has taken it already
+ * Walks the file or folder to which the link leads, and gives its totals. The totals are zeros if it does not exist, if
+ * the walk has taken it already, or if it is a folder that matchPath excludes
  */
 async function countLinkTarget(walk: Walk, link: Item): Promise<WalkPathStat> {
   const found = await walk.steps.readStat(async () => {
@@ -256,6 +259,15 @@ async function countLinkTarget(walk: Walk, link: Item): Promise<WalkPathStat> {
     const realPath = await fs.promises.realpath(link.realPath)
     return { realPath, stat: await fsStats(realPath) }
   })
+  if (found?.stat.isDirectory) {
+    // The first answer of matchPath was for an item that is no folder. With false, the link does not count at all,
+    // because it is not matched and its totals are zeros
+    const matchResult = walk.matchPath(link.path, true)
+    link.isMatched = !!matchResult
+    if (matchResult === false) {
+      return createStat()
+    }
+  }
   const itemStat =
     found &&
     (await countItem(walk, { ...link, realPath: found.realPath }, found.stat))

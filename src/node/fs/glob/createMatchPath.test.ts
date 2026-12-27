@@ -3,41 +3,36 @@ import { createMatchPath } from './createMatchPath'
 import { globToRelative } from './globToRelative'
 import * as path from 'path'
 
-describe('createMatchPath - Invalid Pattern Validation', () => {
-  describe('Invalid Glob Pattern Detection', () => {
-    it('should throw error for unclosed bracket patterns', () => {
-      expect(() => {
-        createMatchPath({ globs: ['['] })
-      }).toThrow(/Invalid glob pattern: "\["/)
-    })
+describe('createMatchPath - errors', () => {
+  it('throws for a wrong combination of marks, and says how to write a name that starts with one', () => {
+    for (const glob of ['!^*.js', '^^*.js', '!!*.js', '^!!a', '^!^a', '! !a']) {
+      expect(() => createMatchPath({ globs: ['a', glob] })).toThrow(
+        `[createMatchPath] Invalid glob (${glob}). A glob can start with one of the marks !, ^, and ^!. If a name starts with ! or ^, write ./ before it`,
+      )
+    }
+    for (const rootDir of [null, path.resolve('root')]) {
+      const matchPath = createMatchPath({ globs: ['./!a', '!./^b'], rootDir })
+      expect(matchPath(path.join(rootDir ?? '', '!a'))).toBe(true)
+      expect(matchPath(path.join(rootDir ?? '', '^b'))).toBe(false)
+      expect(matchPath(path.join(rootDir ?? '', 'c'))).toBeNull()
+    }
+  })
 
-    it('should throw error for complex unclosed bracket patterns', () => {
-      expect(() => {
-        createMatchPath({ globs: ['**['] })
-      }).toThrow(/Invalid glob pattern: "\*\*\["/)
-    })
-
-    it('should handle single backslash patterns (may not throw depending on picomatch version)', () => {
-      // Single backslash may be handled differently by picomatch versions
-      // This test documents current behavior - adjust expectation if needed
-      expect(() => {
-        const matchPath = createMatchPath({ globs: ['\\'] })
-        // If no error thrown, verify it creates a working matcher
-        expect(typeof matchPath).toBe('function')
-      }).not.toThrow()
-    })
-
-    it('should allow valid bracket patterns', () => {
-      expect(() => {
-        createMatchPath({ globs: ['[abc]', '*.{js,ts}', '[0-9]*'] })
-      }).not.toThrow()
-    })
-
-    it('should provide helpful error messages for invalid patterns', () => {
-      expect(() => {
-        createMatchPath({ globs: ['[unclosed'] })
-      }).toThrow(/Valid glob patterns use.*properly closed and balanced/)
-    })
+  it('throws for a bracket without a pair and for a range that goes backwards, and says how to write a bracket', () => {
+    for (const glob of [
+      '[',
+      '**[',
+      '[[]id]',
+      'a]',
+      'a(b',
+      'a)',
+      '{a',
+      '[z-a]',
+    ]) {
+      expect(() => createMatchPath({ globs: ['a', `x/${glob}`] })).toThrow(
+        `[createMatchPath] Invalid glob (x/${glob}). Each bracket needs its pair, and a range such as [a-z] has to go forward. To match a bracket itself, put it into a class, such as [(] or [[]`,
+      )
+    }
   })
 })
 
@@ -66,6 +61,13 @@ describe('createMatchPath - globs of globToRelative', () => {
     test('a|b', '', 'a|b', 'a')
     // An anchored line whose name starts with !, which git reads as a part of the name
     test('/!foo', 'src', 'src/!foo', 'src/foo')
+    test('/!foo', '', '!foo', 'foo')
+    test('*.log', '!old', '!old/x.log', 'old/x.log')
+    // An escaped space at the end
+    test('foo\\ ', '', 'foo ', 'foo')
+    // Git reads ** at the end as everything inside the folder, without the folder itself
+    test('foo/**', '', 'foo/a/b', 'foo')
+    test('[!a]*.log', '', 'b.log', 'a.log')
     // Characters of glob syntax in the folder of the file
     test('*.log', 'app/[id]', 'app/[id]/x.log', 'app/i/x.log')
     test('*.log', 'app/(group)', 'app/(group)/x.log', 'app/group/x.log')
@@ -73,477 +75,294 @@ describe('createMatchPath - globs of globToRelative', () => {
   })
 })
 
-describe('createMatchPath - New Syntax Implementation', () => {
-  describe('Basic Pattern Types', () => {
-    describe('Simple Include Patterns (glob)', () => {
-      it('should include files matching simple patterns', () => {
-        const matchPath = createMatchPath({ globs: ['*.js'] })
+describe('createMatchPath - folders that no glob matches', () => {
+  /** Checks which folders get null, because a glob can include something inside them, and which get false */
+  function test(
+    globs: string[],
+    foldersNull: string[],
+    foldersFalse: string[],
+  ) {
+    for (const rootDir of [null, path.resolve('a (1)/[b]')]) {
+      const matchPath = createMatchPath({ globs, rootDir })
+      const results = [...foldersNull, ...foldersFalse].map(o => [
+        o,
+        matchPath(rootDir ? path.join(rootDir, o) : o, true),
+      ])
+      expect(results, `${globs.join(' ')} with rootDir ${rootDir}`).toEqual([
+        ...foldersNull.map(o => [o, null]),
+        ...foldersFalse.map(o => [o, false]),
+      ])
+    }
+  }
 
-        expect(matchPath('file.js')).toBe(true)
-        expect(matchPath('script.js')).toBe(true)
-        expect(matchPath('src/component.js')).toBe(null)
-        expect(matchPath('file.ts')).toBe(null)
-        expect(matchPath('file.txt')).toBe(null)
-      })
-
-      it('should handle multiple include patterns', () => {
-        const matchPath = createMatchPath({ globs: ['*.js', '*.ts'] })
-
-        expect(matchPath('file.js')).toBe(true)
-        expect(matchPath('script.ts')).toBe(true)
-        expect(matchPath('src/component.js')).toBe(null)
-        expect(matchPath('src/helper.ts')).toBe(null)
-        expect(matchPath('file.txt')).toBe(null)
-      })
-    })
-
-    describe('Negation Patterns (!glob)', () => {
-      it('should exclude files matching negation patterns when already included', () => {
-        const matchPath = createMatchPath({ globs: ['*.js', '!*.test.js'] })
-
-        expect(matchPath('file.js')).toBe(true)
-        expect(matchPath('component.js')).toBe(true)
-        expect(matchPath('file.test.js')).toBe(false)
-        expect(matchPath('component.test.js')).toBe(false)
-        expect(matchPath('file.ts')).toBe(null) // not included by any pattern
-      })
-
-      it('should set include=false when negation pattern matches without prior include', () => {
-        const matchPath = createMatchPath({ globs: ['!*.test.js'] })
-
-        expect(matchPath('file.test.js')).toBe(false)
-        expect(matchPath('component.test.js')).toBe(false)
-        expect(matchPath('file.js')).toBe(null) // no include pattern
-      })
-
-      it('should handle complex negation scenarios', () => {
-        const matchPath = createMatchPath({
-          globs: ['**/*', '!node_modules/**', '!*.log'],
-        })
-
-        expect(matchPath('src/file.js')).toBe(true)
-        expect(matchPath('lib/helper.ts')).toBe(true)
-        expect(matchPath('node_modules/package/index.js')).toBe(false)
-        expect(matchPath('debug.log')).toBe(false)
-        expect(matchPath('src/debug.log')).toBe(true)
-      })
-    })
-
-    describe('Exclude Patterns (^glob)', () => {
-      it('should exclude files when they are already included', () => {
-        const matchPath = createMatchPath({ globs: ['*.js', '^*.test.js'] })
-
-        expect(matchPath('file.js')).toBe(true)
-        expect(matchPath('component.js')).toBe(true)
-        expect(matchPath('file.test.js')).toBe(false) // included by *.js, then excluded by ^*.test.js
-        expect(matchPath('component.test.js')).toBe(false)
-        expect(matchPath('file.ts')).toBe(null) // never included
-      })
-
-      it('should NOT affect files that are not already included', () => {
-        const matchPath = createMatchPath({ globs: ['^*.test.js'] })
-
-        expect(matchPath('file.test.js')).toBe(false) // not included first, so exclude has no effect
-        expect(matchPath('file.js')).toBe(null)
-      })
-
-      it('should work with complex include/exclude scenarios', () => {
-        const matchPath = createMatchPath({
-          globs: ['src/**/*', '^src/test/**', '^src/**/*.spec.js'],
-        })
-
-        expect(matchPath('src/components/Button.js')).toBe(true)
-        expect(matchPath('src/utils/helper.ts')).toBe(true)
-        expect(matchPath('src/test/setup.js')).toBe(false) // excluded by ^src/test/**
-        expect(matchPath('src/components/Button.spec.js')).toBe(false) // excluded by ^src/**/*.spec.js
-        expect(matchPath('lib/helper.js')).toBe(null) // never included
-      })
-    })
-
-    describe('Exclude Negation Patterns (^!glob)', () => {
-      it('should remove exclusion when pattern matches and file was included', () => {
-        const matchPath = createMatchPath({
-          globs: ['src/**/*', '^src/test/**', '^!src/test/important.js'],
-        })
-
-        expect(matchPath('src/components/Button.js')).toBe(true)
-        expect(matchPath('src/test/setup.js')).toBe(false) // excluded by ^src/test/**
-        expect(matchPath('src/test/helper.js')).toBe(false) // excluded by ^src/test/**
-        expect(matchPath('src/test/important.js')).toBe(true) // exclusion removed by ^!src/test/important.js
-      })
-
-      it('should only work when file was previously included', () => {
-        const matchPath = createMatchPath({
-          globs: ['^!src/test/important.js'],
-        })
-
-        expect(matchPath('src/test/important.js')).toBe(null) // never included first
-      })
-
-      it('should handle complex scenarios with multiple exclusions and removals', () => {
-        const matchPath = createMatchPath({
-          globs: [
-            '**/*', // include all
-            '^node_modules/**', // exclude node_modules
-            '^dist/**', // exclude dist
-            '^!dist/important.js', // but include dist/important.js
-            '^!node_modules/keep/**', // but include node_modules/keep/**
-          ],
-        })
-
-        expect(matchPath('src/file.js')).toBe(true)
-        expect(matchPath('node_modules/package/index.js')).toBe(false)
-        expect(matchPath('node_modules/keep/special.js')).toBe(true) // exclusion removed
-        expect(matchPath('dist/bundle.js')).toBe(false)
-        expect(matchPath('dist/important.js')).toBe(true) // exclusion removed
-      })
-    })
+  it('get false if no glob can include anything inside them', () => {
+    test(['*.ts'], [''], ['a', 'a/b'])
+    test(['a/'], [''], ['b', 'a/b'])
+    test(['a/b/*.ts'], ['', 'a', 'a/b'], ['b', 'a/c', 'a/b/c'])
+    test(['/a/b.ts'], ['', 'a'], ['b', 'a/b'])
+    test(['a/*/c/*.ts'], ['', 'a', 'a/x', 'a/x/c'], ['a/x/d', 'a/x/c/d'])
+    test(['a/**/*.ts'], ['', 'a', 'a/b', 'a/b/c'], ['b', 'ab'])
+    test(['**/*.ts'], ['', 'a', 'a/b'], [])
+    test(
+      ['a/*.ts', 'b/**/*.ts', '!c/*.ts'],
+      ['', 'a', 'b', 'b/c'],
+      ['c', 'a/b'],
+    )
   })
 
-  describe('Invalid Syntax', () => {
-    it('should throw error for !^glob patterns', () => {
-      expect(() => {
-        createMatchPath({ globs: ['!^*.js'] })
-      }).toThrow('Invalid glob pattern')
-    })
-
-    it('should throw error for patterns starting with ^^', () => {
-      expect(() => {
-        createMatchPath({ globs: ['^^*.js'] })
-      }).toThrow('Invalid glob pattern')
-    })
-
-    it('should throw error for patterns starting with !!', () => {
-      expect(() => {
-        createMatchPath({ globs: ['!!*.js'] })
-      }).toThrow('Invalid glob pattern')
-    })
+  it('stay open if braces or an extglob of a glob hold a slash', () => {
+    test(['a/b{.ts,/c/d.ts}'], ['', 'a', 'a/b', 'a/b/c'], ['b'])
+    test(['a/@(b|c/d)/*.ts'], ['', 'a', 'a/b', 'a/c/d'], ['b'])
   })
 
-  describe('Pattern Precedence and Order', () => {
-    it('should process patterns in order with later patterns overriding earlier ones', () => {
-      const matchPath = createMatchPath({
-        globs: ['*.js', '!*.test.js', '*.test.js'],
-      })
-
-      // First included by *.js, then excluded by !*.test.js, then included again by *.test.js
-      expect(matchPath('file.test.js')).toBe(true)
-    })
-
-    it('should handle complex precedence with exclude patterns', () => {
-      const matchPath = createMatchPath({
-        globs: [
-          'src/**/*',
-          '^src/test/**',
-          'src/test/keep.js',
-          '^src/test/keep.js',
-        ],
-      })
-
-      expect(matchPath('src/components/Button.js')).toBe(true)
-      expect(matchPath('src/test/setup.js')).toBe(false)
-      expect(matchPath('src/test/keep.js')).toBe(false) // included, then excluded again
-    })
-
-    it('should handle exclude removal patterns correctly', () => {
-      const matchPath = createMatchPath({
-        globs: [
-          '**/*',
-          '^test/**',
-          '^!test/important/**',
-          '^test/important/secret.js',
-        ],
-      })
-
-      expect(matchPath('src/file.js')).toBe(true)
-      expect(matchPath('test/setup.js')).toBe(false) // excluded
-      expect(matchPath('test/important/keep.js')).toBe(true) // exclusion removed
-      expect(matchPath('test/important/secret.js')).toBe(false) // exclusion removed, then excluded again
-    })
+  it('stay open for a glob that matches its own text', () => {
+    test(['(a)/[...b]/*.ts'], ['', '(a)', '(a)/[...b]'], ['a', '(a)/(b)'])
+    test(['(a)/[...b]/c.ts'], ['', '(a)', '(a)/[...b]'], ['a', '(a)/(b)'])
+    test(['a}/b.ts'], ['', 'a}'], ['a', 'c'])
   })
 
-  describe('gitignore-like Behavior Scenarios', () => {
-    it('should handle typical .gitignore patterns', () => {
-      const matchPath = createMatchPath({
-        globs: [
-          '**/*', // include everything
-          '!node_modules/**', // ignore node_modules
-          '!*.log', // ignore log files
-          '!dist/**', // ignore dist
-          'dist/keep.txt', // but keep this specific file
-          '!.env*', // ignore env files
-          '.env.example', // but keep the example
-        ],
-      })
-
-      expect(matchPath('src/index.js')).toBe(true)
-      expect(matchPath('README.md')).toBe(true)
-      expect(matchPath('node_modules/package/index.js')).toBe(false)
-      expect(matchPath('debug.log')).toBe(false)
-      expect(matchPath('dist/bundle.js')).toBe(false)
-      expect(matchPath('dist/keep.txt')).toBe(true)
-      expect(matchPath('.env')).toBe(false)
-      expect(matchPath('.env.local')).toBe(false)
-      expect(matchPath('.env.example')).toBe(true)
-    })
-
-    it('should handle directory vs file patterns correctly', () => {
-      const matchPath = createMatchPath({
-        globs: ['**/*', '!build/**', 'build/important.txt'],
-      })
-
-      expect(matchPath('src/file.js')).toBe(true)
-      expect(matchPath('build/output.js')).toBe(false) // directory pattern excludes all contents
-      expect(matchPath('build/important.txt')).toBe(true) // but this specific file is re-included
-    })
+  it('stay open above each path that a glob includes, for every kind of syntax', () => {
+    const names = [
+      ...['a', '*', '**', '?', '[ab]', '[!a]', 'a*', '**a', '(a)', '{a,b}'],
+      ...['{a/b,c}', '{a,b/**}', '{a,{b,c}/a}', '!(a)', '!(a/b)', '+(a|b)'],
+      ...['@(a/b|c)', '@(a|+(b)/c)', '[(]a[)]'],
+    ]
+    const globs = [...names, ...names.flatMap(a => names.map(b => `${a}/${b}`))]
+    const pathNames = ['a', 'b', 'c', '(a)']
+    let paths = ['']
+    const pathsAll: string[] = []
+    for (let i = 0; i < 4; i++) {
+      paths = paths.flatMap(a => pathNames.map(b => path.posix.join(a, b)))
+      pathsAll.push(...paths)
+    }
+    const included = new Set<string>()
+    const closed: string[] = []
+    for (const glob of globs) {
+      const matchPath = createMatchPath({ globs: [`./${glob}`] })
+      for (const itemPath of pathsAll.filter(o => matchPath(o))) {
+        included.add(glob)
+        closed.push(
+          ...getFoldersAbove(itemPath)
+            .filter(o => matchPath(o, true) === false)
+            .map(o => `${o} for ${itemPath} by ${glob}`),
+        )
+      }
+    }
+    expect(closed).toEqual([])
+    expect(globs.filter(o => !included.has(o))).toEqual([])
   })
 
-  describe('Edge Cases and Error Handling', () => {
-    it('should handle empty glob arrays', () => {
-      const matchPath = createMatchPath({ globs: [] })
+  /** The last one is the folder with the path . from which the relative paths count */
+  function getFoldersAbove(itemPath: string): string[] {
+    const folder = path.posix.dirname(itemPath)
+    return folder === '.' ? [folder] : [folder, ...getFoldersAbove(folder)]
+  }
 
-      expect(matchPath('any-file.js')).toBe(null)
-      expect(matchPath('src/component.ts')).toBe(null)
-      expect(matchPath('src/')).toBe(null)
-      expect(matchPath('src')).toBe(null)
-    })
-
-    it('should handle empty strings in globs', () => {
-      const matchPath = createMatchPath({ globs: [''] })
-
-      expect(matchPath('any-file.js')).toBe(null)
-      expect(matchPath('file.txt')).toBe(null)
-    })
-
-    it('should skip empty globs also with rootDir', () => {
-      const rootDir = path.resolve('root')
-      expect(createMatchPath({ globs: [''], rootDir })(rootDir)).toBe(null)
-      expect(createMatchPath({ globs: ['!'], rootDir })(rootDir)).toBe(null)
-    })
-
-    it('should match under a rootDir whose folders hold characters of glob syntax', () => {
-      const rootDir = path.resolve('a (x86)/[old]/{b}')
-      const matchPath = createMatchPath({ globs: ['**/*.js'], rootDir })
-      expect(matchPath(path.join(rootDir, 'x.js'))).toBe(true)
-      expect(matchPath(path.join(rootDir, 'sub', 'y.js'))).toBe(true)
-      // The brackets of rootDir are no class of characters
-      const matchPathClass = createMatchPath({
-        globs: ['**/*.js'],
-        rootDir: path.resolve('a[bc]'),
-      })
-      expect(matchPathClass(path.resolve('a[bc]/x.js'))).toBe(true)
-      expect(matchPathClass(path.resolve('ab/x.js'))).toBe(null)
-      // A glob that moves up from rootDir keeps the escape of the folder above it
-      const matchPathUp = createMatchPath({
-        globs: ['../other/*.js'],
-        rootDir: path.resolve('a (x86)/sub'),
-      })
-      expect(matchPathUp(path.resolve('a (x86)/other/x.js'))).toBe(true)
-    })
-
-    it('should match a glob with a trailing slash exclusively to a folder', () => {
-      const matchPath = createMatchPath({ globs: ['**/build/'] })
-      expect(matchPath('a/build', true)).toBe(true)
-      expect(matchPath('a/build', false)).toBe(null)
-      expect(matchPath('a/build')).toBe(null)
-      // A glob without the slash matches a folder as well as a file
-      const matchPathAny = createMatchPath({ globs: ['**/node_modules'] })
-      expect(matchPathAny('a/node_modules', true)).toBe(true)
-      expect(matchPathAny('a/node_modules', false)).toBe(true)
-      // With rootDir the glob keeps its trailing slash, which path.resolve drops
-      const rootDir = path.resolve('root')
-      const matchPathRoot = createMatchPath({ globs: ['build/'], rootDir })
-      expect(matchPathRoot(path.join(rootDir, 'build'), true)).toBe(true)
-      expect(matchPathRoot(path.join(rootDir, 'build'), false)).toBe(null)
-    })
-
-    it('should handle only exclude patterns', () => {
-      const matchPath = createMatchPath({ globs: ['^*.test.js'] })
-
-      expect(matchPath('file.test.js')).toBe(false) // no include first
-      expect(matchPath('file.js')).toBe(null)
-    })
-
-    it('should handle only negation patterns', () => {
-      const matchPath = createMatchPath({ globs: ['!*.test.js'] })
-
-      expect(matchPath('file.test.js')).toBe(false)
-      expect(matchPath('file.js')).toBe(null)
-    })
-
-    it('should handle mixed exclude and negation patterns', () => {
-      const matchPath = createMatchPath({
-        globs: ['**/*', '!temp/**', '^cache/**'],
-      })
-
-      expect(matchPath('src/file.js')).toBe(true)
-      expect(matchPath('temp/file.js')).toBe(false) // negated
-      expect(matchPath('cache/file.js')).toBe(false) // excluded
-    })
+  it('get null if the globs only exclude', () => {
+    test(['!a', '^b', '^!c'], ['', 'c', 'd', 'd/e'], ['a', 'b'])
+    test([], ['', 'a'], [])
   })
 
-  describe('Return Value Validation', () => {
-    it('should return true for included files', () => {
-      const matchPath = createMatchPath({ globs: ['*.js'] })
-      expect(matchPath('file.js')).toBe(true)
-      expect(typeof matchPath('file.js')).toBe('boolean')
-    })
-
-    it('TODO: compose name 1', () => {
-      const matchPath = createMatchPath({ globs: ['**/*.js'] })
-      expect(matchPath('file.js')).toBe(true)
-      expect(matchPath('src/file.js')).toBe(true)
-      expect(matchPath('src/')).toBe(null)
-      expect(matchPath('src')).toBe(null)
-      expect(matchPath('dist/')).toBe(null)
-      expect(matchPath('dist')).toBe(null)
-    })
-
-    it('TODO: compose name 2', () => {
-      const matchPath = createMatchPath({ globs: ['**/*.js'] })
-      expect(matchPath('file.js')).toBe(true)
-      expect(matchPath('src/file.js')).toBe(true)
-      expect(matchPath('src')).toBe(null)
-      expect(matchPath('src/')).toBe(null)
-      expect(matchPath('dist/')).toBe(null)
-      expect(matchPath('dist')).toBe(null)
-    })
-
-    it('TODO: compose name 3', () => {
-      const matchPath = createMatchPath({ globs: ['!**', '**/*.js'] })
-      expect(matchPath('file.js')).toBe(true)
-      expect(matchPath('src/file.js')).toBe(true)
-      expect(matchPath('src')).toBe(false)
-      expect(matchPath('src/')).toBe(false)
-      expect(matchPath('dist/')).toBe(false)
-      expect(matchPath('dist')).toBe(false)
-    })
-
-    it('should return false for excluded files', () => {
-      const matchPath = createMatchPath({ globs: ['*.js', '!*.test.js'] })
-      expect(matchPath('file.test.js')).toBe(false)
-      expect(typeof matchPath('file.test.js')).toBe('boolean')
-    })
-
-    it('should return null for unmatched files', () => {
-      const matchPath = createMatchPath({ globs: ['*.js'] })
-      expect(matchPath('file.ts')).toBe(null)
-      expect(matchPath('file.ts')).toBeNull()
-    })
+  it('get null above rootDir, and false beside it', () => {
+    const rootDir = path.resolve('a/b')
+    const matchPath = createMatchPath({ globs: ['*.ts'], rootDir })
+    for (const folder of ['a', '.', path.parse(rootDir).root]) {
+      expect(matchPath(path.resolve(folder), true)).toBeNull()
+    }
+    expect(matchPath(path.resolve('a/c'), true)).toBe(false)
+    expect(matchPath(path.resolve('b'), true)).toBe(false)
   })
 
-  describe('Path Normalization', () => {
-    it('should normalize Windows backslashes in paths', () => {
-      const matchPath = createMatchPath({
-        globs: ['src/**/*.js', '!src/test/**'],
-      })
+  it('get null if the caller does not say that they are folders', () => {
+    const matchPath = createMatchPath({ globs: ['a/*.ts'] })
+    expect(matchPath('b')).toBeNull()
+    expect(matchPath('b', false)).toBeNull()
+    expect(matchPath('b', true)).toBe(false)
+    // A slash at the end says so too
+    expect(matchPath('b/')).toBe(false)
+  })
+})
 
-      expect(matchPath('src\\components\\Button.js')).toBe(true)
-      expect(matchPath('src\\test\\Button.test.js')).toBe(false)
-    })
+describe('createMatchPath - marks', () => {
+  /** Checks which paths the globs include, which they exclude, and about which they say nothing */
+  function test(
+    globs: string[],
+    included: string[],
+    excluded: string[],
+    rest: string[],
+    noCase?: boolean,
+  ) {
+    const matchPath = createMatchPath({ globs, noCase })
+    const results = [...included, ...excluded, ...rest].map(o => [
+      o,
+      matchPath(o),
+    ])
+    expect(results, globs.join(' ')).toEqual([
+      ...included.map(o => [o, true]),
+      ...excluded.map(o => [o, false]),
+      ...rest.map(o => [o, null]),
+    ])
+  }
 
-    it('should normalize backslashes in patterns', () => {
-      const matchPath = createMatchPath({
-        globs: ['src\\**\\*.js', '!src\\test\\**'],
-      })
-
-      expect(matchPath('src/components/Button.js')).toBe(true)
-      expect(matchPath('src/test/Button.test.js')).toBe(false)
-    })
-
-    it('should handle leading slashes correctly', () => {
-      const matchPath = createMatchPath({ globs: ['/src/**/*.js'] })
-
-      expect(matchPath('src/components/Button.js')).toBe(true)
-    })
+  it('a glob without a mark includes', () => {
+    test(['*.js', '*.ts'], ['a.js', 'b.ts'], [], ['a.txt', 'src/a.js'])
   })
 
-  describe('Case Sensitivity', () => {
-    it('should be case sensitive by default', () => {
-      const matchPath = createMatchPath({ globs: ['*.JS'] })
-
-      expect(matchPath('file.JS')).toBe(true)
-      expect(matchPath('file.js')).toBe(null)
-    })
-
-    it('should handle case insensitive matching when noCase is true', () => {
-      const matchPath = createMatchPath({ globs: ['*.JS'], noCase: true })
-
-      expect(matchPath('file.JS')).toBe(true)
-      expect(matchPath('file.js')).toBe(true)
-      expect(matchPath('file.Js')).toBe(true)
-    })
-
-    it('should work with case insensitive exclude patterns', () => {
-      const matchPath = createMatchPath({
-        globs: ['*.js', '^*.TEST.js'],
-        noCase: true,
-      })
-
-      expect(matchPath('file.js')).toBe(true)
-      expect(matchPath('file.test.js')).toBe(false)
-      expect(matchPath('file.TEST.js')).toBe(false)
-      expect(matchPath('file.Test.js')).toBe(false)
-    })
+  it('! excludes, and a later glob overrides an earlier one', () => {
+    test(['!*.js'], [], ['a.js'], ['a.ts'])
+    test(['*.js', '!*.test.js'], ['a.js'], ['a.test.js'], ['a.ts'])
+    test(
+      ['*.js', '!*.test.js', 'a.test.js'],
+      ['a.js', 'a.test.js'],
+      ['b.test.js'],
+      ['a.ts'],
+    )
+    test(['!**', '**/*.js'], ['a.js', 'a/b.js'], ['a', 'a/', 'a.ts'], [])
+    test(
+      ['**/*', '!dist/**', 'dist/keep.txt', '!.env*', '.env.example'],
+      ['a.js', 'src/a.js', 'dist/keep.txt', '.env.example'],
+      ['dist', 'dist/a.js', '.env', '.env.local'],
+      [],
+    )
   })
 
-  describe('MASSIVE TESTS', () => {
-    function test(glob: string, yes: string[], no: string[]) {
-      const match = createMatchPath({ globs: [glob] })
-      yes.forEach(_path => {
-        const result = match(_path)
-        expect(
-          result,
-          `Pattern "${glob}" should match path "${_path}" but got ${result}`,
-        ).toBe(true)
+  it('^ excludes too, and ^! gives back what the globs without ^ say', () => {
+    test(['^*.js'], [], ['a.js'], ['a.ts'])
+    test(['^!*.js'], [], [], ['a.js', 'a.ts'])
+    test(['*.js', '^*.test.js'], ['a.js'], ['a.test.js'], ['a.ts'])
+    test(
+      ['a/*', '!a/b*', '^a/**', '^b', '^!a/*.js', '^!b'],
+      ['a/a.js'],
+      ['a/a.ts', 'a/b.js', 'a/b.ts'],
+      ['b', 'c'],
+    )
+    test(
+      ['**/*', '^a/**', '^!a/b/**', '^a/b/secret.js'],
+      ['c.js', 'a/b/c.js'],
+      ['a/c.js', 'a/b/secret.js'],
+      [],
+    )
+  })
+
+  it('a later glob without ^ overrides ^ too', () => {
+    test(['^a/**', 'a/b', '!a/c'], ['a/b'], ['a/a', 'a/c'], ['b'])
+    test(['^a/**', '!a/c', '^!a/**'], [], ['a/c'], ['a/a'])
+    test(['a/*', '^a/b', 'a/b', '^a/b'], ['a/a'], ['a/b'], [])
+  })
+
+  it('spaces around a glob and its marks do not count', () => {
+    test([' * ', ' ! a ', '^ b', '^ ! c'], ['c', 'd'], ['a', 'b'], ['a/d'])
+  })
+
+  it('an empty glob says nothing', () => {
+    test([], [], [], ['a', 'a/', ''])
+    test(['', ' ', '!', '^', '^!'], [], [], ['a', 'a/', ''])
+    const rootDir = path.resolve('root')
+    const matchPath = createMatchPath({ globs: ['', '!', '^'], rootDir })
+    expect(matchPath(rootDir)).toBeNull()
+  })
+
+  it('noCase concerns every glob', () => {
+    test(['*.JS', '^A*'], ['b.JS', 'b.js'], ['a.JS', 'A.js'], ['b.ts'], true)
+    test(['*.JS', '^A*'], ['b.JS', 'a.JS'], ['A.JS'], ['b.js'], false)
+  })
+})
+
+describe('createMatchPath - rootDir', () => {
+  it('can have folders whose names hold characters of glob syntax', () => {
+    for (const dir of ['a (x86)/[old]/{b}', ' a|b "c"/+(d)/!e/^f/*?']) {
+      const rootDir = path.resolve(dir)
+      const matchPath = createMatchPath({
+        globs: ['**/*.js', '(app)/[...id]/a.ts'],
+        rootDir,
       })
-      no.forEach(_path => {
-        const result = match(_path)
-        expect(
-          result,
-          `Pattern "${glob}" should NOT match path "${_path}" but got ${result}`,
-        ).toBeNull()
-      })
+      for (const name of ['x.js', 'sub/y.js', '(app)/[...id]/a.ts']) {
+        expect(matchPath(path.join(rootDir, name)), name).toBe(true)
+      }
+    }
+    // The brackets of rootDir are no class of characters
+    const rootDir = path.resolve('a[bc]')
+    const matchPath = createMatchPath({ globs: ['**'], rootDir })
+    expect(matchPath(path.resolve('a[bc]/x.js'))).toBe(true)
+    expect(matchPath(path.resolve('ab/x.js'))).toBeNull()
+  })
+
+  it('can be relative, and a glob can lead out of it', () => {
+    const matchPath = createMatchPath({
+      globs: ['../(other)/*.js', 'c/../b.js'],
+      rootDir: 'a (x86)/sub',
+    })
+    expect(matchPath(path.resolve('a (x86)/(other)/x.js'))).toBe(true)
+    expect(matchPath(path.resolve('a (x86)/sub/b.js'))).toBe(true)
+    expect(matchPath(path.resolve('a (x86)/sub/x.js'))).toBeNull()
+    expect(matchPath('b.js')).toBeNull()
+  })
+
+  it('can be the root folder of the drive', () => {
+    const { root } = path.parse(process.cwd())
+    const matchPath = createMatchPath({ globs: ['**/*.js'], rootDir: root })
+    expect(matchPath(path.join(root, 'x.js'))).toBe(true)
+    expect(matchPath(path.join(root, 'sub', 'x.js'))).toBe(true)
+    expect(matchPath(root, true)).toBeNull()
+    expect(createMatchPath({ globs: ['**'], rootDir: root })(root)).toBe(true)
+  })
+
+  it('a glob with a slash at the end matches only folders, also without rootDir', () => {
+    for (const rootDir of [null, path.resolve('root')]) {
+      const matchPath = createMatchPath({ globs: ['**/a/', '**/b'], rootDir })
+      const pathA = path.join(rootDir ?? '', 'x/a')
+      expect(matchPath(pathA, true)).toBe(true)
+      expect(matchPath(pathA, false)).toBeNull()
+      expect(matchPath(pathA)).toBeNull()
+      // A slash at the end of the path says too that it is a folder
+      expect(matchPath(`${pathA}/`)).toBe(true)
+      expect(matchPath(`${pathA}/`, true)).toBe(true)
+      const pathB = path.join(rootDir ?? '', 'x/b')
+      for (const isDirectory of [true, false, null]) {
+        expect(matchPath(pathB, isDirectory)).toBe(true)
+        expect(matchPath(`${pathB}/`, isDirectory)).toBe(true)
+      }
+    }
+  })
+})
+
+describe('createMatchPath - one glob', () => {
+  describe('matches these paths, and gives null for the others', () => {
+    function test(
+      glob: string,
+      matched: string[],
+      others: string[],
+      noCase?: boolean,
+    ) {
+      const matchPath = createMatchPath({ globs: [glob], noCase })
+      const results = [...matched, ...others].map(o => [o, matchPath(o)])
+      expect(results, `${glob} with noCase ${noCase}`).toEqual([
+        ...matched.map(o => [o, true]),
+        ...others.map(o => [o, null]),
+      ])
     }
 
-    it('single * patterns', () => {
+    it('one star', () => {
       test('*', ['a', 'b', '1', 'x.js', 'test'], ['a/b', 'x/y', ''])
       test('*.js', ['a.js', 'x.js', '1.js'], ['a.ts', 'a', 'a.js/b'])
-      test('*.ts', ['a.ts', 'x.ts', '1.ts'], ['a.js', 'a', 'a.ts/b'])
       test('*a', ['a', 'ba', 'xa', '123a'], ['ab', 'a/b', ''])
       test('a*', ['a', 'ab', 'aaa', 'a123'], ['ba', 'a/b', ''])
       test('*a*', ['a', 'ab', 'ba', 'xax', '123a456'], ['b', 'x', ''])
-      test('test*', ['test', 'testing', 'test123'], ['tes', 'atest', 'test/a'])
-      test('*test', ['test', 'atest', '123test'], ['testing', 'test/a', ''])
-      test(
-        '*test*',
-        ['test', 'atest', 'testing', 'xtest123'],
-        ['tes', 'est', ''],
-      )
       test('a/*', ['a/b', 'a/x', 'a/1'], ['a', 'b', 'a/b/c'])
       test('*/b', ['a/b', 'x/b', '1/b'], ['b', 'a', 'a/b/c'])
       test('*/*/c', ['a/b/c', 'x/y/c', '1/2/c'], ['a/c', 'c', 'a/b/c/d'])
       test('a/*/c', ['a/b/c', 'a/x/c', 'a/1/c'], ['a/c', 'b/c', 'a/b/c/d'])
       test('*/*', ['a/b', 'x/y', '1/2'], ['a', 'a/b/c'])
       test('*/*/*', ['a/b/c', 'x/y/z', '1/2/3'], ['a/b', 'a/b/c/d'])
-      test(
-        '*config*',
-        ['config', 'myconfig', 'app.config.js', 'configure'],
-        ['src/config'],
-      )
-      test(
-        '*test*',
-        ['test', 'mytest', 'component.test.js', 'testing'],
-        ['src/test'],
-      )
-      test(
-        '*index*',
-        ['index', 'index.js', 'main.index.ts'],
-        ['idx', 'src/index'],
-      )
     })
 
-    it('double ** patterns', () => {
+    it('names that start with a dot match like others', () => {
+      test('*', ['.a', '...a'], ['.a/b', '.', '..'])
+      test('**/*.js', ['.a.js', '.a/.b/c.js'], ['.a'])
+      test('?a', ['.a'], ['a'])
+    })
+
+    it('two stars as a name', () => {
       test('**', ['a', 'a/b', 'a/b/c', 'x/y/z/w'], [])
       test('**/*', ['a', 'a/b', 'a/b/c', 'x/y/z/w'], [])
       test('**/a', ['a', 'x/a', 'x/y/a', '1/2/3/a'], ['b', 'a/b', 'xa'])
@@ -554,90 +373,11 @@ describe('createMatchPath - New Syntax Implementation', () => {
         ['', 'x'],
       )
       test('**/*.js', ['a.js', 'x/a.js', 'x/y/z.js'], ['a.ts', 'a', 'x/a'])
-      test('**/*.ts', ['a.ts', 'x/a.ts', 'x/y/z.ts'], ['a.js', 'a', 'x/a'])
-      test(
-        '**/*.json',
-        ['a.json', 'x/a.json', 'x/y/z.json'],
-        ['a.js', 'a', 'x/a'],
-      )
-      test('**/a.js', ['a.js', 'x/a.js', 'x/y/a.js'], ['a.ts', 'b.js', 'a'])
-      test(
-        '**/test.js',
-        ['test.js', 'x/test.js', 'x/y/test.js'],
-        ['test.ts', 'a.js', 'test'],
-      )
-      test(
-        '**/config',
-        ['config', 'src/config', 'a/b/config'],
-        ['configs', 'config/a'],
-      )
-      test(
-        '**/cli.ts',
-        ['cli.ts', 'src/cli.ts', 'a/b/cli.ts'],
-        ['cli.js', 'cli'],
-      )
-      test(
-        '**/test/**',
-        ['test/a', 'src/test/a', 'a/test/b/c', 'test'],
-        ['testing/a'],
-      )
-      test(
-        '**/*config*',
-        ['config', 'src/myconfig', 'a/b.config.js'],
-        ['src/other'],
-      )
-      test(
-        '**/package.json',
-        ['package.json', 'src/package.json'],
-        ['package.lock'],
-      )
       test('**/', ['src/', 'a/b/'], ['src', 'a/b', 'file.js', 'src/file.js'])
-      test('**/README.md', ['README.md', 'docs/README.md'], ['readme.md'])
-      test(
-        '**/node_modules',
-        ['node_modules', 'src/node_modules'],
-        ['node_module'],
-      )
     })
 
-    it('patterns without * or **', () => {
-      test('config', ['config'], ['configs', 'src/config', 'myconfig'])
-      test('test', ['test'], ['testing', 'src/test', 'mytest'])
-      test('src', ['src'], ['source', 'src/file', 'lib/src'])
-      test(
-        'package.json',
-        ['package.json'],
-        ['src/package.json', 'package.lock'],
-      )
-      test('index.js', ['index.js'], ['src/index.js', 'main.js'])
-      test('README.md', ['README.md'], ['src/README.md', 'readme.md'])
-      test(
-        'tsconfig.json',
-        ['tsconfig.json'],
-        ['src/tsconfig.json', 'config.json'],
-      )
-      test(
-        'node_modules',
-        ['node_modules'],
-        ['src/node_modules', 'node_module'],
-      )
-      test(
-        'src/config',
-        ['src/config'],
-        ['config', 'src/configs', 'lib/config'],
-      )
-      test(
-        'test/setup.js',
-        ['test/setup.js'],
-        ['setup.js', 'src/test/setup.js'],
-      )
-      test('lib/index.ts', ['lib/index.ts'], ['index.ts', 'src/lib/index.ts'])
-      test(
-        'docs/api/readme.md',
-        ['docs/api/readme.md'],
-        ['readme.md', 'docs/readme.md'],
-      )
-      test('a', ['a'], ['b', 'a/b', ''])
+    it('no wildcard', () => {
+      test('a', ['a'], ['b', 'a/b', '', 'aa'])
       test('a/b', ['a/b'], ['a', 'a/b/c'])
       test('a/b/c', ['a/b/c'], ['a/b', 'a/b/c/d'])
       test('file.txt', ['file.txt'], ['file.js', 'src/file.txt'])
@@ -649,7 +389,7 @@ describe('createMatchPath - New Syntax Implementation', () => {
       test('.env', ['.env'], ['env', 'src/.env', '.env.local'])
     })
 
-    it('mixed * and ** - TONS OF TESTS', () => {
+    it('one and two stars together', () => {
       test('*/**.js', ['a/b.js'], ['a.js', 'a/b', 'x/y/z.js'])
       test('**/*.js', ['a.js', 'x/y.js'], ['a', 'a/b'])
       test('*/**/a', ['x/a', 'x/y/a', '1/2/a'], ['a', 'x/a/b'])
@@ -673,11 +413,6 @@ describe('createMatchPath - New Syntax Implementation', () => {
         '*/a/b/**',
         ['x/a/b/c', '1/a/b/2', 'src/a/b/file'],
         ['a/b/c', 'x/b/c'],
-      )
-      test(
-        '**/*/b/*',
-        ['x/y/b/c', '1/2/b/3', 'src/lib/b/file', 'x/b/c'],
-        ['x/y/b'],
       )
       test(
         '**/*/b/*',
@@ -716,124 +451,9 @@ describe('createMatchPath - New Syntax Implementation', () => {
       )
       test('**/*a*/*', ['xa/b', 'x/ya/b', 'x/y/za/b', 'a/b'], ['x/a'])
       test('*/*a*/**', ['x/ya/b', 'x/ya/b/c', '1/2a/3/4', 'x/a/b'], ['ya/b'])
-      test(
-        '**/*test*/*',
-        ['xtest/a', 'x/ytest/a', 'x/y/ztest/a', 'test/a'],
-        ['x/test'],
-      )
-      test(
-        '*/*test*/**',
-        ['x/ytest/a', 'x/ytest/a/b', '1/2test/3/4', 'x/test/a'],
-        ['ytest/a'],
-      )
-      test(
-        '*/src/**/*.js',
-        ['a/src/b.js', 'x/src/y/z.js', '1/src/2/3.js'],
-        ['src/a.js', 'a/lib/b.js'],
-      )
-      test(
-        '**/src/*/*.js',
-        ['x/y/src/a/z.js', '1/src/3/2.js'],
-        ['a/src/b.js', 'src/a.js', 'x/src.js'],
-      )
-      test(
-        '*/lib/**/test',
-        ['a/lib/test', 'x/lib/y/test', '1/lib/2/3/test'],
-        ['lib/test', 'a/test'],
-      )
-      test(
-        '**/lib/*/test',
-        ['a/lib/b/test', 'x/y/lib/z/test', '1/lib/2/test', 'lib/a/test'],
-        ['x/lib/test'],
-      )
-      test(
-        '*/node_modules/**',
-        ['a/node_modules/b', 'x/node_modules/y/z'],
-        ['node_modules/a', 'a/lib/b'],
-      )
-      test(
-        '**/node_modules/*',
-        ['a/node_modules/b', 'x/y/node_modules/z', 'node_modules/a'],
-        ['x/node_modules'],
-      )
-      test(
-        '*/dist/**/*.js',
-        ['a/dist/b.js', 'x/dist/y/z.js'],
-        ['dist/a.js', 'a/build/b.js'],
-      )
-      test(
-        '**/dist/*.js',
-        ['a/dist/b.js', 'x/y/dist/z.js', 'dist/a.js'],
-        ['x/dist.js'],
-      )
-      test(
-        '*/build/**/*.json',
-        ['a/build/b.json', 'x/build/y/z.json'],
-        ['build/a.json', 'a/dist/b.json'],
-      )
-      test(
-        '**/build/*.json',
-        ['a/build/b.json', 'x/y/build/z.json', 'build/a.json'],
-        ['x/build.json'],
-      )
-      test(
-        '*/public/**/*.css',
-        ['a/public/b.css', 'x/public/y/z.css'],
-        ['public/a.css', 'a/static/b.css'],
-      )
-      test(
-        '**/public/*.css',
-        ['a/public/b.css', 'x/y/public/z.css', 'public/a.css'],
-        ['x/public.css'],
-      )
-      test(
-        '*/assets/**/*.png',
-        ['a/assets/b.png', 'x/assets/y/z.png'],
-        ['assets/a.png', 'a/images/b.png'],
-      )
-      test(
-        '**/assets/*.png',
-        ['a/assets/b.png', 'x/y/assets/z.png', 'assets/a.png'],
-        ['x/assets.png'],
-      )
-      test(
-        '**/*config*/*',
-        ['myconfig/a', 'x/appconfig/b', 'x/y/webpack.config/c', 'config/a'],
-        ['x/config'],
-      )
-      test(
-        '*/*config*/**',
-        [
-          'x/myconfig/a',
-          'x/appconfig/a/b',
-          '1/webpack.config/c/d',
-          'x/config/a',
-        ],
-        ['myconfig/a'],
-      )
-      test(
-        '*/test/**/*.spec.js',
-        ['a/test/b.spec.js', 'x/test/y/z.spec.js'],
-        ['test/a.spec.js', 'a/spec/b.js'],
-      )
-      test(
-        '**/test/*.spec.js',
-        ['a/test/b.spec.js', 'x/y/test/z.spec.js', 'test/a.spec.js'],
-        ['x/test.spec.js'],
-      )
-      test(
-        '*/components/**/*.tsx',
-        ['a/components/b.tsx', 'x/components/y/z.tsx'],
-        ['components/a.tsx', 'a/src/b.tsx'],
-      )
-      test(
-        '**/components/*.tsx',
-        ['a/components/b.tsx', 'x/y/components/z.tsx', 'components/a.tsx'],
-        ['x/components.tsx'],
-      )
     })
 
-    it('special chars', () => {
+    it('characters without a meaning', () => {
       test('a-b', ['a-b'], ['ab', 'a_b', 'a/b'])
       test('a_b', ['a_b'], ['ab', 'a-b', 'a/b'])
       test('a.b', ['a.b'], ['ab', 'a_b', 'a/b'])
@@ -845,9 +465,31 @@ describe('createMatchPath - New Syntax Implementation', () => {
       test('a&b', ['a&b'], ['ab', 'a_b', 'a/b'])
       test('a+b', ['a+b'], ['ab', 'a_b', 'a/b'])
       test('a=b', ['a=b'], ['ab', 'a_b', 'a/b'])
-      test('a(b)', ['a(b)', 'ab'], ['a_b', 'a/b'])
       test('a[b]', ['a[b]', 'ab'], ['a_b', 'a/b'])
       test('a{b}', ['a{b}'], ['ab', 'a_b', 'a/b'])
+      test('a"b"', ['a"b"'], ['a_b', 'a/b'])
+      test('c++', ['c++'], ['c+', 'c+++', 'c'])
+      test('a$$', ['a$$'], ['a$', 'a'])
+      test('{+a,+b}.ts', ['+a.ts', '+b.ts'], ['a.ts', '.ts'])
+      test('[ab]+c', ['a+c', 'b+c'], ['aac', 'ac'])
+    })
+
+    it('parentheses match themselves, except in a list with | and after one of ? * + @ !', () => {
+      test('a(b)', ['a(b)'], ['ab', 'a_b', 'a/b'])
+      test('(app)/**', ['(app)', '(app)/a', '(app)/a/b'], ['app/a', 'a'])
+      test('(a)/(b)/*.ts', ['(a)/(b)/c.ts'], ['a/b/c.ts', '(a)/b/c.ts'])
+      test('a (1)*', ['a (1)', 'a (1).txt'], ['a 1'])
+      test('*.(js|ts)', ['a.js', 'a.ts'], ['a.(js)', 'a.jsts'])
+      test('?(a)b', ['ab', 'b'], ['(a)b', 'aab'])
+      test('*(a)b', ['ab', 'b', 'aab'], ['(a)b'])
+      test('+(a|b)c', ['ac', 'abc'], ['c', '(a)c'])
+      test('@(a|b)c', ['ac', 'bc'], ['c', 'abc'])
+      test('x!(a)', ['x', 'xb'], ['xa'])
+    })
+
+    it('a glob without a wildcard matches the path of the same text', () => {
+      test('a/[...b]/(c)/{d,e}.ts', ['a/[...b]/(c)/{d,e}.ts'], ['a/b'])
+      test('+(a)b', ['+(a)b', 'ab'], ['b'])
     })
 
     it('unicode', () => {
@@ -893,9 +535,13 @@ describe('createMatchPath - New Syntax Implementation', () => {
         ['file0.js', 'file5.js', 'file9.js'],
         ['file.js', 'file10.js'],
       )
-      test('[!abc]', ['a', 'b', 'c'], ['d', 'e', 'x']) // ! is NOT negation in picomatch
-      test('[^abc]', ['d', 'e', 'x'], ['a', 'b', 'c']) // ^ IS negation in picomatch
+      test('[!abc]', ['d', 'e', '!'], ['a', 'b', 'c', '/'])
+      test('[^abc]', ['d', 'e', '^'], ['a', 'b', 'c', '/'])
       test('[a-z][0-9]', ['a1', 'b2', 'z9'], ['aa', '11', 'A1'])
+      test('[[:digit:]]', ['5'], ['d', ':'])
+      // A class of one character is the way to match a special character itself
+      test('[*][(]a[)]', ['*(a)'], ['b(a)', '*a'])
+      test('[[]*[]][{][}]', ['[]{}', '[a]{}'], ['a', '[a]'])
     })
 
     it('question mark', () => {
@@ -913,11 +559,11 @@ describe('createMatchPath - New Syntax Implementation', () => {
       test('test?.ts', ['test1.ts', 'testa.ts'], ['test.ts', 'test10.ts'])
     })
 
-    it('directories', () => {
+    it('a slash at the start and at the end', () => {
+      test('/a/*.js', ['a/x.js'], ['x.js', 'b/a/x.js'])
       test('*/', ['src/', 'test/', 'lib/'], ['src', 'file.js'])
       test('**/', ['src/', 'test/lib/', 'a/b/c/'], ['src', 'file.js'])
-      test('src/', ['src/'], ['src', 'lib/'])
-      test('test/', ['test/'], ['test', 'src/'])
+      test('src/', ['src/'], ['src'])
       test('a/b/', ['a/b/'], ['a/b', 'a/b/c'])
       test(
         '**/test/',
@@ -945,7 +591,8 @@ describe('createMatchPath - New Syntax Implementation', () => {
         ['a/b/c/d/e/f/g'],
         ['a/b/c/d/e/f', 'a/b/c/d/e/f/g/h'],
       )
-      test('**/**/**/**', ['a', 'a/b', 'a/b/c/d/e'], [''])
+      // The empty path is the folder from which the paths count
+      test('**/**/**/**', ['', 'a', 'a/b', 'a/b/c/d/e'], [])
       test(
         'a/b/c/d/e/f/g/h/i/j',
         ['a/b/c/d/e/f/g/h/i/j'],
@@ -960,90 +607,15 @@ describe('createMatchPath - New Syntax Implementation', () => {
       test('.', ['.'], ['..', 'a', './a'])
       test('..', ['..'], ['.', '...', '../a'])
       test('...', ['...'], ['..', '....'])
-      test('a', ['a'], ['b', 'a/b'])
-      test('aa', ['aa'], ['a', 'aaa', 'a/a'])
-      test('1', ['1'], ['2', '11', 'a'])
-      test('123', ['123'], ['12', '1234'])
     })
 
-    function tc(glob: string, noCase: boolean, yes: string[], no: string[]) {
-      const m = createMatchPath({ globs: [glob], noCase })
-      yes.forEach(p => expect(m(p)).toBe(true))
-      no.forEach(p => expect(m(p)).toBeNull())
-    }
-
-    it('case sensitivity', () => {
-      tc('Test', false, ['Test'], ['test', 'TEST'])
-      tc('Test', true, ['Test', 'test', 'TEST', 'tEsT'], ['Testing'])
-      tc('*.JS', false, ['a.JS', 'b.JS'], ['a.js', 'a.Js'])
-      tc('*.JS', true, ['a.JS', 'a.js', 'a.Js', 'a.jS'], ['a.ts'])
-      tc('**/Config', false, ['Config', 'src/Config'], ['config', 'src/config'])
-      tc(
-        '**/Config',
-        true,
-        ['Config', 'config', 'src/Config', 'src/config'],
-        ['configuration'],
-      )
-      tc('README', false, ['README'], ['readme', 'Readme'])
-      tc('README', true, ['README', 'readme', 'Readme', 'rEaDmE'], ['READ'])
-    })
-
-    function tm(globs: string[], yes: string[], no: string[], nulls: string[]) {
-      const m = createMatchPath({ globs })
-      yes.forEach(p => expect(m(p)).toBe(true))
-      no.forEach(p => expect(m(p)).toBe(false))
-      nulls.forEach(p => expect(m(p)).toBe(null))
-    }
-
-    it('negation patterns', () => {
-      tm(
-        ['**/*.js', '!**/*.test.js'],
-        ['a.js', 'src/a.js'],
-        ['a.test.js', 'src/a.test.js'],
-        ['a.ts'],
-      )
-      tm(
-        ['**/*', '!**/node_modules/**'],
-        ['src/a.js'],
-        ['node_modules/a.js'],
-        [],
-      )
-      tm(
-        ['**/*', '!**/*.log'],
-        ['a.js', 'src/a.js'],
-        ['a.log', 'src/a.log'],
-        [],
-      )
-      tm(['*.js', '!a.js'], ['b.js', 'c.js'], ['a.js'], ['a.ts'])
-      tm(
-        ['**/*', '!test/**', 'test/keep.js'],
-        ['src/a.js', 'test/keep.js'],
-        ['test/a.js'],
-        [],
-      )
-    })
-
-    it('exclude patterns', () => {
-      tm(['*.js', '^*.test.js'], ['a.js'], ['a.test.js'], ['a.ts'])
-      tm(['**/*', '^**/dist/**'], ['src/a.js'], ['dist/a.js'], [])
-      tm(
-        ['**/*', '^**/node_modules/**', '^!**/node_modules/keep/**'],
-        ['src/a.js', 'node_modules/keep/a.js'],
-        ['node_modules/a.js'],
-        [],
-      )
-    })
-
-    it('multiple globs', () => {
-      tm(['*.js', '*.ts'], ['a.js', 'b.ts'], [], ['a.txt'])
-      tm(['src/*', 'lib/*'], ['src/a', 'lib/b'], [], ['test/c'])
-      tm(
-        ['**/*.js', '**/*.ts', '**/*.json'],
-        ['a.js', 'b.ts', 'c.json'],
-        [],
-        ['d.txt'],
-      )
-      tm(['**/test/**', '**/spec/**'], ['test/a', 'spec/b'], [], ['src/c'])
+    it('capital and small letters, with noCase and without it', () => {
+      test('Test', ['Test'], ['test', 'TEST'], false)
+      test('Test', ['Test', 'test', 'TEST', 'tEsT'], ['Testing'], true)
+      test('**/A', ['A', 'b/A'], ['a', 'b/a'], false)
+      test('**/A', ['A', 'a', 'B/A', 'b/a'], ['ab'], true)
+      // The path with the text of the glob
+      test('(A)/[...b].ts', ['(a)/[...B].TS'], ['a/b.ts'], true)
     })
   })
 })

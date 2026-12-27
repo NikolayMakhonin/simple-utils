@@ -1,4 +1,5 @@
 export * from './createMatchPath'
+export * from './escapeGlob'
 export * from './globGitIgnoreToPicomatch'
 export * from './globToRelative'
 export * from './loadGlobs'

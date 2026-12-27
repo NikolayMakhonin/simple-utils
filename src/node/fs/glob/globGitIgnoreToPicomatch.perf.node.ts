@@ -72,8 +72,8 @@ describe('globGitIgnoreToPicomatch perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [82443 +/- 9056, 58417 +/- 3358, 91468 +/- 3073, 93160 +/- 3976, 193256 +/- 6565,
-    // 185996 +/- 5865, 218911 +/- 7159, 257890 +/- 8564]
+    // cycles.absoluteDiff: [91019 +/- 22666, 80981 +/- 16495, 98483 +/- 28132, 101543 +/- 24936, 182978 +/- 46334,
+    // 177976 +/- 45632, 202659 +/- 55919, 244037 +/- 61156]
     // gc.allocatedBytes.absoluteDiff: [8000 +/- 0, 5600 +/- 0, 8800 +/- 0, 8800 +/- 0, 19552 +/- 0, 27200 +/- 0,
     // 26400 +/- 0, 40800 +/- 0]
   })

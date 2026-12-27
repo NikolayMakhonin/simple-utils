@@ -1,11 +1,6 @@
 import * as path from 'path'
 import type { FsStats } from 'src/node/fs/fsStats'
 
-// TODO: write doc comments
-export function getDrive(path: string): string {
-  return /^[/\\]?[^/\\]*/.exec(path)![0]
-}
-
 /**
  * The numbers dev and ino of the stats as one text. It is the same for all paths that lead to one file or folder, also
  * for the hard links of a file.

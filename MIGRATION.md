@@ -355,7 +355,7 @@ handlePath: ({ path }) =>
 
 ### `createMatchPath`
 
-If you pass `rootDir`, a glob that ends with a slash, such as `build/`, matches only folders. Version 5 ignored the slash, so this glob matched files too. The function that `createMatchPath` returns now has a second argument, which tells whether the path is a folder. Without this argument, a glob with a slash at the end matches nothing. So pass the argument, or remove the slash from the glob:
+If you pass `rootDir`, a glob that ends with a slash, such as `build/`, matches only folders. Version 5 ignored the slash, so this glob matched files too. The function that `createMatchPath` returns now has a second argument, which tells whether the path is a folder. Without this argument, a glob with a slash at the end matches only a path that ends with a slash too. So pass the argument, or remove the slash from the glob:
 
 ```ts
 const matchPath = createMatchPath({ globs: ['build/'], rootDir })
@@ -364,14 +364,43 @@ matchPath(path, isDirectory)
 
 If you give this function to `walkPaths` as its option `matchPath`, `walkPaths` passes the second argument itself. If you put a function of your own between them, pass both arguments on.
 
+For some folders, the result is now `false`, while version 5 gave `null`. This happens if your globs include some paths, but none of these paths can lie inside the folder. So `walkPaths` need not enter it. The function takes a path for a folder if the second argument is `true`. Without this argument, it does so if the path ends with a slash. If your own code takes `null` as included, for example by `matchPath(path, isDirectory) ?? true`, it now leaves out these folders. Then start your list with the glob `**`. It includes every path inside `rootDir` that no later glob excludes:
+
+```ts
+const matchPath = createMatchPath({ globs: ['**', '!dist', 'dist/keep'], rootDir })
+```
+
+Three kinds of globs match other paths than in version 5:
+
+- Parentheses in a name match themselves, so `src/(app)/**` matches the folder `(app)`. In version 5 it matched the folder `app`. If you need that folder, remove the parentheses. A list of variants, such as `*.(js|ts)`, works as before.
+- `[!a]` matches every character except `a`, as in git and in shells. In version 5 it matched `a` and `!`. If you need the old meaning, write `[a!]`.
+- A `+` after `]`, `}`, or `)` matches itself, so `[0-9]+` matches `5+`. In version 5 it meant one or more, so `[0-9]+` matched `5` and `55`. Write `+([0-9])` instead.
+
+The last two also concern the lines of a file that `loadGlobs` reads. But `+([0-9])` does not work in such a line, because git has no such syntax. Pass the glob with `valueType: 'pattern'` instead.
+
 ### `loadGlobs`, `globGitIgnoreToPicomatch`, `globToRelative`
 
-These functions convert the lines of a file such as `.gitignore`. In `loadGlobs` this concerns only globs with `valueType: 'file-contains-patterns'`. Two kinds of lines now match the same paths as in git, while version 5 matched more:
+These functions convert the lines of a file such as `.gitignore`. In `loadGlobs` this concerns only globs with `valueType: 'file-contains-patterns'`. Three kinds of lines now match the same paths as in git, while version 5 matched other paths:
 
 - A line with a slash at the start or in the middle, such as `/build` or `src/generated`, matches only this path, counted from the folder of the file. In version 5 `src/generated` also matched in every subfolder, and so did `/build` if the file itself was in a subfolder. If the line must match in every folder, write `**/build` or `**/src/generated`.
-- `{`, `}`, `(`, `)`, and `|` are ordinary characters. In version 5 the line `*.{js,ts}` matched both extensions. Write the two lines `*.js` and `*.ts` instead.
+- `{`, `}`, `(`, `)`, `|`, and `"` are ordinary characters. In version 5 the line `*.{js,ts}` matched both extensions, and the line `"my folder"` matched `my folder`. Write the two lines `*.js` and `*.ts` instead, and remove the quotes.
+- A line that ends with `/**`, such as `dist/**`, matches everything inside the folder, but not the folder itself. In version 5 it matched the folder too. If the folder itself must match, add the line `/dist/`.
 
 `globToRelative(glob, relativePath)` now converts the line itself, also if `relativePath` is empty. So pass the line as it stands in the file. If you call `globGitIgnoreToPicomatch` before `globToRelative`, remove this call.
+
+### `loadGlobs`
+
+The globs in the result have the same order as your list. Version 5 put the globs of all files behind the other globs. For `createMatchPath`, a later glob overrides an earlier one. So if a file with ignored paths stands before a glob such as `**` in your list, this glob now includes the ignored paths again. Put the file behind such globs:
+
+```ts
+loadGlobs({
+  rootDir,
+  globs: [
+    { value: '**', valueType: 'pattern', exclude: false },
+    { value: '.gitignore', valueType: 'file-contains-patterns', exclude: true },
+  ],
+})
+```
 
 ### `FileStorage`, `FileStatStorage`
 

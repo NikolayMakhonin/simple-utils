@@ -5,6 +5,6 @@ describe('globToRelative', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./globToRelative.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(421)
+    ).toBeLessThanOrEqual(456)
   })
 })

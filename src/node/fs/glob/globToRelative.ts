@@ -1,5 +1,6 @@
 import * as path from 'path'
 import { pathNormalize } from 'src/node/fs/pathNormalize'
+import { escapeGlob } from './escapeGlob'
 import { globGitIgnoreToPicomatch } from './globGitIgnoreToPicomatch'
 
 /**
@@ -8,12 +9,12 @@ import { globGitIgnoreToPicomatch } from './globGitIgnoreToPicomatch'
  * folders as git does by the line, but not what lies inside a folder that it matches.
  * A character that a backslash escapes in the line matches literally, and so does a character of glob syntax in
  * relativePath, such as the parentheses of (group).
- * A ^ at the start of the line, by which createMatchPath excludes paths, stays at the start of the glob.
- * Some lines give a wrong glob, because createMatchPath takes a ! or ^ at the start for its own marks, and every
- * backslash for a slash:
- * - every line, if relativePath starts with ! or ^
- * - a line such as /!name or /^name, if relativePath is empty
- * - a line with an escaped backslash, with a backslash at its end, or with a backslash inside a class, such as [\]]
+ * Three kinds of lines have another meaning than in git:
+ * - A ^ at the start of the line stays at the start of the glob, where createMatchPath reads it as its mark
+ * - The names . and .. in the line lead from the folder of the file, as in ./build, while git matches nothing by it
+ * - A class such as [id] matches the characters i and d, as in git, but also the text [id] itself
+ * Some lines give a wrong glob: a line with an escaped backslash, with a backslash at its end, or with a backslash
+ * inside a class, such as [\]]. For a line with a [ or ] that has no pair, createMatchPath throws, while git accepts it
  */
 export function globToRelative(glob: string, relativePath: string): string {
   const exclude = glob.startsWith('^')
@@ -24,15 +25,19 @@ export function globToRelative(glob: string, relativePath: string): string {
   }
   // A backslash of a .gitignore line escapes the next character
   pattern = pattern.replace(ESCAPED_CHARACTER, (_match, character: string) =>
-    character.replace(GLOB_SYNTAX, '[$&]'),
+    escapeGlob(character),
   )
 
   // The function globGitIgnoreToPicomatch gives a glob relative to the folder
   // of the .gitignore file, so the path of that folder goes in front of it
   if (relativePath) {
-    pattern = `${pathNormalize(relativePath).replace(GLOB_SYNTAX, '[$&]')}/${pattern}`
+    pattern = `${escapeGlob(pathNormalize(relativePath))}/${pattern}`
   }
   pattern = pathNormalize(path.normalize(pattern))
+  // At the start of a glob, createMatchPath reads these two characters as its marks
+  if (pattern.startsWith('!') || pattern.startsWith('^')) {
+    pattern = `./${pattern}`
+  }
 
   if (negative) {
     pattern = `!${pattern}`
@@ -43,10 +48,5 @@ export function globToRelative(glob: string, relativePath: string): string {
   return pattern
 }
 
-// The characters that have a meaning in a glob of picomatch, without !, +, and @. Inside a glob, these three have a
-// meaning only before a (, and the function above turns every ( into a class.
-// A class of one character, such as [(], matches the character itself. A backslash would do this too, but
-// createMatchPath would turn it into a slash
-const GLOB_SYNTAX = /[*?[\](){}|]/gu
 // A backslash and the character after it, which the backslash escapes
 const ESCAPED_CHARACTER = /\\(?<character>.)/gu

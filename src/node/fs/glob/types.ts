@@ -1,7 +1,9 @@
 /**
- * Tells whether to include a path. With true, the caller should include it, and with false, exclude it. With null, no
- * rule of the function concerns the path, so the caller decides.
- * A rule can concern only folders. It applies only if isDirectory is true
+ * Tells whether to include a path. With true, the caller should include it. With false, the caller should exclude it, a
+ * folder together with everything inside it. With null, no rule of the function concerns the path, so the caller
+ * decides.
+ * The function can have rules for folders alone. So the caller should also tell by isDirectory whether the path is a
+ * folder
  */
 export type MatchPath = (
   path: string,

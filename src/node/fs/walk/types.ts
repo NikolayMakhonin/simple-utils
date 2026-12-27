@@ -17,8 +17,8 @@ export type WalkPathOptions = {
    * link, such as `link/file.txt`. A link and its target are one item: handlePath gets the path and the stat of the link,
    * and itemStat holds the totals of the target, with the link in countLinks.
    * If several ways lead to a file or folder, for example two links, the walk takes only the way that it finds first, and
-   * matchPath and handlePath get only the paths on this way. If you need the paths on another way, let the walk begin on
-   * that way, by the option paths.
+   * matchPath and handlePath get only the paths on this way. If you need the paths on another way, let matchPath give
+   * false for the first way, or let the walk begin on the other way, by the option paths.
    * A link whose target is already taken, or does not exist, only adds 1 to countLinks.
    * Without walkLinks, a link is an item with nothing inside it
    */
@@ -38,7 +38,8 @@ export type WalkPathOptions = {
   handleError?: null | WalkPathHandleError
   /**
    * Decides which items the walk includes. It gets the absolute path of the item, and whether the item is a folder. A
-   * link is never a folder here.
+   * link is no folder here. But if the walk follows the link and finds a folder, it asks a second time, for the path of
+   * the link as a folder, and only the second answer counts. After false for the link itself, it is not followed.
    * With true, the walk includes the item. With false, it skips the item with everything inside it. With null, it
    * includes a folder, or a link that it follows, only if something inside this folder or link counts in the totals, and
    * it skips any other item.

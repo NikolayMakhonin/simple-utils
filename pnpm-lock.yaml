@@ -6,6 +6,7 @@ settings:
 
 overrides:
   eslint-plugin-sonarjs>typescript: npm:@typescript/typescript6@6.0.2
+  '@flemist/test-variants>@flemist/simple-utils': link:.
 
 importers:
 
@@ -36,6 +37,9 @@ importers:
       '@types/node':
         specifier: 22.12.0
         version: 22.12.0
+      '@types/picomatch':
+        specifier: 4.0.3
+        version: 4.0.3
       '@typescript/native':
         specifier: npm:typescript@7.0.2
         version: typescript@7.0.2
@@ -437,37 +441,13 @@ packages:
   '@flemist/abort-controller-fast@1.0.0':
     resolution: {integrity: sha512-umA3lbp5W025xc410C2zRbYcUkUDIW47s2TreONwzVmuekzmmRmvQ0IEmDO5aYIjU9QDnI4X0NZ+Yh5ELj6raQ==}
 
-  '@flemist/async-utils@1.2.8':
-    resolution: {integrity: sha512-mAjyCtQfX+pj71YhY1rnP3TY4KkhIanyP8+vrXoHxGkq+uhFmhA49giNHySA4futnTRRYgKfTHyvE3LscEwwFQ==}
-    engines: {node: '>=12.9.0'}
-
   '@flemist/pairing-heap@1.0.0':
     resolution: {integrity: sha512-L6ExMxa+J69mLBjjKTIvko0skSFshA/Ms+ZzqX0joGrZc2+rPSLd+x5ByxbSluhGuqct7GPy50Qr9IMlTxEQ6w==}
     engines: {node: '>=10.4.0'}
 
-  '@flemist/priority-queue@1.0.1':
-    resolution: {integrity: sha512-5rc1BdJOBpLzXoyKGWjXQSSEr5S8NtPG5c4oH/mG1Dsm3/7H1QlyaHfznXbquy2B6lQ7j1sHMlFvsDO3+ULdSQ==}
-    engines: {node: '>=12.9.0'}
-
-  '@flemist/simple-utils@2.2.2':
-    resolution: {integrity: sha512-udyo4DA5bp6D8m3yXace2TI7iDmFNbxz8zJQ0bCtjqhumDLhTHUwW1LTC/tUbb5AToufTQh7VBbu2+Elryd06A==}
-    engines: {node: '>=20'}
-
-  '@flemist/test-variants@5.0.18':
-    resolution: {integrity: sha512-a29P/UMDiB1E54bQ75Jplp0RHJghpszC3UsKaKH9aole7u3EweV/SAJjzj68Pk8B0fCiXsMTEEsaLqZkRNKyAw==}
-    engines: {node: '>=20'}
-
   '@flemist/test-variants@file:tmp/modules/test-variants':
     resolution: {directory: tmp/modules/test-variants, type: directory}
     engines: {node: '>=20'}
-
-  '@flemist/time-controller@1.0.4':
-    resolution: {integrity: sha512-u/R76Pfq3UOBLXNOMAW+zwL5a9U7UhirAJLFMnmJ3JISmomxb+um0wD3v1l6v6vZi+KbqwEVQYnEpv/o37jQug==}
-    engines: {node: '>=10.4.0'}
-
-  '@flemist/time-limits@2.0.4':
-    resolution: {integrity: sha512-IDMPOiTJgSQprjLQDFFYs9i/FBvF43xxwNDHXDP5vuyoeOWetFnbrXIvYG/ndRlM7uvndjHZrfv1DIm7aVJpxA==}
-    engines: {node: '>=10.4.0'}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -909,6 +889,9 @@ packages:
 
   '@types/node@22.12.0':
     resolution: {integrity: sha512-Fll2FZ1riMjNmlmJOdAyY5pUbkftXslB5DgEzlIuNaiWhXd00FhWxVC/r4yV/4wBb9JfImTu+jiSvXTkJ7F/gA==}
+
+  '@types/picomatch@4.0.3':
+    resolution: {integrity: sha512-iG0T6+nYJ9FAPmx9SsUlnwcq1ZVRuCXcVEvWnntoPlrOpwtSTKNDC9uVAxTsC3PUvJ+99n4RpAcNgBbHX3JSnQ==}
 
   '@types/statuses@2.0.6':
     resolution: {integrity: sha512-xMAgYwceFhRA2zY+XbEA7mxYbA093wdiW8Vu6gZPGWy9cmOyU9XesH1tNcEWsKFd5Vzrqx5T3D38PWx1FIIXkA==}
@@ -2166,9 +2149,6 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  setimmediate@1.0.5:
-    resolution: {integrity: sha512-MATJdZp8sLqDl/68LfQmbP8zKPLQNV6BIZoIgrscFDQ+RsvK/BxeDQOgyxKKoh0y/8h3BqVFnCqQ/gd+reiIXA==}
-
   shebang-command@2.0.0:
     resolution: {integrity: sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA==}
     engines: {node: '>=8'}
@@ -2785,66 +2765,14 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@flemist/async-utils@1.2.8':
-    dependencies:
-      '@flemist/abort-controller-fast': 1.0.0
-      '@flemist/time-controller': 1.0.4
-      setimmediate: 1.0.5
-      tslib: 2.8.1
-
   '@flemist/pairing-heap@1.0.0':
     dependencies:
-      tslib: 2.8.1
-
-  '@flemist/priority-queue@1.0.1':
-    dependencies:
-      '@flemist/abort-controller-fast': 1.0.0
-      '@flemist/async-utils': 1.2.8
-      '@flemist/pairing-heap': 1.0.0
-      '@flemist/time-controller': 1.0.4
-      tslib: 2.8.1
-
-  '@flemist/simple-utils@2.2.2':
-    dependencies:
-      '@flemist/abort-controller-fast': 1.0.0
-      '@flemist/pairing-heap': 1.0.0
-      '@flemist/priority-queue': 1.0.1
-      '@flemist/test-variants': 5.0.18
-      '@flemist/time-controller': 1.0.4
-      '@flemist/time-limits': 2.0.4
-      fflate: 0.8.3
-      picomatch: 4.0.4
-      setimmediate: 1.0.5
-      tslib: 2.8.1
-
-  '@flemist/test-variants@5.0.18':
-    dependencies:
-      '@flemist/abort-controller-fast': 1.0.0
-      '@flemist/simple-utils': 2.2.2
-      '@flemist/time-controller': 1.0.4
-      '@flemist/time-limits': 2.0.4
       tslib: 2.8.1
 
   '@flemist/test-variants@file:tmp/modules/test-variants':
     dependencies:
       '@flemist/abort-controller-fast': 1.0.0
-      '@flemist/simple-utils': 2.2.2
-      '@flemist/time-controller': 1.0.4
-      '@flemist/time-limits': 2.0.4
-      tslib: 2.8.1
-
-  '@flemist/time-controller@1.0.4':
-    dependencies:
-      '@flemist/pairing-heap': 1.0.0
-      tslib: 2.8.1
-
-  '@flemist/time-limits@2.0.4':
-    dependencies:
-      '@flemist/abort-controller-fast': 1.0.0
-      '@flemist/async-utils': 1.2.8
-      '@flemist/priority-queue': 1.0.1
-      '@flemist/time-controller': 1.0.4
-      tslib: 2.8.1
+      '@flemist/simple-utils': 'link:'
 
   '@humanfs/core@0.19.2':
     dependencies:
@@ -3219,6 +3147,8 @@ snapshots:
   '@types/node@22.12.0':
     dependencies:
       undici-types: 6.20.0
+
+  '@types/picomatch@4.0.3': {}
 
   '@types/statuses@2.0.6':
     optional: true
@@ -4507,8 +4437,6 @@ snapshots:
       lru-cache: 6.0.0
 
   semver@7.8.5: {}
-
-  setimmediate@1.0.5: {}
 
   shebang-command@2.0.0:
     dependencies:

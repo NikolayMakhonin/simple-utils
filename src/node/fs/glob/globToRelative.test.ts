@@ -124,6 +124,18 @@ describe('globToRelative', () => {
     })
   })
 
+  describe('when the path begins with a ! or ^ that belongs to a name', () => {
+    it('should put ./ in front, because createMatchPath would take the character for a mark', () => {
+      expect(globToRelative('/!foo', '')).toBe('./!foo')
+      expect(globToRelative('!/!foo', '')).toBe('!./!foo')
+      expect(globToRelative('/^foo', '')).toBe('./^foo')
+      expect(globToRelative('*.log', '!archive')).toBe('./!archive/**/*.log')
+      expect(globToRelative('^!*.log', '^archive')).toBe(
+        '^!./^archive/**/*.log',
+      )
+    })
+  })
+
   describe('path normalization', () => {
     it('should normalize paths with multiple slashes', () => {
       expect(globToRelative('/dist', 'src//utils')).toBe('src/utils/dist')
@@ -147,6 +159,9 @@ describe('globToRelative', () => {
       // A character of glob syntax becomes a class of one character, which holds no backslash
       expect(globToRelative('a\\*b', 'src')).toBe('src/**/a[*]b')
       expect(globToRelative('\\|x', 'src')).toBe('src/**/[|]x')
+      expect(globToRelative('\\"x', 'src')).toBe('src/**/["]x')
+      // The class keeps the space at the end, because createMatchPath drops the spaces around a glob
+      expect(globToRelative('foo\\ ', 'src')).toBe('src/**/foo[ ]')
     })
   })
 
@@ -160,6 +175,7 @@ describe('globToRelative', () => {
         'app/[{]a,b[}][*][?]/dist',
       )
       expect(globToRelative('*.log', 'a|b')).toBe('a[|]b/**/*.log')
+      expect(globToRelative('*.log', ' a "b"')).toBe('[ ]a[ ]["]b["]/**/*.log')
     })
   })
 

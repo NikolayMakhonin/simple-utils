@@ -4,97 +4,91 @@ import { globToRelative } from './globToRelative'
 import { poolRunWait } from 'src/common/async/pool/poolRunWait'
 import { poolFs } from 'src/node/fs/poolFs'
 
-// TODO: write doc comments
-// see CreateMatchPathOptions['globs'] for glob syntax
+/** A glob, or a file like .gitignore with patterns */
 export type Glob = {
+  /** The glob, or the path of the file. An item with an empty value adds no glob */
   value: string
   /**
-   * With 'pattern', value is a glob of createMatchPath.
-   * With 'file-contains-patterns', value is the path of a file, relative to rootDir,
-   * whose lines are globs of .gitignore, relative to the folder of that file
+   * With 'pattern', value is a glob of createMatchPath. With 'file-contains-patterns', value is the path of a file. A
+   * relative path counts from rootDir. The patterns of the file count from the folder of the file, as in git
    */
   valueType: 'file-contains-patterns' | 'pattern'
   /**
-   * exclude like .gitignore by adding ^ prefix to glob.
-   * @see CreateMatchPathOptions
+   * Puts the mark ^ of createMatchPath in front of the glob, or of each pattern of the file, so that it ignores the
+   * paths that it matches. The patterns of a .gitignore file need this mark. Without it, they would include these paths
    */
   exclude: boolean
 }
-// TODO: write doc comments
+
 export type LoadGlobsOptions = {
-  /** default: cwd */
+  /**
+   * The folder from which the globs of the result count. Pass the same folder to createMatchPath. By default, it is the
+   * current folder
+   */
   rootDir?: null | string
   globs?: null | Glob[]
 }
 
-// TODO: write doc comments
-function globExclude(glob: string): string {
-  return '^' + glob
-}
-
-// TODO: write doc comments
+/**
+ * Reads the patterns of a file like .gitignore, one from each line. It leaves out empty lines, comments, and the spaces
+ * around a pattern, except a space at the end that a backslash escapes
+ */
 export async function loadGlobsFromFile(filePath: string): Promise<string[]> {
   const content = await fs.promises.readFile(filePath, 'utf-8')
-  const lines = content.split('\n')
-  const globs: string[] = []
-  lines.forEach(line => {
-    line = line.trim()
-    if (!line || line.startsWith('#')) {
-      return
-    }
-    globs.push(line)
-  })
-  return globs
+  return content
+    .split('\n')
+    .map(trimPattern)
+    .filter(o => o && !o.startsWith('#'))
 }
 
-// TODO: write doc comments
-export async function loadGlobs(options: LoadGlobsOptions): Promise<string[]> {
-  const rootDir = options.rootDir ?? '.'
-  const result: string[] = []
-  if (!options.globs?.length) {
-    return result
-  }
-  const filesContainsGlobs: Glob[] = []
-  options.globs.forEach(glob => {
-    if (!glob.value) {
-      return
-    }
-    if (glob.valueType === 'file-contains-patterns') {
-      filesContainsGlobs.push(glob)
-    } else if (glob.valueType === 'pattern') {
-      result.push(glob.exclude ? globExclude(glob.value) : glob.value)
-    } else {
-      throw new Error(
-        `[loadGlobs] valueType (${glob.valueType}) of glob (${glob.value}) should be 'file-contains-patterns' or 'pattern'`,
-      )
-    }
-  })
-  if (filesContainsGlobs.length) {
-    // A later glob overrides an earlier one in createMatchPath.
-    // So the globs of the files follow in the order of the files, whichever file is read first
-    const filesGlobs: string[][] = []
-    await Promise.all(
-      filesContainsGlobs.map(async (glob, index) => {
-        await poolRunWait({
-          pool: poolFs,
-          count: 1,
-          func: async () => {
-            const filePath = path.resolve(rootDir, glob.value)
-            const globs = await loadGlobsFromFile(filePath)
-            const relativePath = path.relative(rootDir, path.dirname(filePath))
-            const fileGlobs: string[] = []
-            globs.forEach(globValue => {
-              globValue = globToRelative(globValue, relativePath)
-              fileGlobs.push(glob.exclude ? globExclude(globValue) : globValue)
-            })
-            filesGlobs[index] = fileGlobs
-          },
-        })
+/** Removes the spaces around the pattern, except the first one at the end if a backslash escapes it */
+function trimPattern(line: string): string {
+  const pattern = line.trim()
+  const patternWithSpace = `${pattern} `
+  return pattern.endsWith('\\') && line.includes(patternWithSpace)
+    ? patternWithSpace
+    : pattern
+}
+
+/**
+ * Gives the globs of the list for createMatchPath. In place of each file, it gives the patterns of this file, converted
+ * into globs. The order of the list stays the same, because a later glob overrides an earlier one
+ */
+export async function loadGlobs({
+  rootDir,
+  globs,
+}: LoadGlobsOptions): Promise<string[]> {
+  const globLists = await Promise.all(
+    (globs ?? [])
+      .filter(o => o.value)
+      .map(async o => {
+        const globList = await loadGlob(o, rootDir ?? '.')
+        return o.exclude ? globList.map(glob => `^${glob}`) : globList
       }),
-    )
-    for (let i = 0, len = filesGlobs.length; i < len; i++) {
-      result.push(...filesGlobs[i])
+  )
+  return globLists.flat()
+}
+
+async function loadGlob(
+  { value, valueType }: Glob,
+  rootDir: string,
+): Promise<string[]> {
+  switch (valueType) {
+    case 'pattern':
+      return [value]
+    case 'file-contains-patterns': {
+      const filePath = path.resolve(rootDir, value)
+      const patterns = await poolRunWait({
+        pool: poolFs,
+        count: 1,
+        func: () => loadGlobsFromFile(filePath),
+      })
+      const relativePath = path.relative(rootDir, path.dirname(filePath))
+      return patterns.map(o => globToRelative(o, relativePath))
     }
+    default:
+      throw new Error(
+        `[loadGlobs] valueType (${String(valueType)}) of glob (${value}) should be 'file-contains-patterns' or 'pattern'`,
+      )
   }
-  return result
 }

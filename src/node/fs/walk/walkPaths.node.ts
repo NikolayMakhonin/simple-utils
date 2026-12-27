@@ -10,6 +10,7 @@ import { poolRunWait } from 'src/common/async/pool/poolRunWait'
 import { priorityCreate } from 'src/common/async/priority/Priority'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
 import { delay } from 'src/common/async/wait/delay'
+import { createMatchPath } from 'src/node/fs/glob/createMatchPath'
 import { poolFs } from 'src/node/fs/poolFs'
 import { calcMinifiedSize } from 'src/node/test/size/calcMinifiedSize'
 import type {
@@ -92,7 +93,7 @@ describe('walkPaths', () => {
         new URL('./logWalkItem.ts', import.meta.url),
         new URL('./helpers.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(4273)
+    ).toBeLessThanOrEqual(4306)
   })
 
   it('gives each file and folder with its level and totals, a folder after the items inside it', async () => {
@@ -462,6 +463,88 @@ describe('walkPaths', () => {
       )
       expect(isNotLink.sorted).toEqual(['0 a 1/1/1/1', '1 a/l.ts 1/1/0/1'])
       expect((await walkLinks(() => null)).items).toEqual([])
+    })
+
+    describe('asks matchPath again for a link that leads to a folder, now as a folder', () => {
+      beforeEach(async () => {
+        await writeFiles({ 'b/c/target/file.txt': 'xyz', 'b/file.txt': '1' })
+        await fs.promises.mkdir(resolve('a'))
+        await linkDir('b/c/target', 'a/link')
+        await fs.promises.symlink(
+          '../b/file.txt',
+          resolve('a/linkFile'),
+          'file',
+        )
+      })
+
+      /** Walks DIR_TMP. With one slot, the walk always follows a/link before it comes to b/c/target, which lies deeper */
+      function walkLinks(matchPath: WalkPathOptions['matchPath']) {
+        return walk({ walkLinks: true, pool: new Pool(1), matchPath })
+      }
+
+      it('and follows it with true and null', async () => {
+        const calls: string[] = []
+        const { sorted } = await walkLinks((itemPath, isDirectory) => {
+          if (path.dirname(itemPath) === resolve('a')) {
+            calls.push(`${path.basename(itemPath)} ${isDirectory}`)
+          }
+          return itemPath.endsWith('file.txt') ? true : null
+        })
+        expect(calls).toEqual(['link false', 'linkFile false', 'link true'])
+        expect(sorted).toEqual([
+          '0 . 4/2/4/1',
+          '1 a 3/1/2/1',
+          '1 b 1/1/1/0',
+          '2 a/link 3/1/1/1',
+          '2 b/file.txt 1/1/0/0',
+          '3 a/link/file.txt 3/1/0/0',
+        ])
+      })
+
+      it('and includes it with true, also if the first answer was null and the folder is empty', async () => {
+        await fs.promises.unlink(resolve('b/c/target/file.txt'))
+        const { sorted } = await walkLinks((itemPath, isDirectory) =>
+          isDirectory && itemPath === resolve('a/link') ? true : null,
+        )
+        expect(sorted).toEqual([
+          '0 . 0/0/3/1',
+          '1 a 0/0/2/1',
+          '2 a/link 0/0/1/1',
+        ])
+      })
+
+      it('and skips it with false, and takes the folder on its own path', async () => {
+        for (const isIncluded of [true, null]) {
+          const { sorted } = await walkLinks((itemPath, isDirectory) =>
+            itemPath === resolve('a/link')
+              ? isDirectory
+                ? false
+                : isIncluded
+              : itemPath.endsWith('file.txt') || null,
+          )
+          expect(sorted).toEqual([
+            '0 . 4/2/4/0',
+            '1 b 4/2/3/0',
+            '2 b/c 3/1/2/0',
+            '2 b/file.txt 1/1/0/0',
+            '3 b/c/target 3/1/1/0',
+            '4 b/c/target/file.txt 3/1/0/0',
+          ])
+        }
+      })
+
+      it('so a glob of createMatchPath finds the folder that it names', async () => {
+        const { sorted } = await walkLinks(
+          createMatchPath({ globs: ['*/c/target/*'], rootDir: DIR_TMP }),
+        )
+        expect(sorted).toEqual([
+          '0 . 3/1/4/0',
+          '1 b 3/1/3/0',
+          '2 b/c 3/1/2/0',
+          '3 b/c/target 3/1/1/0',
+          '4 b/c/target/file.txt 3/1/0/0',
+        ])
+      })
     })
   })
 

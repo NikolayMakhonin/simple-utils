@@ -10,8 +10,17 @@ describe('globGitIgnoreToPicomatch', () => {
     test('doc/frotz', 'doc/frotz')
     test('/doc/frotz', 'doc/frotz')
     test('doc/frotz/', 'doc/frotz/')
-    test('abc/**', 'abc/**')
     test('!doc/frotz', '!doc/frotz')
+  })
+
+  it('lets a ** at the end match only what lies inside the folder, not the folder itself', () => {
+    test('abc/**', 'abc/**/*')
+    test('!/abc/**', '!abc/**/*')
+    test('abc/**/', 'abc/**/*/')
+    test('**', '**/*')
+    test('**/', '**/*/')
+    test('**/abc', '**/abc')
+    test('abc**', '**/abc**')
   })
 
   it('lets a pattern without a slash, or with one only at its end, match at any level', () => {
@@ -26,12 +35,16 @@ describe('globGitIgnoreToPicomatch', () => {
     test('**.log', '**/**.log')
   })
 
-  it('reads ( ) { } and | literally, as git does, and keeps an escape as it is', () => {
+  it('reads ( ) { } | and " literally, as git does, and keeps an escape as it is', () => {
     test('a(b)', '**/a[(]b[)]')
     test('*.{js,ts}', '**/*.[{]js,ts[}]')
     test('a|b', '**/a[|]b')
+    test('a"b"', '**/a["]b["]')
     test('a\\(b', '**/a\\(b')
     test('a\\\\(b', '**/a\\\\[(]b')
+    // A class can hold these characters. A ] at its start belongs to it
+    test('a[(|)]b(', '**/a[(|)]b[(]')
+    test('[]|][!](]', '**/[]|][!](]')
   })
 
   it('escapes a ! that belongs to the name of a file, because picomatch would read it as a negation', () => {

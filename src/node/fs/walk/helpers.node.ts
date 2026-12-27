@@ -2,20 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import { fsStats } from 'src/node/fs/fsStats'
-import {
-  getDrive,
-  getFileId,
-  pathResolve,
-  walkPathHandleErrorDefault,
-} from './helpers'
-
-describe('getDrive', () => {
-  it('returns the leading slash for the root and for a UNC path', () => {
-    expect(getDrive('C:\\dir\\file')).toBe('C:')
-    expect(getDrive('/')).toBe('/')
-    expect(getDrive('\\\\server\\share\\file')).toBe('\\')
-  })
-})
+import { getFileId, pathResolve, walkPathHandleErrorDefault } from './helpers'
 
 describe('getFileId', () => {
   it('is the same for each hard link of a file, and different for another file', async () => {
