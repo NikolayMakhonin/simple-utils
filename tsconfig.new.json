@@ -117,12 +117,9 @@
     "./src/common/time/getDateInet.*",
     "./src/common/time/getDateInetRange.*",
     "./src/common/async/object-pool/StackPool.*",
-    "./src/node/test/refactor/loadJson.*",
-    "./src/node/test/refactor/saveJson.*",
-    "./src/node/test/refactor/forcePseudoClasses.*",
+    "./src/node/test/refactor/**/*",
     "./src/common/cache/types.*",
     "./src/common/converter/**/*",
-    "./src/node/test/refactor/getObjectsDiff.*",
     "./src/common/cache/MemoryStorage.*",
     "./src/common/cache/CacheStats.*",
     "./src/common/string/format/format-any/**/*"

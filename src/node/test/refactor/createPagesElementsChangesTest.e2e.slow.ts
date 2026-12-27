@@ -1,255 +1,423 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
-import {
-  chromium,
-  firefox,
-  webkit,
-  type BrowserType,
-  type Page,
-} from 'playwright'
+import { chromium, type Page } from 'playwright'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useBrowser } from '../e2e/test/useBrowser'
-import { useBrowserContext } from '../e2e/test/useBrowserContext'
-import { createPagesElementsChangesTest } from './createPagesElementsChangesTest'
+import {
+  createPagesElementsChangesTest,
+  type PagesElementsChangesTestOptions,
+} from './createPagesElementsChangesTest'
+import { loadJson } from './loadJson'
 import type {
+  PagesElementsChangesHandlePage,
   PagesElementsChangesTest,
-  TElement,
-  TGetAllElementsFilters,
+  TElementDiff,
 } from './types'
 
-const DIR_TMP = '-tmp/-test/createPagesElementsChangesTest/' + process.pid
-const FILE_ACTUAL = DIR_TMP + '/actual.json'
-const FILE_EXPECTED = DIR_TMP + '/expected.json'
+const DIR = `-tmp/-test/createPagesElementsChangesTest/${process.pid}`
+const FILE_ACTUAL = `${DIR}/actual.json`
+const FILE_EXPECTED = `${DIR}/expected.json`
+const FILE_DIFF = `${DIR}/diff.json`
 const URL_PAGE = new URL('http://localhost/page')
-const HTML_HOVER =
-  '<style>div { color: rgb(0, 0, 255) } div:hover { color: rgb(255, 0, 0) }</style>' +
-  '<div></div>'
+const ERROR_DIFF =
+  '[test][createPagesElementsChangesTest][end] the pages differ from the expected result'
+const ERROR_INIT =
+  '[createPagesElementsChangesTest] init should be called before handlePage and end'
 
-beforeEach(async () => {
-  await fs.promises.rm(DIR_TMP, { recursive: true, force: true })
-})
-
-afterEach(async () => {
-  await fs.promises.rm(DIR_TMP, { recursive: true, force: true })
-})
-
-function usePage(
-  browserType: BrowserType,
-  func: (page: Page) => Promise<void>,
-): Promise<void> {
-  return useBrowser({ browserType })(browser =>
-    useBrowserContext({ browser })(async context => {
-      await func(await context.newPage())
-    }),
-  )
+function usePage(func: (page: Page) => Promise<void>): Promise<void> {
+  return useBrowser({ browserType: chromium })(async browser => {
+    await func(await browser.newPage())
+  })
 }
 
-/**
- * Passes the page of the html through init, handlePage, and end of the test,
- * and returns the snapshots of the states of the page that end returns
- */
-async function snapshotPage(
-  page: Page,
+function createTest(
+  options?: Partial<PagesElementsChangesTestOptions>,
+): PagesElementsChangesTest {
+  return createPagesElementsChangesTest({
+    actualResultFile: FILE_ACTUAL,
+    expectedResultFile: FILE_EXPECTED,
+    diffResultFile: FILE_DIFF,
+    ...options,
+  })
+}
+
+/** Passes the page to the test as it is now */
+function handlePage(
   test: PagesElementsChangesTest,
-  html: string,
-  filtersPage?: null | TGetAllElementsFilters,
-): Promise<{ [stateId: string]: TElement }> {
-  await test.init(page)
-  await page.setContent(html)
-  await test.handlePage({
+  page: Page,
+  args?: Partial<Parameters<PagesElementsChangesHandlePage>[0]>,
+): Promise<void> {
+  return test.handlePage({
     page,
     testId: 'test',
     url: URL_PAGE,
     stateId: 'state',
-    filters: filtersPage,
+    ...args,
   })
-  const pages = await test.end({ checkExistUrlsOnly: false })
+}
+
+/** Runs a whole test for a page with this html, and gives the snapshots of the states of the page */
+async function runTest(
+  page: Page,
+  html: string,
+  options?: Partial<PagesElementsChangesTestOptions>,
+): Promise<Record<string, TElementDiff>> {
+  const test = createTest(options)
+  await test.init(page)
+  await page.setContent(html)
+  await handlePage(test, page)
+  const pages = await test.end()
   return pages.test[URL_PAGE.href]
 }
 
-function bodyChild(root: TElement, index: number): TElement {
-  return root.childs![1].childs![index]
+/** Gives the first child of the element body */
+function getFirst(root: TElementDiff): TElementDiff {
+  return root.childs![1].childs![0]
 }
 
 describe('createPagesElementsChangesTest', () => {
-  it('handlePage applies the filters of its call', async () => {
-    await usePage(chromium, async page => {
-      const test = createPagesElementsChangesTest({
-        actualResultFile: FILE_ACTUAL,
-        expectedResultFile: FILE_EXPECTED,
+  beforeEach(async () => {
+    await fs.promises.rm(DIR, { recursive: true, force: true })
+  })
+
+  afterEach(async () => {
+    await fs.promises.rm(DIR, { recursive: true, force: true })
+  })
+
+  it('the first run writes the expected result, and the next ones compare with it', async () => {
+    await usePage(async page => {
+      const states = await runTest(page, '<div title="a"></div>')
+      const expected: unknown = await loadJson(FILE_EXPECTED)
+      expect(expected).toEqual({ test: { [URL_PAGE.href]: states } })
+      expect(await loadJson(FILE_DIFF)).toBeNull()
+
+      await expect(runTest(page, '<div title="b"></div>')).rejects.toThrow(
+        ERROR_DIFF,
+      )
+      expect(await loadJson(FILE_EXPECTED)).toEqual(expected)
+      expect(await loadJson(FILE_DIFF)).toEqual({
+        test: {
+          [URL_PAGE.href]: {
+            state: {
+              selector: 'html > body > div',
+              attrs: { title: { '-': 'a', '+': 'b' } },
+            },
+          },
+        },
       })
-      const states = await snapshotPage(
-        page,
-        test,
-        '<div data-x="1" data-y="2"></div>',
-        { excludeAttrs: ['data-x'] },
-      )
-      expect(bodyChild(states.state, 0).attrs).toEqual({ 'data-y': '2' })
-    })
-  })
-
-  it('excludeIds leaves out the id attributes that it matches, also from the expected result', async () => {
-    await usePage(chromium, async page => {
-      const html = '<div id="gen-1"></div><div id="keep"></div>'
-      // The first test writes the expected result, which holds both ids
-      await snapshotPage(
-        page,
-        createPagesElementsChangesTest({
-          actualResultFile: FILE_ACTUAL,
-          expectedResultFile: FILE_EXPECTED,
-        }),
-        html,
-      )
-      const states = await snapshotPage(
-        page,
-        createPagesElementsChangesTest({
-          actualResultFile: FILE_ACTUAL,
-          expectedResultFile: FILE_EXPECTED,
-          filters: { excludeIds: /^gen-/ },
-        }),
-        html,
-      )
-      expect(bodyChild(states.state, 0).attrs).toBeUndefined()
-      expect(bodyChild(states.state, 1).attrs).toEqual({ id: 'keep' })
-    })
-  })
-
-  it('excludeAttrs leaves out attributes from the expected result also when an element loses all of them', async () => {
-    await usePage(chromium, async page => {
-      const html = '<div data-x="1"></div>'
-      // The first test writes the expected result, which holds the attribute
-      await snapshotPage(
-        page,
-        createPagesElementsChangesTest({
-          actualResultFile: FILE_ACTUAL,
-          expectedResultFile: FILE_EXPECTED,
-        }),
-        html,
-      )
-      const states = await snapshotPage(
-        page,
-        createPagesElementsChangesTest({
-          actualResultFile: FILE_ACTUAL,
-          expectedResultFile: FILE_EXPECTED,
-          filters: { excludeAttrs: ['data-x'] },
-        }),
-        html,
-      )
-      expect(bodyChild(states.state, 0).attrs).toBeUndefined()
-    })
-  })
-
-  it('getAllElements reads the styles of ::before and ::after', async () => {
-    const browserTypes = [chromium, firefox, webkit]
-    const colors: { [browserName: string]: string[] } = {}
-    for (let i = 0; i < browserTypes.length; i++) {
-      const browserType = browserTypes[i]
-      await usePage(browserType, async page => {
-        const states = await snapshotPage(
-          page,
-          createPagesElementsChangesTest({
-            actualResultFile: FILE_ACTUAL,
-            // Each browser computes other styles, so each needs its own expected result
-            expectedResultFile: `${DIR_TMP}/expected-${browserType.name()}.json`,
-          }),
-          '<style>div::before { content: "a"; color: rgb(255, 0, 0) }' +
-            ' div::after { content: "b"; color: rgb(0, 128, 0) }</style>' +
-            '<div></div>',
-        )
-        const style = bodyChild(states.state, 0).style!
-        colors[browserType.name()] = [style.before.color, style.after.color]
+      const actual = (await loadJson(FILE_ACTUAL)) as Record<
+        string,
+        Record<string, typeof states>
+      >
+      expect(getFirst(actual.test[URL_PAGE.href].state).attrs).toEqual({
+        title: 'b',
       })
-    }
-    expect(colors).toEqual({
-      chromium: ['rgb(255, 0, 0)', 'rgb(0, 128, 0)'],
-      firefox: ['rgb(255, 0, 0)', 'rgb(0, 128, 0)'],
-      webkit: ['rgb(255, 0, 0)', 'rgb(0, 128, 0)'],
+
+      await runTest(page, '<div title="a"></div>')
+      expect(await loadJson(FILE_DIFF)).toEqual({})
+      expect(await loadJson(FILE_ACTUAL)).toBeNull()
     })
   })
 
-  it('a state without pseudo-classes after a state with them is read without them', async () => {
-    await usePage(chromium, async page => {
-      const states = await snapshotPage(
-        page,
-        createPagesElementsChangesTest({
-          actualResultFile: FILE_ACTUAL,
-          expectedResultFile: FILE_EXPECTED,
-          pseudoStates: [{ states: ['hover'] }, { states: [] }],
-        }),
-        HTML_HOVER,
-      )
-      expect(bodyChild(states['state:hover'], 0).style!._.color).toBe(
-        'rgb(255, 0, 0)',
-      )
-      // Each state after the first one holds its differences from the first one
-      expect(states.state).toBeDefined()
-      expect(bodyChild(states.state, 0).style!._.color).toBe('rgb(0, 0, 255)')
+  it('handlePage and end reject without init, and the expected result stays as it is', async () => {
+    await usePage(async page => {
+      await runTest(page, '<div></div>')
+      const expected: unknown = await loadJson(FILE_EXPECTED)
+      const test = createTest()
+      await expect(handlePage(test, page)).rejects.toThrow(ERROR_INIT)
+      await expect(test.end()).rejects.toThrow(ERROR_INIT)
+      expect(await loadJson(FILE_EXPECTED)).toEqual(expected)
     })
   })
 
-  it('handlePage leaves no pseudo-class of its states forced on the page', async () => {
-    await usePage(chromium, async page => {
-      await snapshotPage(
-        page,
-        createPagesElementsChangesTest({
-          actualResultFile: FILE_ACTUAL,
-          expectedResultFile: FILE_EXPECTED,
-          pseudoStates: [{ states: [] }, { states: ['hover'] }],
-        }),
-        HTML_HOVER,
-      )
-      const color = await page.evaluate(
-        () => getComputedStyle(document.querySelector('div')!).color,
-      )
-      expect(color).toBe('rgb(0, 0, 255)')
-    })
-  })
-
-  it('a repeated call of handlePage gives the snapshots of one call, also for a state with pseudo-classes', async () => {
-    await usePage(chromium, async page => {
-      function createTest() {
-        return createPagesElementsChangesTest({
-          actualResultFile: FILE_ACTUAL,
-          expectedResultFile: FILE_EXPECTED,
-          pseudoStates: [{ states: [] }, { states: ['hover'] }],
-        })
-      }
-      // The end of this test writes its snapshots as the expected result
-      const statesOnce = await snapshotPage(page, createTest(), HTML_HOVER)
-
+  it('handlePage stops the animations, but the snapshots hold nothing that it has added to the page', async () => {
+    await usePage(async page => {
       const test = createTest()
       await test.init(page)
-      await page.setContent(HTML_HOVER)
-      const args = { page, testId: 'test', url: URL_PAGE, stateId: 'state' }
-      await test.handlePage(args)
-      await test.handlePage(args)
-      // end throws when the snapshots differ from the expected result
-      const pages = await test.end({ checkExistUrlsOnly: false })
-      expect(pages.test[URL_PAGE.href]).toEqual(statesOnce)
+      await page.setContent(`<style>
+          @keyframes a { to { opacity: 0 } }
+          div { animation: a 1s infinite; transition: opacity 2s 3s }
+        </style><div></div>`)
+      for (const stateId of ['a', 'b', 'c']) {
+        await handlePage(test, page, { stateId })
+      }
+      const { a, b, c } = (await test.end()).test[URL_PAGE.href]
+      expect(b).toEqual(a)
+      expect(c).toEqual(a)
+      expect(a.childs![0].childs!.map(o => o.tag)).toEqual(['style'])
+
+      const style = getFirst(a).style!._
+      expect(style).toMatchObject({
+        'animation-duration': '1s',
+        'transition-delay': '3s',
+        'transition-duration': '2s',
+      })
+      expect(style).not.toHaveProperty('animation-name')
+      expect(style).not.toHaveProperty('transition-property')
     })
   })
 
-  it('end writes the same file for the same snapshots, whatever the order in which handlePage took them', async () => {
-    await usePage(chromium, async page => {
-      async function getFileText(stateIds: string[]) {
-        // A file of its own for each order, because end writes the snapshots only when the file is missing
-        const expectedResultFile = `${DIR_TMP}/expected-${stateIds.join('-')}.json`
-        const test = createPagesElementsChangesTest({
-          actualResultFile: FILE_ACTUAL,
-          expectedResultFile,
+  it('handlePage brings transitions and animations that run already to their end', async () => {
+    await usePage(async page => {
+      const test = createTest()
+      await test.init(page)
+      await page.setContent('<p></p><p></p><p></p>')
+      await page.evaluate(() => {
+        const [elem1, elem2, elem3] = document.querySelectorAll('p')
+        elem1.style.transition = 'opacity 10s'
+        // Without a layout before the change, the browser starts no transition
+        elem1.getBoundingClientRect()
+        elem1.style.opacity = '0'
+        elem2.animate(
+          { opacity: [1, 0] },
+          { duration: 10_000, fill: 'forwards' },
+        )
+        // It has no end, so the element shows its own styles
+        elem3.animate(
+          { opacity: [0.5, 0] },
+          { duration: 10_000, iterations: Infinity },
+        )
+      })
+      await handlePage(test, page)
+      const { state } = (await test.end()).test[URL_PAGE.href]
+      expect(state.childs![1].childs!.map(o => o.style?._?.opacity)).toEqual([
+        '0',
+        '0',
+        undefined,
+      ])
+    })
+  })
+
+  it('transform changes the snapshots once, also if end is called again', async () => {
+    await usePage(async page => {
+      const test = createTest({
+        transform: (value, key) =>
+          key === 'title' ? `${String(value)}!` : (value as unknown),
+      })
+      await test.init(page)
+      await page.setContent('<div title="a"></div>')
+      await handlePage(test, page)
+      const pages = await test.end()
+      expect(getFirst(pages.test[URL_PAGE.href].state).attrs).toEqual({
+        title: 'a!',
+      })
+      expect(await test.end()).toEqual(pages)
+    })
+  })
+
+  it('transform and the filters that exclude are also applied to the expected result', async () => {
+    await usePage(async page => {
+      function createHtml(value: number) {
+        return `<style>
+            div:hover { opacity: 0.${value} }
+          </style><div id="gen-${value}" class="gen-${value} a" data-v="${value}" title="v${value}"></div>`
+      }
+      const pseudoStates = [{ states: [] }, { states: ['hover'] }]
+      const options: Partial<PagesElementsChangesTestOptions> = {
+        pseudoStates,
+        filters: {
+          excludeIds: /^gen-/u,
+          excludeClasses: /^gen-/u,
+          excludeAttrs: ['data-v'],
+          excludeStyles: ['opacity'],
+        },
+        transform: (value, key) => (key === 'title' ? 'v' : (value as unknown)),
+      }
+      await runTest(page, createHtml(1), { pseudoStates })
+      await expect(
+        runTest(page, createHtml(2), { pseudoStates }),
+      ).rejects.toThrow(ERROR_DIFF)
+      const states = await runTest(page, createHtml(2), options)
+      expect(Object.keys(states)).toEqual(['state'])
+      expect(getFirst(states.state)).toMatchObject({
+        classes: ['a'],
+        attrs: { title: 'v' },
+      })
+    })
+  })
+
+  it('the filters of handlePage take the place of those of the test', async () => {
+    await usePage(async page => {
+      const test = createTest({ filters: { excludeAttrs: ['title'] } })
+      await test.init(page)
+      await page.setContent('<div title="a" lang="en"></div>')
+      await handlePage(test, page, { stateId: 'test' })
+      await handlePage(test, page, {
+        stateId: 'page',
+        filters: { excludeAttrs: ['lang'] },
+      })
+      const states = (await test.end()).test[URL_PAGE.href]
+      expect(getFirst(states.test).attrs).toEqual({ lang: 'en' })
+      expect(getFirst(states.page).attrs).toEqual({ title: 'a' })
+    })
+  })
+
+  describe('pseudoStates', () => {
+    const HTML = `<style>
+        div { opacity: 0.1; transition: opacity 2s 3s }
+        div:hover { opacity: 0.2 }
+        div:focus { opacity: 0.3 }
+      </style><div></div>`
+
+    it('the first one gives a whole snapshot, and the others what differs from it', async () => {
+      await usePage(async page => {
+        const states = await runTest(page, HTML, {
+          pseudoStates: [
+            { states: [] },
+            // It changes nothing in this page
+            { states: ['active'] },
+            { states: ['hover', 'focus'] },
+            { states: ['hover'] },
+          ],
         })
+        expect(Object.keys(states)).toEqual([
+          'state',
+          'state:hover',
+          'state:hover:focus',
+        ])
+        expect(states.state.tag).toBe('html')
+        expect(getFirst(states.state).style!._).toMatchObject({
+          opacity: '0.1',
+        })
+        expect(states['state:hover'].tag).toBeUndefined()
+        expect(getFirst(states['state:hover'])).toEqual({
+          selector: 'html > body > div',
+          style: { _: { opacity: '0.2' } },
+        })
+        expect(getFirst(states['state:hover:focus']).style).toEqual({
+          _: { opacity: '0.3' },
+        })
+        // No pseudo-class stays forced
+        const opacity = await page.evaluate(
+          () => getComputedStyle(document.querySelector('div')!).opacity,
+        )
+        expect(opacity).toBe('0.1')
+      })
+    })
+
+    it('a state without pseudo-classes is read without those of the state before it', async () => {
+      await usePage(async page => {
+        const states = await runTest(page, HTML, {
+          pseudoStates: [{ states: ['hover'] }, { states: [] }],
+        })
+        expect(getFirst(states['state:hover']).style!._).toMatchObject({
+          opacity: '0.2',
+        })
+        expect(getFirst(states.state).style).toEqual({ _: { opacity: '0.1' } })
+      })
+    })
+
+    it('an empty list gives one snapshot of the page as it is', async () => {
+      await usePage(async page => {
+        const states = await runTest(page, HTML, { pseudoStates: [] })
+        expect(Object.keys(states)).toEqual(['state'])
+        expect(getFirst(states.state).tag).toBe('div')
+      })
+    })
+
+    it('the snapshot comes after the delay, and shows the end of an animation that has started in it', async () => {
+      await usePage(async page => {
+        const html = `<div></div><script>
+            setTimeout(() => {
+              const div = document.querySelector('div')
+              div.title = 'late'
+              div.animate({ opacity: [1, 0] }, { duration: 10000, fill: 'forwards' })
+            }, 100)
+          </script>`
+        const pseudoStates = [{ states: [], delay: 300 }]
+        const states = await runTest(page, html, { pseudoStates })
+        const { attrs, style } = getFirst(states.state)
+        expect(attrs).toEqual({ title: 'late' })
+        expect(style!._).toMatchObject({ opacity: '0' })
+      })
+    })
+  })
+
+  it('calls of handlePage for the same state keep only what all of them have seen', async () => {
+    await usePage(async page => {
+      const test = createTest({
+        pseudoStates: [{ states: [] }, { states: ['hover'] }],
+      })
+      await test.init(page)
+      for (const value of [1, 2, 3]) {
+        await page.setContent(`<style>
+            div:hover { opacity: 0.5; order: ${value} }
+          </style><div class="a gen-${value}" title="t" data-v="${value}"></div>`)
+        await handlePage(test, page)
+      }
+      const states = (await test.end()).test[URL_PAGE.href]
+      expect(getFirst(states.state)).toMatchObject({
+        classes: ['a'],
+        attrs: { title: 't' },
+      })
+      expect(getFirst(states['state:hover']).style).toMatchObject({
+        _: { opacity: '0.5' },
+      })
+    })
+  })
+
+  it('calls of handlePage for the same state can run at the same time', async () => {
+    await usePage(async page => {
+      const test = createTest()
+      await test.init(page)
+      const pages = await Promise.all(
+        [1, 2, 3].map(async value => {
+          const pageValue = await page.context().browser()!.newPage()
+          await pageValue.setContent(`<div class="a gen-${value}"></div>`)
+          return pageValue
+        }),
+      )
+      await Promise.all(pages.map(o => handlePage(test, o)))
+      const { state } = (await test.end()).test[URL_PAGE.href]
+      expect(getFirst(state).classes).toEqual(['a'])
+    })
+  })
+
+  it('a testId can be the name of a property that every object has', async () => {
+    await usePage(async page => {
+      const test = createTest()
+      await test.init(page)
+      await page.setContent('<div></div>')
+      await handlePage(test, page, { testId: 'constructor' })
+      expect(Object.keys(await test.end())).toEqual(['constructor'])
+    })
+  })
+
+  it('with checkExistUrlsOnly, end compares only the pages that both results have', async () => {
+    await usePage(async page => {
+      async function runPages(names: string[]) {
+        const test = createTest()
         await test.init(page)
-        for (let i = 0; i < stateIds.length; i++) {
-          // Loaded anew, because handlePage adds a style to the page, which the next snapshot would hold
-          await page.setContent('<div></div>')
-          await test.handlePage({
-            page,
-            testId: 'test',
-            url: URL_PAGE,
-            stateId: stateIds[i],
-          })
+        await page.setContent('<div></div>')
+        for (const name of names) {
+          await handlePage(test, page, { url: new URL(name, URL_PAGE) })
         }
-        await test.end({ checkExistUrlsOnly: false })
-        return await fs.promises.readFile(expectedResultFile, 'utf-8')
+        return test
+      }
+
+      await (await runPages(['a', 'b'])).end()
+      const test = await runPages(['b', 'c'])
+      await expect(test.end()).rejects.toThrow(ERROR_DIFF)
+      const pages = await test.end({ checkExistUrlsOnly: true })
+      expect(Object.keys(pages.test)).toEqual([
+        'http://localhost/b',
+        'http://localhost/c',
+      ])
+    })
+  })
+
+  it('end writes the same file for the same snapshots, whatever the order of the calls of handlePage', async () => {
+    await usePage(async page => {
+      async function getFileText(stateIds: string[]) {
+        // A file of its own for each order, because end writes the snapshots only if the file is missing
+        const expectedResultFile = `${DIR}/expected-${stateIds.join('-')}.json`
+        const test = createTest({ expectedResultFile })
+        await test.init(page)
+        await page.setContent('<div></div>')
+        for (const stateId of stateIds) {
+          await handlePage(test, page, { stateId })
+        }
+        await test.end()
+        return await fs.promises.readFile(expectedResultFile, 'utf8')
       }
 
       const text = await getFileText(['a', 'b'])
@@ -257,57 +425,13 @@ describe('createPagesElementsChangesTest', () => {
     })
   })
 
-  it('end reports the changes of an element together with the change of its one changed child', async () => {
-    await usePage(chromium, async page => {
-      await snapshotPage(
-        page,
-        createPagesElementsChangesTest({
-          actualResultFile: FILE_ACTUAL,
-          expectedResultFile: FILE_EXPECTED,
-        }),
-        '<div></div>',
-      )
-      const diffResultFile = DIR_TMP + '/diff.json'
-      await expect(
-        snapshotPage(
-          page,
-          createPagesElementsChangesTest({
-            actualResultFile: FILE_ACTUAL,
-            expectedResultFile: FILE_EXPECTED,
-            diffResultFile,
-          }),
-          '<body data-x="1"><div class="x"></div></body>',
-        ),
-      ).rejects.toThrow()
-      const diff = JSON.parse(
-        await fs.promises.readFile(diffResultFile, 'utf-8'),
-      )
-      const diffState = diff.test[URL_PAGE.href].state
-      expect(diffState.selector).toBe('html > body')
-      expect(diffState.attrs).toEqual({ '+': { 'data-x': '1' } })
-    })
-  })
-
-  it('end rejects when it cannot remove the actual result for a reason other than its absence', async () => {
-    await usePage(chromium, async page => {
-      await snapshotPage(
-        page,
-        createPagesElementsChangesTest({
-          actualResultFile: FILE_ACTUAL,
-          expectedResultFile: FILE_EXPECTED,
-        }),
-        '<div></div>',
-      )
+  it('end rejects if it cannot remove the actual result for another reason than its absence', async () => {
+    await usePage(async page => {
+      await runTest(page, '<div></div>')
       // Node.js rejects every file operation on a path with a null byte
+      const actualResultFile = `${DIR}/actual\0.json`
       await expect(
-        snapshotPage(
-          page,
-          createPagesElementsChangesTest({
-            actualResultFile: DIR_TMP + '/actual\0.json',
-            expectedResultFile: FILE_EXPECTED,
-          }),
-          '<div></div>',
-        ),
+        runTest(page, '<div></div>', { actualResultFile }),
       ).rejects.toThrow('null bytes')
     })
   })

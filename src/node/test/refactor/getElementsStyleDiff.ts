@@ -1,127 +1,73 @@
-import type { TElement, TNameValue, TStyle } from './types'
+import { equalArray } from 'src/common/object/equalArray'
+import type { TElement, TElementDiff, TNameValue, TStyle } from './types'
 
-function getNameValueDiff(
-  base: TNameValue,
-  state: TNameValue,
-): TNameValue | null
-function getNameValueDiff(
-  base: TNameValue | null | undefined,
-  state: TNameValue | null | undefined,
-): TNameValue | null
-function getNameValueDiff(
-  base: TNameValue | null | undefined,
-  state: TNameValue | null | undefined,
-): TNameValue | null {
-  if (!base) {
-    return state || null
-  }
-  // A state with no values has removed every value of the base
-  if (!state) {
-    state = {}
-  }
-  let diff: TNameValue | null = null
-  for (const key in state) {
-    if (Object.prototype.hasOwnProperty.call(state, key)) {
-      if (state[key] !== base[key]) {
-        if (!diff) {
-          diff = {}
-        }
-        diff[key] = state[key]
-      }
-    }
-  }
-  for (const key in base) {
-    if (
-      Object.prototype.hasOwnProperty.call(base, key) &&
-      !Object.prototype.hasOwnProperty.call(state, key)
-    ) {
-      if (!diff) {
-        diff = {}
-      }
-      diff[key] = ''
-    }
-  }
-  return diff
-}
-
-function getStyleDiff(
-  base: TStyle | null | undefined,
-  state: TStyle | null | undefined,
-): TStyle | null {
-  if (!base || !state) {
-    return state || null
-  }
-  const _ = getNameValueDiff(base._, state._)
-  const before = getNameValueDiff(base.before, state.before)
-  const after = getNameValueDiff(base.after, state.after)
-  if (!_ && !before && !after) {
-    return null
-  }
-  return {
-    _: _ || {},
-    before: before || {},
-    after: after || {},
-  }
-}
-
-function getArrayDiff<T>(base: T[], state: T[]): T[] | null
-function getArrayDiff<T>(
-  base: T[] | null | undefined,
-  state: T[] | null | undefined,
-): T[] | null
-function getArrayDiff<T>(
-  base: T[] | null | undefined,
-  state: T[] | null | undefined,
-): T[] | null {
-  if (!base || !state) {
-    return state || null
-  }
-  if (base.length !== state.length) {
-    return state
-  }
-  for (let i = 0, len = base.length; i < len; i++) {
-    if (base[i] !== state[i]) {
-      return state
-    }
-  }
-  return null
-}
-
+/**
+ * Compares two snapshots of the same page in different states. Gives how `state` differs from `base`, or null if it
+ * does not differ. If the two elements have different tags, it gives the whole `state`
+ */
 export function getElementsStyleDiff(
   base: TElement,
   state: TElement,
-): TElement | null {
-  const classesDiff = getArrayDiff(base.classes, state.classes)
-  const attrsDiff = getNameValueDiff(base.attrs, state.attrs)
-  const styleDiff = getStyleDiff(base.style, state.style)
+): TElementDiff | null {
+  if (base.tag !== state.tag) {
+    return state
+  }
+  const classes = state.classes ?? []
+  const diff: TElementDiff = {
+    classes: equalArray(base.classes ?? [], classes) ? null : classes,
+    attrs: getValuesDiff(base.attrs, state.attrs),
+    style: getStyleDiff(base.style, state.style),
+    childs: getChildsDiff(base.childs, state.childs),
+  }
+  return (diff.classes ?? diff.attrs ?? diff.style ?? diff.childs)
+    ? { selector: state.selector, ...diff }
+    : null
+}
 
-  let diffChilds: TElement[] | null = null
-  if (base.childs && state.childs) {
-    const len = Math.min(base.childs.length, state.childs.length)
-    for (let i = 0; i < len; i++) {
-      const childDiff = getElementsStyleDiff(base.childs[i], state.childs[i])
-      if (childDiff) {
-        if (!diffChilds) {
-          diffChilds = []
-          for (let j = 0; j < len; j++) {
-            diffChilds.push({} as TElement)
-          }
-        }
-        diffChilds[i] = childDiff
-      }
+/** Gives the values that differ, with an empty text for a value that only `base` has */
+function getValuesDiff(
+  base: null | undefined | TNameValue,
+  state: null | undefined | TNameValue,
+): TNameValue | null {
+  const diff: TNameValue = {}
+  for (const name of Object.keys({ ...base, ...state })) {
+    const value = state?.[name]
+    if (value !== base?.[name]) {
+      diff[name] = value ?? ''
     }
   }
+  return Object.keys(diff).length > 0 ? diff : null
+}
 
-  if (!classesDiff && !attrsDiff && !styleDiff && !diffChilds) {
-    return null
+function getStyleDiff(
+  base: null | undefined | TStyle,
+  state: null | undefined | TStyle,
+): TElementDiff['style'] {
+  const diff = {
+    _: getValuesDiff(base?._, state?._),
+    before: getValuesDiff(base?.before, state?.before),
+    after: getValuesDiff(base?.after, state?.after),
   }
+  return (diff._ ?? diff.before ?? diff.after) ? diff : null
+}
 
-  return {
-    tag: state.tag,
-    selector: state.selector,
-    classes: classesDiff,
-    attrs: attrsDiff,
-    style: styleDiff,
-    childs: diffChilds,
-  }
+function getChildsDiff(
+  base: null | undefined | TElement[],
+  state: null | undefined | TElement[],
+): TElementDiff[] | null {
+  const length = Math.max(base?.length ?? 0, state?.length ?? 0)
+  const diffs = Array.from({ length }, (_, i) =>
+    getChildDiff(base?.[i], state?.[i]),
+  )
+  return diffs.some(o => o != null) ? diffs.map(o => o ?? {}) : null
+}
+
+/** One of the two can be missing, but not both */
+function getChildDiff(
+  base: undefined | TElement,
+  state: undefined | TElement,
+): TElementDiff | null {
+  return base && state
+    ? getElementsStyleDiff(base, state)
+    : (state ?? { tag: '', selector: base?.selector })
 }

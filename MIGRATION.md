@@ -430,7 +430,7 @@ const text = formatAny(error, {
 
 ### `createPagesElementsChangesTest`
 
-In Firefox and WebKit, version 5 saved wrong styles of `::before` and `::after`. So if version 5 has written your `expectedResultFile`, the test can now report changes on a page that has not changed. Delete this file and run the test once, and it writes a new one.
+The snapshots hold other data than in version 5. For example, version 5 also saved styles of `::before` and `::after` for elements that have no such pseudo-element. So if version 5 has written your `expectedResultFile`, the test now reports changes on pages that have not changed. Delete this file and run the test once, and it writes a new one. The new file shows the pages as they are at that moment, so do this before you change them.
 
 ### `createTestE2e`, `createTestE2eVariants`, `testPage`, `initPage`
 

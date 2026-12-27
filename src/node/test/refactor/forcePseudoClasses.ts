@@ -47,6 +47,9 @@ export async function forcePseudoClasses(
   // every element a new id, and for a new id, Chromium takes an empty list for no change and keeps the computed styles
   await cdp.send('CSS.disable')
   await cdp.send('CSS.enable')
+  if (pseudoClasses.length === 0) {
+    return
+  }
 
   // The protocol marks this command as deprecated in favor of DOMSnapshot.captureSnapshot, but the ids of that one do
   // not fit CSS.forcePseudoState. DOM.getDocument gives ids that fit, but in a tree with frames and shadow roots to

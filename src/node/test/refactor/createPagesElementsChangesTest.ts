@@ -1,382 +1,298 @@
-import type { CDPSession, Page } from 'playwright'
-import { delay } from 'src/common/async/wait/delay'
-import { loadJson } from './loadJson'
-import { saveJson } from './saveJson'
-import { DIFF_NEW, DIFF_OLD, getObjectsDiff } from './getObjectsDiff'
 import * as fs from 'fs'
-import { getAllElements } from './getAllElements'
+import type { Page } from 'playwright'
+import { LockerWithId } from 'src/common/async/Locker'
+import { delay } from 'src/common/async/wait/delay'
+import { getNormalizedObject } from 'src/common/object/getNormalizedObject'
+import { applyExcludeFilters } from './applyExcludeFilters'
 import {
   createCDPSession,
   destroyCDPSession,
   forcePseudoClasses,
 } from './forcePseudoClasses'
+import { getAllElements } from './getAllElements'
 import { getElementsStyleDiff } from './getElementsStyleDiff'
+import { getPagesDiff } from './getPagesDiff'
+import { loadJson } from './loadJson'
+import { type ObjectTransform, objectTransform } from './objectTransform'
+import { saveJson } from './saveJson'
 import type {
+  PagesElementsChangesEndOptions,
   PagesElementsChangesTest,
-  TPseudoStateConfig,
   TElement,
+  TGetAllElementsArgs,
   TGetAllElementsFilters,
   TPagesElements,
+  TPseudoStateConfig,
+  TStyle,
 } from './types'
-import { getNormalizedObject } from 'src/common/object/getNormalizedObject'
-import { isPlainObject } from 'src/common/object/isPlainObject'
-import { setOwnProperty } from 'src/common/object/setOwnProperty'
 
-export type ObjectTransform = (
-  value: any,
-  keyOrIndex: string | number | null | undefined,
-  parent: any | null | undefined,
-  transform: ObjectTransform,
-) => any
-
-export const objectTransform: ObjectTransform = (
-  obj,
-  keyOrIndex,
-  parent,
-  transform,
-) => {
-  const result = transform(obj, keyOrIndex, parent, transform)
-  if (result == null) {
-    return result
-  }
-  if (Array.isArray(result)) {
-    return result.map((item, index, parent) =>
-      objectTransform(item, index, parent, transform),
-    )
-  }
-  if (isPlainObject(result)) {
-    const newObj = {} as any
-    for (const key in result) {
-      if (Object.prototype.hasOwnProperty.call(result, key)) {
-        setOwnProperty(
-          newObj,
-          key,
-          objectTransform(result[key], key, result, transform),
-        )
-      }
-    }
-    return newObj
-  }
-  return result
-}
-
-function applyExcludeFiltersToElement(
-  element: TElement,
-  filters: TGetAllElementsFilters,
-) {
-  if (element.attrs && (filters.excludeAttrs || filters.excludeIds)) {
-    if (filters.excludeAttrs) {
-      for (let i = 0, len = filters.excludeAttrs.length; i < len; i++) {
-        delete element.attrs[filters.excludeAttrs[i]]
-      }
-    }
-    if (
-      filters.excludeIds &&
-      element.attrs.id != null &&
-      filters.excludeIds.test(element.attrs.id)
-    ) {
-      delete element.attrs.id
-    }
-    // The snapshots that end compares hold no null values,
-    // because end passes them through getNormalizedObject.
-    // getObjectsDiff takes a missing key for undefined, never for null.
-    if (Object.keys(element.attrs).length === 0) {
-      element.attrs = undefined
-    }
-  }
-  if (element.classes && filters.excludeClasses) {
-    element.classes = element.classes.filter(
-      o => !filters.excludeClasses!.test(o),
-    )
-  }
-  if (element.style && filters.excludeStyles) {
-    for (const pseudo of ['_', 'before', 'after'] as const) {
-      const styleObj = element.style[pseudo]
-      if (styleObj) {
-        for (let i = 0, len = filters.excludeStyles.length; i < len; i++) {
-          delete styleObj[filters.excludeStyles[i]]
-        }
-      }
-    }
-  }
-  if (element.childs) {
-    for (let i = 0, len = element.childs.length; i < len; i++) {
-      applyExcludeFiltersToElement(element.childs[i], filters)
-    }
-  }
-}
-
-function applyExcludeFiltersToPages(
-  pages: any,
-  filters: TGetAllElementsFilters,
-) {
-  for (const testId in pages) {
-    if (!Object.prototype.hasOwnProperty.call(pages, testId)) continue
-    const urls = pages[testId]
-    for (const url in urls) {
-      if (!Object.prototype.hasOwnProperty.call(urls, url)) continue
-      const states = urls[url]
-      for (const stateId in states) {
-        if (!Object.prototype.hasOwnProperty.call(states, stateId)) continue
-        applyExcludeFiltersToElement(states[stateId], filters)
-      }
-    }
-  }
+export type PagesElementsChangesTestOptions = {
+  /** The file for the snapshots if they differ from the expected result */
+  actualResultFile: string
+  /** The file with the snapshots that the test expects. The first run of the test writes it */
+  expectedResultFile: string
+  /** The file for the differences between the two */
+  diffResultFile?: null | string
+  /**
+   * What the snapshots leave out or change. The filters excludeAttrs, excludeIds, excludeClasses, and excludeStyles are
+   * also applied to the expected result, so you can add them later. After any other change of the filters, delete the
+   * file expectedResultFile, and the next run writes it anew
+   */
+  filters?: null | TGetAllElementsFilters
+  /**
+   * Changes the values of the snapshots, as the function objectTransform does. The file of the expected result holds
+   * the changed values, and the test passes them to transform again when it loads the file. If transform gets such a
+   * value, it must not change it a second time
+   */
+  transform?: null | ObjectTransform
+  /**
+   * The states in which each page gets a snapshot, for example as it is and with `hover`. By default, and with an empty
+   * list, a page gets one snapshot as it is. Never list the same pseudo-classes twice, because they name the snapshot
+   * in the result
+   */
+  pseudoStates?: null | TPseudoStateConfig[]
 }
 
 /**
- * A snapshot test of pages, like `toMatchSnapshot` of Vitest,
- * whose snapshots hold the elements of pages
- * with their attributes, classes, and computed styles.
- * `handlePage` takes a snapshot of a page for each of `pseudoStates`,
- * or one when `pseudoStates` is not set.
- * A repeated call for the same test, url, and state keeps exclusively the parts
- * of each snapshot that every call saw alike, for every pseudo-state.
- * `end` compares the snapshots with the expected result in `expectedResultFile`.
- * Without that file, `end` writes the snapshots there.
- * When the snapshots differ, `end` writes them to `actualResultFile` and throws.
- * When they match, `end` deletes `actualResultFile`.
- * After each comparison, `end` writes the differences to `diffResultFile`,
- * an empty object when there are none.
- * `init` opens `about:blank` in its page,
- * and `handlePage` adds a style that stops animations and transitions to its page.
- * `init` must run before `handlePage` and `end`, because it loads the expected result.
- * Without it, `end` takes the expected result for missing and overwrites it.
+ * Creates a test that finds out whether pages have changed, for example by a refactoring of their styles. It works like
+ * `toMatchSnapshot` of Vitest, but a snapshot holds the elements of a page with their attributes, classes, and computed
+ * styles. It does not hold the texts between the tags, and nothing from the inside of frames and shadow roots.
+ * Call `init` first, then `handlePage` for each page, and `end` at the end
  */
-export function createPagesElementsChangesTest({
-  actualResultFile,
-  expectedResultFile,
-  diffResultFile,
-  filters,
-  transform,
-  pseudoStates,
-}: {
-  actualResultFile: string
-  expectedResultFile: string
-  diffResultFile?: null | string
-  filters?: null | TGetAllElementsFilters
-  transform?: null | ObjectTransform
-  pseudoStates?: null | TPseudoStateConfig[]
-}): PagesElementsChangesTest {
-  let prevPages: any
-  let defaultStyle: TElement['style']
+export function createPagesElementsChangesTest(
+  options: PagesElementsChangesTestOptions,
+): PagesElementsChangesTest {
+  const pseudoStates = options.pseudoStates?.length
+    ? options.pseudoStates
+    : [{ states: [] }]
+  // Both have a key for each state, made of the arguments testId, url, and stateId of handlePage
+  const snapshotsByState = new Map<string, StateSnapshots>()
+  const lockerByState = new LockerWithId<string>()
+  let initial: Initial | null = null
 
-  let pages: TPagesElements = {}
-  // The full snapshot of every state of every page, which a repeated call of handlePage
-  // intersects, while pages holds the difference from the base for each later state
-  let pagesFull: TPagesElements = {}
+  function getInitial(): Initial {
+    if (!initial) {
+      // Without this error, end would take the expected result for missing, and overwrite its file
+      throw new Error(
+        '[createPagesElementsChangesTest] init should be called before handlePage and end',
+      )
+    }
+    return initial
+  }
 
   return {
-    async init(page: Page) {
-      prevPages = await loadJson(expectedResultFile)
-      if (transform) {
-        prevPages = objectTransform(prevPages, null, null, transform)
-      }
-      if (prevPages && filters) {
-        applyExcludeFiltersToPages(prevPages, filters)
-      }
-      await page.goto('about:blank')
-      const defaultElement = await page.evaluate(getAllElements, { filters })
-      defaultStyle = defaultElement.style
+    async init(page) {
+      initial = await loadInitial(page, options)
     },
-    async handlePage({ page, testId, url, stateId, filters: filtersPage }) {
-      const _pages = getPageStates(pages, testId, url.href)
-      const _pagesFull = getPageStates(pagesFull, testId, url.href)
 
-      await page.addStyleTag({
-        content:
-          '*, *::before, *::after { animation-name: none!important; transition-duration: 0s !important; }',
-      })
-
-      const _pseudoStates = pseudoStates ?? [{ states: [] as string[] }]
-      let cdp: CDPSession | null = null
-      let baseElement: TElement | undefined
-
-      try {
-        for (let i = 0; i < _pseudoStates.length; i++) {
-          const pseudoState = _pseudoStates[i]
-          const pseudoStateId =
-            pseudoState.states.length > 0
-              ? stateId + ':' + pseudoState.states.join(':')
-              : stateId
-
-          let forcePseudoClassesTime: number | null = null
-          // A state without pseudo-classes needs no session, which only Chromium has.
-          // But after a state with them, it has to take them back
-          if (cdp || pseudoState.states.length > 0) {
-            cdp ??= await createCDPSession(page)
-            const timeStart = performance.now()
-            await forcePseudoClasses(cdp, pseudoState.states)
-            forcePseudoClassesTime = performance.now() - timeStart
-          }
-
-          if (pseudoState.delay) {
-            await delay(pseudoState.delay)
-          }
-
-          const timeStart = performance.now()
-          const stateElement = await page.evaluate(getAllElements, {
-            filters: filtersPage || filters,
-            defaultStyle,
-            shouldEqualResult: _pagesFull[pseudoStateId],
-          })
-          const getAllElementsTime = performance.now() - timeStart
-          // A repeated call keeps only what equals the full snapshot of its own state,
-          // while _pages holds the difference from the base for each later state
-          _pagesFull[pseudoStateId] = stateElement
-
-          console.log(
-            `[test][createPagesElementsChangesTest][handlePage] snapshot of state (${pseudoStateId}) taken` +
-              (forcePseudoClassesTime != null
-                ? `; forcePseudoClasses: ${forcePseudoClassesTime.toFixed(0)} ms`
-                : '') +
-              `; getAllElements: ${getAllElementsTime.toFixed(0)} ms`,
-          )
-
-          if (!baseElement) {
-            baseElement = stateElement
-            _pages[pseudoStateId] = stateElement
-          } else {
-            const diff = getElementsStyleDiff(baseElement, stateElement)
-            if (diff) {
-              _pages[pseudoStateId] = diff
-            } else {
-              // A repeated call can leave no difference of a part that an earlier call
-              // stored, when the calls saw that part differently
-              delete _pages[pseudoStateId]
-            }
-          }
-        }
-      } finally {
-        if (cdp) {
-          await destroyCDPSession(cdp)
-        }
-      }
-    },
-    async end({ checkExistUrlsOnly }: { checkExistUrlsOnly: boolean }) {
-      // The full snapshots serve exclusively repeated calls of handlePage
-      pagesFull = {}
-      // Equal snapshots should give equal files, in whatever order handlePage took them
-      pages = getNormalizedObject(pages, { sortKeys: true })
-
-      if (transform) {
-        pages = objectTransform(pages, null, null, transform)
-      }
-
-      if (prevPages) {
-        let _prevPages
-        let _pages
-        if (!checkExistUrlsOnly) {
-          _prevPages = prevPages
-          _pages = pages
-        } else {
-          _prevPages = {}
-          _pages = {}
-          for (const id in prevPages) {
-            if (
-              Object.prototype.hasOwnProperty.call(prevPages, id) &&
-              Object.prototype.hasOwnProperty.call(pages, id)
-            ) {
-              _prevPages[id] = {}
-              _pages[id] = {}
-              for (const url in prevPages[id]) {
-                if (
-                  Object.prototype.hasOwnProperty.call(prevPages[id], url) &&
-                  Object.prototype.hasOwnProperty.call(pages[id], url)
-                ) {
-                  _prevPages[id][url] = prevPages[id][url]
-                  _pages[id][url] = pages[id][url]
-                }
-              }
-            }
-          }
-        }
-
-        const diff = getObjectsDiff(
-          _prevPages,
-          _pages,
-          (valueOld, valueNew, diffs) => {
-            // The selector is no data to compare.
-            // It holds the classes and the id of every ancestor,
-            // so a changed class would change the selectors of all descendants.
-            if (diffs.selector) {
-              delete diffs.selector
-              if (Object.keys(diffs).length === 0) {
-                return null
-              }
-            }
-            // When the only change of an element is one child,
-            // the diff of the child replaces the diff of the element.
-            // Without the replacement, a change deep in the page
-            // nests one level of diff per ancestor.
-            // The selector of the child names the path to it.
-            if (
-              diffs.childs &&
-              diffs.childs.length === 1 &&
-              Object.keys(diffs).length === 1
-            ) {
-              return diffs.childs[0]
-            }
-            // The diff gets the selector of its element,
-            // so that the report names the element.
-            // The selector of the new snapshot is taken when it exists,
-            // because DevTools finds the element on the current page by it.
-            if (valueNew && valueNew.selector) {
-              if (diffs[DIFF_NEW]) {
-                diffs[DIFF_NEW] = valueNew.selector
-              } else {
-                diffs = { selector: valueNew.selector, ...diffs }
-              }
-            } else if (valueOld && valueOld.selector) {
-              if (diffs[DIFF_OLD]) {
-                diffs[DIFF_OLD] = valueOld.selector
-              } else {
-                diffs = { selector: valueOld.selector, ...diffs }
-              }
-            }
-            return diffs
-          },
+    handlePage({ page, testId, url, stateId, filters }) {
+      const key = JSON.stringify([testId, url.href, stateId])
+      // A call needs the snapshots of the call before it
+      return lockerByState.lock(key, async () => {
+        const { defaultStyle } = getInitial()
+        const elements = await takeSnapshots(
+          page,
+          stateId,
+          pseudoStates,
+          { filters: filters ?? options.filters, defaultStyle },
+          snapshotsByState.get(key)?.elements,
         )
-        if (diffResultFile) {
-          await saveJson(diffResultFile, diff || {})
-        }
-        if (diff) {
-          await saveJson(actualResultFile, pages)
-          console.error(
-            `[test][createPagesElementsChangesTest][end] the pages differ from the expected result` +
-              `; expectedResultFile: ${expectedResultFile}; actualResultFile: ${actualResultFile}` +
-              `\ndiff:\n${JSON.stringify(diff, null, 4).substring(0, 5000)}\n`,
-          )
-          throw new Error(
-            `[test][createPagesElementsChangesTest][end] the pages differ from the expected result (${expectedResultFile})`,
-          )
-        } else {
-          await fs.promises.rm(actualResultFile, { force: true })
-        }
-      } else {
-        await saveJson(expectedResultFile, pages)
-      }
+        snapshotsByState.set(key, { testId, url: url.href, stateId, elements })
+      })
+    },
 
-      return pages
+    async end(endOptions) {
+      const { expectedPages } = getInitial()
+      const actualPages = applyTransform(
+        getPages([...snapshotsByState.values()], pseudoStates),
+        options.transform,
+      )
+      await checkPages(expectedPages, actualPages, options, endOptions)
+      return actualPages
     },
   }
 }
 
-/** The snapshots of the states of the page at url in the test, created empty when missing */
-function getPageStates(
+/** The snapshots of the calls of handlePage with the same arguments */
+type StateSnapshots = {
+  testId: string
+  url: string
+  stateId: string
+  /** One for each of the pseudo-states */
+  elements: TElement[]
+}
+
+/** Puts the snapshots under their keys, and replaces all but the first one of a state by the difference from it */
+function getPages(
+  snapshots: StateSnapshots[],
+  pseudoStates: TPseudoStateConfig[],
+): TPagesElements {
+  const pages: TPagesElements = {}
+  for (const { testId, url, stateId, elements } of snapshots) {
+    // Both are copies. For a testId such as constructor, pages[testId] is at first a property that every object has,
+    // which must not get the snapshots
+    const urls = { ...pages[testId] }
+    const states = { ...urls[url] }
+    elements.forEach((element, i) => {
+      const diff =
+        i === 0 ? element : getElementsStyleDiff(elements[0], element)
+      if (diff) {
+        states[getStateKey(stateId, pseudoStates[i])] = diff
+      }
+    })
+    urls[url] = states
+    pages[testId] = urls
+  }
+  // Without sorted keys, the file would depend on the order of the calls of handlePage
+  return getNormalizedObject(pages, { sortKeys: true })
+}
+
+function getStateKey(stateId: string, { states }: TPseudoStateConfig): string {
+  return [stateId, ...states].join(':')
+}
+
+/** What the test needs before the first snapshot */
+type Initial = {
+  /** Null if there is no file with it yet */
+  expectedPages: TPagesElements | null
+  /** The styles of the root element of an empty page */
+  defaultStyle: TStyle | null | undefined
+}
+
+async function loadInitial(
+  page: Page,
+  { expectedResultFile, filters, transform }: PagesElementsChangesTestOptions,
+): Promise<Initial> {
+  const pages = (await loadJson(expectedResultFile)) as TPagesElements | null
+  await page.goto('about:blank')
+  // It sets styles for every element. As a part of the default styles, they do not stand in the snapshots
+  await page.evaluate(stopAnimations)
+  const { style } = await page.evaluate(getAllElements, { filters })
+  return {
+    expectedPages:
+      pages &&
+      applyTransform(applyExcludeFilters(pages, filters ?? {}), transform),
+    defaultStyle: style,
+  }
+}
+
+function applyTransform(
   pages: TPagesElements,
-  testId: string,
-  url: string,
-): TPagesElements[string][string] {
-  let tests = pages[testId]
-  if (!tests) {
-    tests = {}
-    pages[testId] = tests
+  transform: null | undefined | ObjectTransform,
+): TPagesElements {
+  return transform
+    ? (objectTransform(pages, null, null, transform) as TPagesElements)
+    : pages
+}
+
+/**
+ * Takes a snapshot of the page in each of the pseudo-states. If there are previous snapshots, a new one holds only what
+ * it has in common with the previous one of the same pseudo-state
+ */
+async function takeSnapshots(
+  page: Page,
+  stateId: string,
+  pseudoStates: TPseudoStateConfig[],
+  args: TGetAllElementsArgs,
+  previous: undefined | TElement[],
+): Promise<TElement[]> {
+  const elements: TElement[] = []
+  // Only Chromium has such sessions, so there is one only if a state needs it
+  const cdp = pseudoStates.some(o => o.states.length > 0)
+    ? await createCDPSession(page)
+    : null
+  try {
+    /* eslint-disable no-await-in-loop -- The page can be in only one state at a time */
+    for (const pseudoState of pseudoStates) {
+      const timeStart = performance.now()
+      if (cdp) {
+        await forcePseudoClasses(cdp, pseudoState.states)
+      }
+      if (pseudoState.delay) {
+        await delay(pseudoState.delay)
+      }
+      // Here and not before the loop, because the pseudo-classes and the scripts of the page can start animations too
+      await page.evaluate(stopAnimations)
+      elements.push(
+        await page.evaluate(getAllElements, {
+          ...args,
+          shouldEqualResult: previous?.[elements.length],
+        }),
+      )
+      const snapshotTime = performance.now() - timeStart
+      console.log(
+        `[test][createPagesElementsChangesTest][handlePage] snapshot of state` +
+          ` (${getStateKey(stateId, pseudoState)}) taken` +
+          ` in ${snapshotTime.toFixed(0)} ms`,
+      )
+    }
+    /* eslint-enable no-await-in-loop */
+  } finally {
+    if (cdp) {
+      await destroyCDPSession(cdp)
+    }
   }
-  let states = tests[url]
-  if (!states) {
-    states = {}
-    tests[url] = states
+  return elements
+}
+
+/** Stops the animations and transitions that the browser runs in the page. This function runs in the page itself */
+function stopAnimations(): void {
+  // An element with these styles would get into the snapshots
+  const styleSheet = new CSSStyleSheet()
+  // With a transition-duration of 0 instead, a transition that runs already would go on, and one with a delay would
+  // still change the element only after the delay
+  styleSheet.replaceSync(
+    '*, *::before, *::after { animation-name: none !important; transition-property: none !important }',
+  )
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, styleSheet]
+  // The styles do not stop the animations that scripts have started
+  for (const animation of document.getAnimations()) {
+    if (animation.effect?.getComputedTiming().endTime === Infinity) {
+      // The method finish would throw, because an endless animation has no end
+      animation.cancel()
+    } else {
+      animation.finish()
+    }
   }
-  return states
+}
+
+// The whole difference can be very long. The file diffResultFile gets all of it
+const DIFF_LOG_LENGTH = 5000
+
+/** Does the work of the method end: compares the pages, writes the files, and throws if the pages differ */
+async function checkPages(
+  expectedPages: TPagesElements | null,
+  actualPages: TPagesElements,
+  {
+    actualResultFile,
+    expectedResultFile,
+    diffResultFile,
+  }: PagesElementsChangesTestOptions,
+  endOptions: null | undefined | PagesElementsChangesEndOptions,
+): Promise<void> {
+  if (!expectedPages) {
+    await saveJson(expectedResultFile, actualPages)
+    return
+  }
+  const diff = getPagesDiff(
+    expectedPages,
+    actualPages,
+    endOptions?.checkExistUrlsOnly,
+  )
+  if (diffResultFile) {
+    await saveJson(diffResultFile, diff ?? {})
+  }
+  if (!diff) {
+    await fs.promises.rm(actualResultFile, { force: true })
+    return
+  }
+  await saveJson(actualResultFile, actualPages)
+  console.error(
+    `[test][createPagesElementsChangesTest][end] the pages differ from the expected result` +
+      `; expectedResultFile: ${expectedResultFile}; actualResultFile: ${actualResultFile}` +
+      `\ndiff:\n${JSON.stringify(diff, null, '  ').substring(0, DIFF_LOG_LENGTH)}\n`,
+  )
+  throw new Error(
+    `[test][createPagesElementsChangesTest][end] the pages differ from the expected result (${expectedResultFile})`,
+  )
 }
