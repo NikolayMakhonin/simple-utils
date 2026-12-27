@@ -214,7 +214,7 @@ So check every queue where you pass a priority to some calls and no priority to 
 
 If you create priorities with a parent, also check the queues where some calls get `parent` itself, and others get `priorityCreate(1, parent)`, for example. `parent` counts as `priorityCreate(0, parent)` now, so the calls with `parent` start before the others. In version 5 the number of the call stood in place of this 0, so the calls with `parent` mostly started after the others. If this must stay so, pass `priorityCreate(2, parent)` in place of `parent`.
 
-Nothing has changed for a queue if you pass no priority to any of its calls, or if you pass a priority without a parent to all of them. The one exception is the queue of a pool that `walkPaths` uses at the same time, which is `poolFs` by default. `walkPaths` passes priorities to its own calls, also if you pass no priority to `walkPaths`. If your other calls with this pool have no priority, or `priorityCreate(0)`, they now start before the waiting calls of `walkPaths`. In version 5 they started after the calls of `walkPaths`. If this must stay so, pass `priorityCreate(1)` to your calls.
+Nothing has changed for a queue if you pass no priority to any of its calls, or if you pass a priority without a parent to all of them. The one exception is a pool that `walkPaths` uses at the same time, which is `poolFs` by default. In version 5 your other calls with this pool waited as long as calls of `walkPaths` were waiting too. Now they take turns with them.
 
 ### `Locker`, `LockerWithId`
 
@@ -327,6 +327,31 @@ const isLinkToFile =
 ```
 
 `stat.mtimeMs` and `maxFileDateModified` are whole milliseconds. In version 5 they had a fraction, such as `1735100000000.1234`. If you compare them with a date that you stored with version 5, compare with `Math.floor(storedDate)`.
+
+If a file has several hard links, `handlePath` gets each of its paths, and the totals count each of them. pnpm, for example, makes many hard links in `node_modules`. Version 5 took only one of the paths. If you need each file only once, for example to find out how much space the files take on the disk, return `false` for the other paths:
+
+```ts
+const ids = new Set<string>()
+await walkPaths({
+  paths,
+  handlePath: ({ stat }) => {
+    const id = getFileId(stat)
+    const isFirst = !ids.has(id)
+    ids.add(id)
+    return isFirst
+  },
+})
+```
+
+If your `handlePath` throws an `ENOENT` error because another file does not exist, for example a file with settings, `walkPaths` rejects with this error. Version 5 dropped the error and left the item out of the totals. If the walk should go on after such an error, return `true` for it from `handleError`.
+
+If several walks with the same `pool` run at the same time, more calls of their `handlePath` can run at the same time than the pool has slots. In version 5 each of these calls held a slot of the pool. This also concerns walks without the option `pool`, which use `poolFs`. If the pool must limit these calls, take a slot inside `handlePath`:
+
+```ts
+// handleFile does what your handlePath did before
+handlePath: ({ path }) =>
+  poolRunWait({ pool, count: 1, func: () => handleFile(path) })
+```
 
 ### `createMatchPath`
 

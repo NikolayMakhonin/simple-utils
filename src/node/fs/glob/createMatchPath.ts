@@ -1,19 +1,8 @@
 import picomatch from 'picomatch'
 import * as path from 'path'
 import { pathNormalize } from 'src/node/fs/pathNormalize'
+import type { MatchPath } from './types'
 
-/**
- * true - include the path
- * false - exclude the path
- * null - no match, do default action
- *
- * isDirectory tells that the path is a folder, which a glob with a trailing slash
- * requires, as in .gitignore; without isDirectory such a glob matches nothing
- */
-export type MatchPath = (
-  path: string,
-  isDirectory?: null | boolean,
-) => boolean | null
 // TODO: write doc comments
 export type CreateMatchPathOptions = {
   /**

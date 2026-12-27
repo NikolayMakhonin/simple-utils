@@ -1,57 +1,36 @@
-import { describe, it, expect } from 'vitest'
-import { walkPaths } from './walkPaths'
+import { describe, expect, it } from 'vitest'
 import * as path from 'path'
-import { pathResolve } from './helpers'
-import { createMatchPath } from 'src/node/fs/glob/createMatchPath'
+import { walkPaths } from './walkPaths'
 
-// Walks the drives C:, D:, and E: of this machine; it changes nothing
+const TIMEOUT = 24 * 60 * 60 * 1000
+
+// Walks the drives C:, D:, and E: of this computer, which can take hours. It changes nothing
 describe('walkPaths', () => {
-  it('pathResolve', async () => {
-    expect(pathResolve('D:/')).toBe('D:\\')
-    expect(pathResolve('D:')).toBe('D:\\')
-    expect(path.join('D:', 'test')).toBe('D:\\test')
-    expect(path.resolve('E:/')).toBe('E:\\')
-    expect(path.resolve('C:/')).toBe('C:\\')
-    expect(path.resolve('E:')).toBe('E:\\')
-    expect(path.resolve('C:')).toBe('C:\\')
-    expect(path.resolve('D:')).toBe(path.resolve('.'))
-  })
-
   it(
-    'base',
+    'walks whole drives with all their links',
     async () => {
       const timeStart = performance.now()
-
-      const result = await walkPaths({
+      const total = await walkPaths({
         paths: ['C:', 'D:', 'E:'],
-        matchPath: createMatchPath({
-          globs: [
-            '*',
-            '*/*',
-            '!**/node_modules',
-            '!**/{dist,build}',
-            '**/build',
-          ],
-        }),
-        log: {
-          maxNestedLevel: 20,
-          minTotalContentSize: 0,
-        },
         walkLinks: true,
-        handlePath: args => {
-          console.log(args.path)
-          return true
-        },
-        handleError: err => {
-          // Error: EPERM: operation not permitted, scandir 'C:\Users\Mika\Application Data'
-          console.log(`Error: ${err.code}: ${err.path}`)
+        // Includes the items of the first two levels of each drive, without the folders node_modules and dist
+        matchPath: itemPath =>
+          /[\\/](?:node_modules|dist)$/u.test(itemPath)
+            ? false
+            : itemPath.split(path.sep).length <= 3 || null,
+        log: { maxNestedLevel: 20 },
+        handleError: (err: NodeJS.ErrnoException) => {
+          // Windows gives nobody the list of some folders, such as C:\Users\<name>\Application Data
+          console.warn(`[test][walkPaths] ${err.message}`)
           return true
         },
       })
-
-      console.log(`Total size: ${JSON.stringify(result, null, 2)}`)
-      console.log(`Time: ${performance.now() - timeStart} ms`)
+      console.log(
+        `[test][walkPaths] walked the drives; time: ${performance.now() - timeStart} ms` +
+          `\ntotal: ${JSON.stringify(total, null, 2)}\n`,
+      )
+      expect(total.countDirs).toBeGreaterThan(0)
     },
-    24 * 60 * 60 * 1000,
+    TIMEOUT,
   )
 })

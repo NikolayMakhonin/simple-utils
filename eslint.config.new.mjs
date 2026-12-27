@@ -74,6 +74,7 @@ const FILES = [
   'src/node/fs/poolFs.*',
   'src/node/fs/fileLock.*',
   'src/node/fs/readDirRecursive.*',
+  'src/node/fs/walk/**',
   'src/common/async/abort/combineAbortSignals.*',
   'src/common/time/clock-time/**',
   'src/common/async/wait/waitClockTimeMock.*',
