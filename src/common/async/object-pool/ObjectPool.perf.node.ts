@@ -1,0 +1,104 @@
+import { inspect } from 'util'
+import { describe, it } from 'vitest'
+import { calcPerformanceAsync } from 'rdtsc/node'
+import { Pool } from 'src/common/async/pool/Pool'
+import { ObjectPool } from './ObjectPool'
+
+type Item = { id: number }
+
+describe('ObjectPool perf', () => {
+  // The function calcPerformanceAsync adds the time of an await to each measured function. So each measured function
+  // makes many calls, beside which this time is small
+  const CALLS_COUNT = 100
+
+  it('use of 1 and 3 free objects, in a queue, and with a new object, get with release, allocate with clear', async () => {
+    // Vitest turns an import into a getter that every read asks, while the bundle reads the class directly
+    const Target = ObjectPool
+    let createdCount = 0
+    function create() {
+      createdCount++
+      return { id: createdCount }
+    }
+    function destroy() {
+      createdCount--
+    }
+    /** With isAsync, the functions create and destroy return promises */
+    function createObjectPool(heldCountMax: number, isAsync?: boolean) {
+      return new Target<Item>({
+        pool: new Pool(heldCountMax),
+        create: isAsync ? () => Promise.resolve(create()) : create,
+        destroy: isAsync
+          ? () => {
+              destroy()
+              return Promise.resolve()
+            }
+          : destroy,
+      })
+    }
+    function getId(items: readonly Item[]) {
+      return items[0].id
+    }
+    /** Measures calls of use that follow one another */
+    function createUse(heldCountMax: number, count: number, isAsync?: boolean) {
+      const objectPool = createObjectPool(heldCountMax, isAsync)
+      return async () => {
+        let sum = 0
+        for (let i = 0; i < CALLS_COUNT; i++) {
+          sum += await objectPool.use(count, getId)
+        }
+        return sum
+      }
+    }
+    const objectPoolQueue = createObjectPool(1)
+    const objectPoolGet = createObjectPool(3)
+    void objectPoolGet.allocate()
+    const objectPoolClear = createObjectPool(3)
+
+    const result = await calcPerformanceAsync({
+      time: 7000,
+      timeGc: 1000,
+      funcs: [
+        () => {},
+        createUse(3, 1),
+        createUse(3, 3),
+        async () => {
+          const promises: Promise<number>[] = []
+          for (let i = 0; i < CALLS_COUNT; i++) {
+            promises.push(objectPoolQueue.use(1, getId))
+          }
+          return Promise.all(promises)
+        },
+        // The pool keeps one of the two objects, so each call creates one and destroys one
+        createUse(1, 2),
+        createUse(1, 2, true),
+        () => {
+          let sum = 0
+          for (let i = 0; i < CALLS_COUNT; i++) {
+            objectPoolGet.pool.hold(1)
+            const items = objectPoolGet.get(1)
+            sum += getId(items)
+            void objectPoolGet.release(items)
+          }
+          return sum
+        },
+        async () => {
+          let sum = 0
+          for (let i = 0; i < CALLS_COUNT; i++) {
+            sum += await objectPoolClear.allocate()
+            await objectPoolClear.clear()
+          }
+          return sum
+        },
+      ],
+    })
+    console.log(
+      '[test][ObjectPool] measured use, get with release, and allocate with clear' +
+        `\nresult:\n${inspect(result, { depth: null })}\n`,
+    )
+    // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
+    // cycles.absoluteDiff: [262013 +/- 4587, 263761 +/- 5231, 358168 +/- 12051, 404828 +/- 1769, 600533 +/- 13735,
+    // 66753 +/- 3761, 196630 +/- 4732]
+    // gc.allocatedBytes.absoluteDiff: [372512 +/- 9288, 374051 +/- 9173, 446397 +/- 9196, 553309 +/- 8887,
+    // 773000 +/- 9254, 11200 +/- 0, 266864 +/- 0]
+  })
+})

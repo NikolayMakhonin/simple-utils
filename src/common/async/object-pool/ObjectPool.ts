@@ -1,209 +1,131 @@
 import { type IAbortSignalFast } from '@flemist/abort-controller-fast'
+import { EMPTY_FUNC } from 'src/common/constants'
 import type {
   PromiseLikeOrValue,
   PromiseOrValue,
 } from 'src/common/types/common'
-import { type IStackPool, StackPool } from './StackPool'
-import { checkRange } from './checkRange'
+import { checkPoolCount } from 'src/common/async/pool/checkPoolCount'
+import { limitPoolRelease } from 'src/common/async/pool/limitPoolRelease'
 import { type IPool, Pool, poolWait } from 'src/common/async/pool/Pool'
 import { Pools } from 'src/common/async/pool/Pools'
-import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
 import { type Priority } from 'src/common/async/priority/Priority'
-
-export interface IObjectPool<TObject extends object> {
-  readonly pool: IPool
-
-  readonly availableObjects: ReadonlyArray<TObject>
-  readonly heldObjects: ReadonlySet<TObject> | null
-
-  /** Like getWait, but takes the available objects at once and holds no slots for them */
-  get(count: number): TObject[]
-
-  /**
-   * Gives the objects of the range back to the pool with a slot for each of them.
-   * The pool takes back at most as many as keep availableObjects within heldCountMax
-   * and as it holds slots, and returns how many it took back.
-   * The caller keeps the rest of the objects and their slots,
-   * and heldObjects stops tracking all objects of the range.
-   * Throws when start and end are not integers with 0 <= start <= end
-   */
-  release(
-    objects: TObject[],
-    start?: null | number,
-    end?: null | number,
-  ): PromiseOrValue<number>
-
-  /** Resolves when pool releases at least one held slot */
-  tick(abortSignal?: null | IAbortSignalFast): PromiseOrValue<void>
-
-  /**
-   * Waits until the pool can hold count and holds it, then takes up to count available objects:
-   * fewer when fewer are available, and the caller creates the rest
-   */
-  getWait(
-    count: number,
-    priority?: null | Priority,
-    abortSignal?: null | IAbortSignalFast,
-  ): Promise<TObject[]>
-
-  /**
-   * Holds count slots and calls func with count objects, the available ones and created ones
-   * for the rest. When func settles, gives the objects back with their slots, and destroys
-   * the ones that the pool does not take back, whose slots stay held until they are destroyed.
-   * Returns the result of func without waiting until the objects are back
-   */
-  use<TResult>(
-    count: number,
-    func: (
-      objects: ReadonlyArray<TObject>,
-      abortSignal?: null | IAbortSignalFast,
-    ) => PromiseLikeOrValue<TResult>,
-    priority?: null | Priority,
-    abortSignal?: null | IAbortSignalFast,
-  ): Promise<TResult>
-
-  /**
-   * Creates objects in advance, at most size of them, until every slot that is not held
-   * through this object pool has an available object, and returns how many it created.
-   * Throws when size is neither null nor an integer >= 0
-   */
-  allocate(size?: null | number): PromiseOrValue<number>
-
-  /**
-   * Waits until no object of this pool is in use, being created, or being destroyed,
-   * then destroys the available objects and removes them from the pool.
-   * Calls that start while it waits delay it.
-   * When the destroy of an object fails, clear still destroys the other objects, and then
-   * rejects with that error, or with an AggregateError of the errors when several destroys fail
-   */
-  clear(): Promise<void>
-}
+import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
+import { toPromise } from 'src/common/async/promise/toPromise'
+import { checkRange } from './checkRange'
+import { type IObjectPool } from './contracts'
+import { type IStackPool, StackPool } from './StackPool'
 
 export type ObjectPoolArgs<TObject extends object> = {
+  /** Each object in use holds a slot of it. Other code can hold slots of the same pool */
   pool: IPool
-  /** Custom storage for available objects */
+  /** Stores the free objects. The default is a new StackPool */
   availableObjects?: null | IStackPool<TObject>
-  /** Enables tracking of objects currently held and not yet released */
+  /** With true, the object pool keeps a list of the objects in use. With a set, it keeps the list in this set */
   heldObjects?: null | boolean | Set<TObject>
+  /** Creates an object. Several calls of it can run at the same time, one for each missing object */
   create: () => PromiseLikeOrValue<TObject>
-  /**
-   * Destroys an object that the pool gives up: one that use gives back
-   * and the pool does not take back, and each available object that clear removes
-   */
+  /** Destroys an object that leaves the object pool. Several calls of it can run at the same time too */
   destroy?: null | ((obj: TObject) => PromiseLikeOrValue<void>)
 }
 
-/**
- * An object pool whose objects take the slots of pool:
- * a call holds a slot for each object that it uses,
- * and the pool keeps at most pool.heldCountMax available objects for reuse
- */
+/** An object pool that creates an object when a caller needs one and none is free, and keeps it for the next callers */
 export class ObjectPool<
   TObject extends object,
 > implements IObjectPool<TObject> {
-  private readonly _pool: IPool
-  /**
-   * Part of _pool, so it holds every slot held through _pool,
-   * and also a slot for each object that allocate is creating or clear is destroying.
-   * Each slot must be released exclusively after its object, if any, is stored or destroyed,
-   * because the method clear waits until no slot is held,
-   * and then destroys the available objects
-   */
-  private readonly _ownPool: Pool
-  private readonly _availableObjects: IStackPool<TObject>
-  private readonly _heldObjects: Set<TObject> | null
-  private readonly _create: () => PromiseLikeOrValue<TObject>
-  private readonly _destroy?:
-    null | ((obj: TObject) => PromiseLikeOrValue<void>)
+  // The pool of the options and #ownPool as one, so each slot of it is a slot of both
+  readonly #pool: IPool
+  // Counts the slots of this object pool alone, because other code can also hold slots of the pool of the options. In
+  // addition, an object holds a slot of it while allocate creates it or clear destroys it.
+  // The method clear waits until no slot of it is held. So each object has to be stored or destroyed before its slot is
+  // free
+  readonly #ownPool: Pool
+  readonly #availableObjects: IStackPool<TObject>
+  readonly #heldObjects: Set<TObject> | null
+  readonly #create: () => PromiseLikeOrValue<TObject>
+  readonly #destroy:
+    null | undefined | ((obj: TObject) => PromiseLikeOrValue<void>)
 
   constructor({
     pool,
     availableObjects,
     heldObjects,
-    destroy,
     create,
+    destroy,
   }: ObjectPoolArgs<TObject>) {
-    this._ownPool = new Pool(pool.heldCountMax)
-    this._pool = new Pools(pool, this._ownPool)
-    this._availableObjects = availableObjects ?? new StackPool()
-    this._heldObjects =
-      heldObjects === true ? new Set<TObject>() : heldObjects || null
-    this._create = create
-    this._destroy = destroy
+    this.#ownPool = new Pool(pool.heldCountMax)
+    this.#pool = new Pools(pool, this.#ownPool)
+    this.#availableObjects = availableObjects ?? new StackPool()
+    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- The value false has to give null too
+    this.#heldObjects = heldObjects === true ? new Set() : heldObjects || null
+    this.#create = create
+    this.#destroy = destroy
   }
 
-  get pool() {
-    return this._pool
+  get pool(): IPool {
+    return this.#pool
   }
 
-  get availableObjects(): ReadonlyArray<TObject> {
-    return this._availableObjects.objects
+  get availableObjects(): readonly TObject[] {
+    return this.#availableObjects.objects
   }
 
-  /** Objects currently held and not yet released */
   get heldObjects(): ReadonlySet<TObject> | null {
-    return this._heldObjects
+    return this.#heldObjects
   }
 
   get(count: number): TObject[] {
-    const objects = this._availableObjects.get(count)
-    if (this._heldObjects) {
+    const objects = this.#availableObjects.get(count)
+    if (this.#heldObjects) {
       for (let i = 0, len = objects.length; i < len; i++) {
-        this._heldObjects.add(objects[i])
+        this.#heldObjects.add(objects[i])
       }
     }
     return objects
   }
 
   release(
-    objects: TObject[],
+    objects: readonly TObject[],
     start?: null | number,
     end?: null | number,
-  ): PromiseOrValue<number> {
-    if (start == null) {
-      start = 0
-    }
-    if (end == null) {
-      end = objects.length
-    }
-    checkRange(start, end, '[ObjectPool][release]')
-    if (this._heldObjects) {
-      for (let i = start; i < end; i++) {
-        const obj = objects[i]
-        if (obj != null) {
-          this._heldObjects.delete(obj)
-        }
+  ): PromiseOrValue<void> {
+    const startIndex = start ?? 0
+    const endIndex = end ?? objects.length
+    checkRange(startIndex, endIndex, '[ObjectPool][release]')
+    const count = limitPoolRelease(
+      Math.max(0, Math.min(endIndex, objects.length) - startIndex),
+      this.#pool.releaseAvailable,
+      false,
+      '[ObjectPool][release]',
+    )
+    if (this.#heldObjects) {
+      for (let i = 0; i < count; i++) {
+        this.#heldObjects.delete(objects[startIndex + i])
       }
     }
-    // An empty pool lets one call hold more slots than heldCountMax.
-    // Without such a call, no more than heldCountMax objects are ever in use at once.
-    // The pool takes back at most as many objects as keep availableObjects within heldCountMax.
-    // The limit is not holdAvailable, because a call holds its slots before it takes objects.
-    // A limit by holdAvailable between these two steps would refuse objects that later calls need
-    const keepCountMax =
-      this._ownPool.heldCountMax - this._availableObjects.size
-    if (end - start > keepCountMax) {
-      end = start + Math.max(keepCountMax, 0)
-    }
-    // Each object comes back with its slot,
-    // so the pool takes back at most as many objects as it holds slots
-    const releaseCount = Math.min(end - start, this._pool.releaseAvailable)
-    // The release of _pool frees the slots of _ownPool at once,
-    // also when the pool of ObjectPoolArgs returns its slots later.
-    // The method clear destroys the available objects as soon as _ownPool holds no slot,
-    // so the objects are stored before the release.
-    // An index of the range past the end of objects gives back its slot without an object,
-    // so the objects are stored from the part of the range inside the array
-    this._availableObjects.release(
-      objects,
-      Math.min(start, objects.length),
-      Math.min(objects.length, start + releaseCount),
+    // There can be more objects than the object pool keeps, because an empty pool lets one caller hold more slots than
+    // heldCountMax. The number of the free slots would be a wrong limit. A call of getWait holds its slots a moment before
+    // it takes the objects for them, and in between, these objects are still free ones
+    const keptCount = Math.min(
+      count,
+      Math.max(0, this.#ownPool.heldCountMax - this.#availableObjects.size),
     )
-    return this._pool.release(releaseCount)
+    const keptEnd = startIndex + keptCount
+    this.#availableObjects.release(objects, startIndex, keptEnd)
+    const destroyed =
+      keptCount < count
+        ? this.#destroyAndRelease(
+            objects.slice(keptEnd, startIndex + count),
+            this.#pool,
+          )
+        : undefined
+    const released = this.#pool.release(keptCount)
+    return isPromiseLike(released)
+      ? Promise.all([released, destroyed]).then(EMPTY_FUNC)
+      : destroyed
   }
 
   tick(abortSignal?: null | IAbortSignalFast): PromiseOrValue<void> {
-    return this._pool.tick(abortSignal)
+    return this.#pool.tick(abortSignal)
   }
 
   async getWait(
@@ -212,184 +134,162 @@ export class ObjectPool<
     abortSignal?: null | IAbortSignalFast,
   ): Promise<TObject[]> {
     await poolWait({
-      pool: this._pool,
+      pool: this.#pool,
       count,
       hold: true,
       priority,
       abortSignal,
     })
-    return this.get(count)
+    const objects = this.get(count)
+    if (objects.length < count) {
+      const errors = await callAll(count - objects.length, () =>
+        this.#createObject(obj => {
+          this.#heldObjects?.add(obj)
+          objects.push(obj)
+        }),
+      )
+      if (errors.length > 0) {
+        void this.release(objects)
+        void this.#pool.release(count - objects.length)
+        throw errors[0]
+      }
+    }
+    return objects
   }
 
   async use<TResult>(
     count: number,
     func: (
-      objects: ReadonlyArray<TObject>,
+      objects: readonly TObject[],
       abortSignal?: null | IAbortSignalFast,
     ) => PromiseLikeOrValue<TResult>,
     priority?: null | Priority,
     abortSignal?: null | IAbortSignalFast,
   ): Promise<TResult> {
     const objects = await this.getWait(count, priority, abortSignal)
-
     try {
-      await this._createObjects(objects, count)
       return await func(objects, abortSignal)
     } finally {
-      void this._releaseAndDestroy(objects, count)
+      void this.release(objects)
     }
   }
 
-  private async _createObjects(
-    objects: TObject[],
-    count: number,
+  /** Creates an object, and calls onCreated with it as soon as it is there */
+  #createObject(onCreated: (obj: TObject) => void): PromiseOrValue<void> {
+    const obj = this.#create()
+    if (isPromiseLike(obj)) {
+      return toPromise(obj).then(o => {
+        onCreated(checkCreated(o))
+      })
+    }
+    onCreated(checkCreated(obj))
+    return undefined
+  }
+
+  /** Destroys the objects, and frees their slots of the given pool after that */
+  async #destroyAndRelease(
+    objects: readonly TObject[],
+    pool: IPool,
   ): Promise<void> {
-    for (let i = objects.length; i < count; i++) {
-      const obj = await this._create()
-      if (obj == null) {
-        throw new Error('[ObjectPool][use] create returned null or undefined')
-      }
-      if (this._heldObjects) {
-        this._heldObjects.add(obj)
-      }
-      objects.push(obj)
+    const destroy = this.#destroy
+    const errors = destroy
+      ? await callAll(objects.length, i => destroy(objects[i]))
+      : []
+    await pool.release(objects.length)
+    if (errors.length === 1) {
+      throw errors[0]
     }
-  }
-
-  private async _releaseAndDestroy(
-    objects: TObject[],
-    count: number,
-  ): Promise<void> {
-    const releasedCount = await this.release(objects)
-    const unreleased = count - releasedCount
-    if (unreleased > 0) {
-      // The remaining slots are released after the objects that release did not take back
-      // are destroyed, so that _pool counts these objects until then.
-      // The method clear waits for the slots of _ownPool, so it waits for these destroys too
-      try {
-        await this._destroyObjects(objects, releasedCount)
-      } finally {
-        await this._pool.release(unreleased)
-      }
-    }
-  }
-
-  private async _destroyObjects(
-    objects: TObject[],
-    start: number,
-  ): Promise<void> {
-    if (this._destroy) {
-      // Each object is destroyed also when the destroy of another one throws,
-      // because the pool no longer holds these objects, so nothing else destroys them
-      let errors: unknown[] | null = null
-      for (let i = start, len = objects.length; i < len; i++) {
-        try {
-          await this._destroy(objects[i])
-        } catch (err) {
-          if (!errors) {
-            errors = [err]
-          } else {
-            errors.push(err)
-          }
-        }
-      }
-      if (errors) {
-        if (errors.length === 1) {
-          throw errors[0]
-        }
-        throw new AggregateError(
-          errors,
-          `[ObjectPool] destroy failed for ${errors.length} objects`,
-        )
-      }
-    }
-  }
-
-  allocate(size?: null | number): PromiseOrValue<number> {
-    if (size != null && (!Number.isInteger(size) || size < 0)) {
-      throw new Error(
-        `[ObjectPool][allocate] size (${size}) should be an integer >= 0`,
+    if (errors.length > 1) {
+      throw new AggregateError(
+        errors,
+        `[ObjectPool] destroy failed for ${errors.length} objects`,
       )
     }
-    let promises: Promise<void>[] | null = null
-    let createCount = this._ownPool.holdAvailable - this._availableObjects.size
-    if (size != null && size < createCount) {
-      createCount = size
-    }
-    // Slots held without objects, such as those of use before it takes its objects,
-    // can leave more available objects than slots left to hold
-    if (createCount <= 0) {
-      return 0
-    }
-
-    for (let i = 0; i < createCount; i++) {
-      const objectOrPromise = this._create()
-      if (objectOrPromise == null) {
-        throw new Error(
-          '[ObjectPool][allocate] create returned null or undefined',
-        )
-      }
-      if (isPromiseLike(objectOrPromise)) {
-        const promise = this._releaseAllocatedWait(objectOrPromise)
-        if (!promises) {
-          promises = [promise]
-        } else {
-          promises.push(promise)
-        }
-      } else {
-        this._availableObjects.release([objectOrPromise])
-      }
-    }
-    if (promises) {
-      return Promise.all(promises).then(() => createCount)
-    }
-
-    return createCount
   }
 
-  private async _releaseAllocatedWait(
-    objectPromise: PromiseLike<TObject>,
-  ): Promise<void> {
-    // Holds a slot while the object is created,
-    // so that use waits for this object instead of creating its own for the slot
-    if (!this._ownPool.hold(1)) {
-      throw new Error(
-        '[ObjectPool][allocate] hold failed after the check of holdAvailable',
-      )
+  allocate(count?: null | number): PromiseOrValue<number> {
+    if (count != null) {
+      checkPoolCount(count, '[ObjectPool][allocate]')
     }
-    let obj: TObject
-    try {
-      obj = await objectPromise
-      if (obj == null) {
-        throw new Error(
-          '[ObjectPool][allocate] create returned null or undefined',
-        )
+    // The difference can be negative, because getWait holds its slots a moment before it takes the free objects for them
+    const createCount = Math.max(
+      0,
+      Math.min(
+        count ?? Infinity,
+        this.#ownPool.holdAvailable - this.#availableObjects.size,
+      ),
+    )
+    function getResult(errors: unknown[]): number {
+      if (errors.length > 0) {
+        throw errors[0]
       }
-    } catch (err) {
-      this._ownPool.release(1)
-      throw err
+      return createCount
     }
-    this._availableObjects.release([obj])
-    this._ownPool.release(1)
+    const errors = callAll(createCount, () => {
+      const stored = this.#createObject(obj => {
+        this.#availableObjects.release([obj])
+      })
+      if (!isPromiseLike(stored)) {
+        return undefined
+      }
+      // The object holds a slot until it is stored. So a call of getWait waits for it and does not create another one
+      this.#ownPool.hold(1)
+      return stored.finally(() => {
+        this.#ownPool.release(1)
+      })
+    })
+    return isPromiseLike(errors) ? errors.then(getResult) : getResult(errors)
   }
 
   async clear(): Promise<void> {
-    while (this._ownPool.heldCount > 0) {
-      await this._ownPool.tick()
+    while (this.#ownPool.heldCount > 0) {
+      // eslint-disable-next-line no-await-in-loop -- After the release of one slot, others can still be held
+      await this.#ownPool.tick()
     }
-    const objects = this._availableObjects.get(this._availableObjects.size)
-    // Holds a slot for each object while it is destroyed,
-    // so that another clear waits for these destroys,
-    // and calls that start meanwhile find these slots held
-    if (!this._ownPool.hold(objects.length)) {
-      throw new Error(
-        '[ObjectPool][clear] hold failed on a pool that held no slot',
-      )
-    }
+    const objects = this.#availableObjects.get(this.#availableObjects.size)
+    // Each object holds a slot until it is destroyed. So another clear waits for that, and so do the calls that need the
+    // slot for a new object
+    this.#ownPool.hold(objects.length)
+    await this.#destroyAndRelease(objects, this.#ownPool)
+  }
+}
+
+/**
+ * Calls func `count` times, with the numbers from 0 on, and does not wait between the calls. After all calls have ended,
+ * gives the errors of those that have failed. If func returns no promise, it gives them at once
+ */
+function callAll(
+  count: number,
+  func: (index: number) => PromiseLikeOrValue<void>,
+): PromiseOrValue<unknown[]> {
+  const errors: unknown[] = []
+  let promises: Promise<void>[] | null = null
+  function addError(error: unknown): void {
+    errors.push(error)
+  }
+  for (let i = 0; i < count; i++) {
     try {
-      await this._destroyObjects(objects, 0)
-    } finally {
-      this._ownPool.release(objects.length)
+      const result = func(i)
+      if (isPromiseLike(result)) {
+        promises ??= []
+        promises.push(toPromise(result).catch(addError))
+      }
+    } catch (error) {
+      addError(error)
     }
   }
+  return promises ? Promise.all(promises).then(() => errors) : errors
+}
+
+/**
+ * Gives the object that the function `create` has returned. Throws if it is null or undefined, which code without the
+ * checks of TypeScript can return
+ */
+function checkCreated<TObject extends object>(
+  obj: TObject | null | undefined,
+): TObject {
+  if (obj == null) {
+    throw new Error('[ObjectPool] create returned null or undefined')
+  }
+  return obj
 }

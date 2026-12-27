@@ -5,8 +5,9 @@ import type {
 } from 'src/common/types/common'
 import { type Priority } from 'src/common/async/priority/Priority'
 import { type IPool } from 'src/common/async/pool/Pool'
-import { type IObjectPool } from './ObjectPool'
+import { type IObjectPool } from './contracts'
 
+/** Does what the given object pool does. A class that extends it can change single members and keep the others */
 export class ObjectPoolWrapper<
   TObject extends object,
 > implements IObjectPool<TObject> {
@@ -16,7 +17,7 @@ export class ObjectPoolWrapper<
     this._objectPool = objectPool
   }
 
-  get availableObjects(): ReadonlyArray<TObject> {
+  get availableObjects(): readonly TObject[] {
     return this._objectPool.availableObjects
   }
 
@@ -28,8 +29,8 @@ export class ObjectPoolWrapper<
     return this._objectPool.pool
   }
 
-  allocate(size?: null | number): PromiseOrValue<number> {
-    return this._objectPool.allocate(size)
+  allocate(count?: null | number): PromiseOrValue<number> {
+    return this._objectPool.allocate(count)
   }
 
   get(count: number): TObject[] {
@@ -45,10 +46,10 @@ export class ObjectPoolWrapper<
   }
 
   release(
-    objects: TObject[],
+    objects: readonly TObject[],
     start?: null | number,
     end?: null | number,
-  ): PromiseOrValue<number> {
+  ): PromiseOrValue<void> {
     return this._objectPool.release(objects, start, end)
   }
 
@@ -59,7 +60,7 @@ export class ObjectPoolWrapper<
   use<TResult>(
     count: number,
     func: (
-      objects: ReadonlyArray<TObject>,
+      objects: readonly TObject[],
       abortSignal?: null | IAbortSignalFast,
     ) => PromiseLikeOrValue<TResult>,
     priority?: null | Priority,

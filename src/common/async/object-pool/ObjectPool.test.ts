@@ -1,339 +1,545 @@
-import { describe, it, expect } from 'vitest'
+import { AbortControllerFast } from '@flemist/abort-controller-fast'
+import { describe, expect, it } from 'vitest'
 import { Pool } from 'src/common/async/pool/Pool'
-import { waitMicrotasks } from 'src/common/async/wait/waitMicrotasks'
+import { priorityCreate } from 'src/common/async/priority/Priority'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
+import { toPromise } from 'src/common/async/promise/toPromise'
 import { TimeLimitPool } from 'src/common/async/time-limit/TimeLimitPool'
+import { waitMicrotasks } from 'src/common/async/wait/waitMicrotasks'
 import { ClockMock } from 'src/common/time/clock'
-import { ObjectPool } from './ObjectPool'
+import { ObjectPool, type ObjectPoolArgs } from './ObjectPool'
+
+type Item = { id: number }
+
+/**
+ * Creates an object pool of 3 slots, whose objects get the ids 1, 2, and so on. Gives also the ids of the objects for
+ * which destroy was called, and a function for its state
+ */
+function createObjectPool(options?: Partial<ObjectPoolArgs<Item>>) {
+  let createdCount = 0
+  const destroyedIds: number[] = []
+  const objectPool = new ObjectPool<Item>({
+    pool: new Pool(3),
+    create: () => {
+      createdCount++
+      return { id: createdCount }
+    },
+    destroy: o => {
+      destroyedIds.push(o.id)
+    },
+    ...options,
+  })
+  return {
+    objectPool,
+    destroyedIds,
+    getState: () => ({
+      freeIds: getIds(objectPool.availableObjects),
+      heldCount: objectPool.pool.heldCount,
+    }),
+  }
+}
+
+function getIds(items: readonly Item[]): number[] {
+  return items.map(o => o.id)
+}
+
+/** Gives a function create or destroy whose promises stay pending until the test settles them */
+function createManual<T = void>() {
+  const promises: ManualPromise<T>[] = []
+  return {
+    promises,
+    func: () => {
+      const promise = new ManualPromise<T>()
+      promises.push(promise)
+      return promise.promise
+    },
+  }
+}
+
+/** Gives a function that tells whether the promise has settled */
+function watch(promise: Promise<unknown>): () => boolean {
+  let isSettled = false
+  function onSettled() {
+    isSettled = true
+  }
+  promise.then(onSettled, onSettled)
+  return () => isSettled
+}
 
 describe('ObjectPool', () => {
-  it('allocate returns 0 when availableObjects outnumber pool.holdAvailable', () => {
-    let createCount = 0
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(2),
-      create: () => ({ id: ++createCount }),
+  describe('getWait', () => {
+    it('gives free objects, and new ones for the rest', async () => {
+      const { objectPool, getState } = createObjectPool()
+      expect(objectPool.allocate(1)).toBe(1)
+      const items = await objectPool.getWait(2)
+      expect(getIds(items)).toEqual([1, 2])
+      expect(getState()).toEqual({ freeIds: [], heldCount: 2 })
+      expect(objectPool.release(items)).toBeUndefined()
+      expect(getState()).toEqual({ freeIds: [1, 2], heldCount: 0 })
+      expect(await objectPool.getWait(0)).toEqual([])
     })
-    expect(objectPool.allocate()).toBe(2)
-    // A slot held through pool without an object leaves 2 available objects for 1 slot left to hold
-    expect(objectPool.pool.hold(1)).toBe(true)
-    expect(objectPool.allocate()).toBe(0)
-    expect(createCount).toBe(2)
+
+    it('waits until enough slots are free, or until an abort', async () => {
+      const { objectPool } = createObjectPool()
+      const items = await objectPool.getWait(2)
+      const abortController = new AbortControllerFast()
+      const aborted = objectPool.getWait(2, null, abortController.signal)
+      const waiting = objectPool.getWait(2)
+      const isSettled = watch(waiting)
+      abortController.abort('reason')
+      await expect(aborted).rejects.toBe('reason')
+      await waitMicrotasks()
+      expect(isSettled()).toBe(false)
+      void objectPool.release(items)
+      expect(getIds(await waiting)).toEqual([1, 2])
+    })
+
+    it('lets the call with the smallest priority go first', async () => {
+      const { objectPool } = createObjectPool()
+      const items = await objectPool.getWait(3)
+      const order: number[] = []
+      const waiting = [2, 1].map(async priority => {
+        const given = await objectPool.getWait(3, priorityCreate(priority))
+        order.push(priority)
+        void objectPool.release(given)
+      })
+      void objectPool.release(items)
+      await Promise.all(waiting)
+      expect(order).toEqual([1, 2])
+    })
+
+    it('creates the missing objects at the same time, and holds nothing if one of them fails', async () => {
+      const { promises, func } = createManual<Item>()
+      const { objectPool, getState } = createObjectPool({
+        create: func,
+        heldObjects: true,
+      })
+      const result = objectPool.getWait(3)
+      const isSettled = watch(result)
+      await waitMicrotasks()
+      expect(promises).toHaveLength(3)
+      const error = new Error('error')
+      promises[1].reject(error)
+      await waitMicrotasks()
+      // It waits for the others, because they have to come into the pool
+      expect(isSettled()).toBe(false)
+      promises[0].resolve({ id: 1 })
+      promises[2].resolve({ id: 3 })
+      await expect(result).rejects.toBe(error)
+      expect(getState()).toEqual({ freeIds: [1, 3], heldCount: 0 })
+      expect(objectPool.heldObjects!.size).toBe(0)
+    })
   })
 
-  it('allocate leaves no slot held when create throws', () => {
-    let createCount = 0
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(3),
-      create: () => {
-        createCount++
-        if (createCount === 2) {
-          throw new Error('create failed')
-        }
-        return { id: createCount }
+  describe('get', () => {
+    it('takes only free objects, and holds no slots', () => {
+      const { objectPool, getState } = createObjectPool()
+      void objectPool.allocate(2)
+      objectPool.pool.hold(3)
+      const items = objectPool.get(3)
+      expect(getIds(items)).toEqual([1, 2])
+      expect(getState()).toEqual({ freeIds: [], heldCount: 3 })
+      expect(objectPool.release(items)).toBeUndefined()
+      expect(getState()).toEqual({ freeIds: [1, 2], heldCount: 1 })
+    })
+  })
+
+  describe('release', () => {
+    it('takes the objects from start up to end, by default all of them', async () => {
+      const { objectPool, getState } = createObjectPool()
+      const items = await objectPool.getWait(3)
+      void objectPool.release(items, 1, 2)
+      expect(getState()).toEqual({ freeIds: [2], heldCount: 2 })
+      // An end after the end of the array means its end
+      void objectPool.release(items, 2, 10)
+      expect(getState()).toEqual({ freeIds: [2, 3], heldCount: 1 })
+      void objectPool.release(items, 4, 5)
+      expect(getState()).toEqual({ freeIds: [2, 3], heldCount: 1 })
+      void objectPool.release(items, null, 1)
+      expect(getState()).toEqual({ freeIds: [2, 3, 1], heldCount: 0 })
+    })
+
+    it('keeps at most heldCountMax objects, destroys the others at the same time, and then frees their slots', async () => {
+      const { promises, func } = createManual()
+      const { objectPool, getState } = createObjectPool({
+        pool: new Pool(1),
+        heldObjects: true,
+        destroy: func,
+      })
+      // An empty pool can hold any count
+      const items = await objectPool.getWait(3)
+      const released = toPromise(objectPool.release(items))
+      const isSettled = watch(released)
+      expect(promises).toHaveLength(2)
+      expect(objectPool.heldObjects!.size).toBe(0)
+      promises[0].resolve()
+      await waitMicrotasks()
+      expect(isSettled()).toBe(false)
+      expect(getState()).toEqual({ freeIds: [1], heldCount: 2 })
+      promises[1].resolve()
+      await released
+      expect(getState()).toEqual({ freeIds: [1], heldCount: 0 })
+    })
+
+    it('rejects if an object cannot be destroyed, and frees its slot', async () => {
+      const error = new Error('error')
+      const { objectPool, getState } = createObjectPool({
+        pool: new Pool(1),
+        destroy: () => {
+          throw error
+        },
+      })
+      const items = await objectPool.getWait(2)
+      await expect(objectPool.release(items)).rejects.toBe(error)
+      expect(getState()).toEqual({ freeIds: [1], heldCount: 0 })
+    })
+
+    it('without destroy, only drops the objects that the pool does not keep', async () => {
+      const { objectPool, getState } = createObjectPool({
+        pool: new Pool(1),
+        destroy: null,
+      })
+      await objectPool.release(await objectPool.getWait(2))
+      expect(getState()).toEqual({ freeIds: [1], heldCount: 0 })
+    })
+
+    it('throws before any change for a wrong range, and for more objects than held slots', async () => {
+      const { objectPool, getState } = createObjectPool({ heldObjects: true })
+      const items = await objectPool.getWait(2)
+      expect(() => objectPool.release(items, 0, 1.5)).toThrow(
+        '[ObjectPool][release] start (0) and end (1.5) should be integers with 0 <= start <= end',
+      )
+      expect(() => objectPool.release([...items, { id: 3 }])).toThrow(
+        '[ObjectPool][release] count (3) > releaseAvailable (2)',
+      )
+      expect(objectPool.heldObjects!.size).toBe(2)
+      expect(getState()).toEqual({ freeIds: [], heldCount: 2 })
+    })
+
+    it('with a pool that frees its slots later, takes and destroys the objects at once, and waits for the slots', async () => {
+      const clock = new ClockMock()
+      const { objectPool, destroyedIds, getState } = createObjectPool({
+        pool: new TimeLimitPool({ pool: new Pool(1), time: 1000, clock }),
+      })
+      // It keeps one of the two objects and destroys the other, and then it keeps the only one
+      for (const count of [2, 1]) {
+        const items = await objectPool.getWait(count)
+        const released = toPromise(objectPool.release(items))
+        const isSettled = watch(released)
+        expect(getIds(objectPool.availableObjects)).toEqual([1])
+        expect(destroyedIds).toEqual([2])
+        await waitMicrotasks()
+        expect(isSettled()).toBe(false)
+        expect(objectPool.pool.holdAvailable).toBe(0)
+        // The only free object is there already
+        expect(objectPool.allocate()).toBe(0)
+        clock.time.addValue(1000)
+        await released
+        expect(getState()).toEqual({ freeIds: [1], heldCount: 0 })
+      }
+    })
+  })
+
+  describe('use', () => {
+    it('gives the result of func, and gives the objects back after func has ended', async () => {
+      const { promises, func } = createManual<string>()
+      const { objectPool, getState } = createObjectPool()
+      const { signal } = new AbortControllerFast()
+      const used = objectPool.use(
+        2,
+        (items, abortSignal) => {
+          expect(getIds(items)).toEqual([1, 2])
+          expect(abortSignal).toBe(signal)
+          return func()
+        },
+        null,
+        signal,
+      )
+      await waitMicrotasks()
+      expect(getState()).toEqual({ freeIds: [], heldCount: 2 })
+      promises[0].resolve('result')
+      expect(await used).toBe('result')
+      expect(getState()).toEqual({ freeIds: [1, 2], heldCount: 0 })
+    })
+
+    it('gives the objects back also after an error of func', async () => {
+      const { objectPool, getState } = createObjectPool()
+      const error = new Error('error')
+      await expect(
+        objectPool.use(1, () => {
+          throw error
+        }),
+      ).rejects.toBe(error)
+      expect(getState()).toEqual({ freeIds: [1], heldCount: 0 })
+    })
+  })
+
+  describe('allocate', () => {
+    it('creates objects until each free slot has a free object, but at most count new ones', () => {
+      const { objectPool, getState } = createObjectPool()
+      expect(objectPool.allocate(0)).toBe(0)
+      expect(objectPool.allocate(1)).toBe(1)
+      objectPool.pool.hold(1)
+      expect(objectPool.allocate(5)).toBe(1)
+      expect(getState()).toEqual({ freeIds: [1, 2], heldCount: 1 })
+      // There are more free objects than free slots now
+      objectPool.pool.hold(1)
+      expect(objectPool.allocate()).toBe(0)
+      void objectPool.pool.release(2)
+      expect(objectPool.allocate()).toBe(1)
+      expect(getState()).toEqual({ freeIds: [1, 2, 3], heldCount: 0 })
+    })
+
+    it('with a shared pool, creates objects also for the slots that other code holds', () => {
+      const pool = new Pool(3)
+      const { objectPool } = createObjectPool({ pool })
+      pool.hold(2)
+      expect(objectPool.allocate()).toBe(3)
+    })
+
+    it('lets the call of another method wait for an object that it creates', async () => {
+      const { promises, func } = createManual<Item>()
+      const { objectPool, getState } = createObjectPool({
+        pool: new Pool(1),
+        create: func,
+      })
+      const allocated = objectPool.allocate()
+      const waiting = objectPool.getWait(1)
+      await waitMicrotasks()
+      expect(promises).toHaveLength(1)
+      expect(getState()).toEqual({ freeIds: [], heldCount: 1 })
+      promises[0].resolve({ id: 1 })
+      expect(await allocated).toBe(1)
+      expect(getIds(await waiting)).toEqual([1])
+      expect(promises).toHaveLength(1)
+    })
+
+    it('after an error of create, keeps the other objects and holds no slot', async () => {
+      const error = new Error('error')
+      let createdCount = 0
+      const { objectPool, getState } = createObjectPool({
+        create: () => {
+          createdCount++
+          if (createdCount === 2) {
+            throw error
+          }
+          return { id: createdCount }
+        },
+      })
+      expect(() => objectPool.allocate()).toThrow(error)
+      expect(getState()).toEqual({ freeIds: [1, 3], heldCount: 0 })
+
+      const { promises, func } = createManual<Item>()
+      const asynchronous = createObjectPool({ create: func })
+      const allocated = asynchronous.objectPool.allocate(2)
+      promises[0].reject(error)
+      promises[1].resolve({ id: 2 })
+      await expect(allocated).rejects.toBe(error)
+      expect(asynchronous.getState()).toEqual({ freeIds: [2], heldCount: 0 })
+    })
+
+    it('rejects with the first error after all calls of create have ended, also if some of them give no promise', async () => {
+      const promise = new ManualPromise<Item>()
+      let createdCount = 0
+      const { objectPool, getState } = createObjectPool({
+        create: () => {
+          createdCount++
+          if (createdCount === 1) {
+            return promise.promise
+          }
+          throw new Error(`error ${createdCount}`)
+        },
+      })
+      const allocated = toPromise(objectPool.allocate())
+      const isSettled = watch(allocated)
+      await waitMicrotasks()
+      expect(isSettled()).toBe(false)
+      expect(getState()).toEqual({ freeIds: [], heldCount: 1 })
+      promise.reject(new Error('error 1'))
+      await expect(allocated).rejects.toThrow('error 2')
+      expect(getState()).toEqual({ freeIds: [], heldCount: 0 })
+    })
+
+    it('throws for a count other than an integer >= 0', () => {
+      const { objectPool, getState } = createObjectPool()
+      for (const count of [0.5, -1, NaN]) {
+        expect(() => objectPool.allocate(count)).toThrow(
+          `[ObjectPool][allocate] count (${count}) should be an integer >= 0`,
+        )
+      }
+      expect(getState().freeIds).toEqual([])
+    })
+  })
+
+  describe('clear', () => {
+    it('destroys the free objects at the same time, and the calls after it get new ones', async () => {
+      const { promises, func } = createManual()
+      const { objectPool, getState } = createObjectPool({ destroy: func })
+      void objectPool.allocate(2)
+      const cleared = objectPool.clear()
+      expect(promises).toHaveLength(2)
+      expect(getState().freeIds).toEqual([])
+      // It needs a slot of an object that is still being destroyed
+      const waiting = objectPool.getWait(2)
+      const isSettled = watch(waiting)
+      await waitMicrotasks()
+      expect(isSettled()).toBe(false)
+      promises.forEach(o => {
+        o.resolve()
+      })
+      await cleared
+      expect(getIds(await waiting)).toEqual([3, 4])
+    })
+
+    it('waits until the objects in use come back', async () => {
+      const { objectPool, destroyedIds, getState } = createObjectPool()
+      const items = await objectPool.getWait(2)
+      const cleared = objectPool.clear()
+      const isSettled = watch(cleared)
+      void objectPool.release(items, 0, 1)
+      await waitMicrotasks()
+      expect(isSettled()).toBe(false)
+      expect(destroyedIds).toEqual([])
+      void objectPool.release(items, 1)
+      await cleared
+      expect(destroyedIds).toEqual([1, 2])
+      expect(getState()).toEqual({ freeIds: [], heldCount: 0 })
+    })
+
+    it('waits for an object that allocate creates', async () => {
+      const { promises, func } = createManual<Item>()
+      const { objectPool, destroyedIds } = createObjectPool({ create: func })
+      const allocated = objectPool.allocate(1)
+      const cleared = objectPool.clear()
+      const isSettled = watch(cleared)
+      await waitMicrotasks()
+      expect(isSettled()).toBe(false)
+      promises[0].resolve({ id: 1 })
+      await allocated
+      await cleared
+      expect(destroyedIds).toEqual([1])
+    })
+
+    it('waits for the objects that release and another clear destroy', async () => {
+      const { promises, func } = createManual()
+      const { objectPool } = createObjectPool({
+        pool: new Pool(1),
+        destroy: func,
+      })
+      const released = objectPool.release(await objectPool.getWait(2))
+      const cleared = [objectPool.clear(), objectPool.clear()]
+      const isSettled = cleared.map(watch)
+      await waitMicrotasks()
+      expect(promises).toHaveLength(1)
+      promises[0].resolve()
+      await released
+      await waitMicrotasks()
+      expect(promises).toHaveLength(2)
+      expect(isSettled.map(o => o())).toEqual([false, false])
+      promises[1].resolve()
+      await Promise.all(cleared)
+    })
+
+    it('destroys the other objects after an error, and rejects with the error or an AggregateError', async () => {
+      async function test(idsWithError: number[]) {
+        const destroyedIds: number[] = []
+        const { objectPool, getState } = createObjectPool({
+          destroy: ({ id }) => {
+            destroyedIds.push(id)
+            if (idsWithError.includes(id)) {
+              throw new Error(`error ${id}`)
+            }
+          },
+        })
+        void objectPool.allocate()
+        const error: unknown = await objectPool.clear().catch((o: unknown) => o)
+        expect(destroyedIds).toEqual([1, 2, 3])
+        expect(getState()).toEqual({ freeIds: [], heldCount: 0 })
+        return error
+      }
+      expect(await test([2])).toEqual(new Error('error 2'))
+      const error = await test([1, 3])
+      expect(error).toBeInstanceOf(AggregateError)
+      expect(error).toMatchObject({
+        message: '[ObjectPool] destroy failed for 2 objects',
+        errors: [new Error('error 1'), new Error('error 3')],
+      })
+    })
+
+    it('with a shared pool, waits only for the slots of its own objects', async () => {
+      const pool = new Pool(3)
+      const { objectPool, destroyedIds } = createObjectPool({ pool })
+      void objectPool.allocate(1)
+      pool.hold(1)
+      await objectPool.clear()
+      expect(destroyedIds).toEqual([1])
+    })
+  })
+
+  it('throws if create gives no object', async () => {
+    const message = '[ObjectPool] create returned null or undefined'
+    for (const isAsync of [false, true]) {
+      const { objectPool, getState } = createObjectPool({
+        create: () =>
+          (isAsync ? Promise.resolve(null) : undefined) as unknown as Item,
+      })
+      await expect(objectPool.getWait(1)).rejects.toThrow(message)
+      await expect(
+        (async () => {
+          await objectPool.allocate()
+        })(),
+      ).rejects.toThrow(message)
+      expect(getState()).toEqual({ freeIds: [], heldCount: 0 })
+    }
+  })
+
+  it('heldObjects lists the objects in use, also in a given set', async () => {
+    const heldObjects = new Set<Item>()
+    expect(createObjectPool().objectPool.heldObjects).toBeNull()
+    for (const option of [true, heldObjects]) {
+      const { objectPool } = createObjectPool({ heldObjects: option })
+      void objectPool.allocate(1)
+      const items = await objectPool.getWait(2)
+      expect([...objectPool.heldObjects!]).toEqual(items)
+      void objectPool.release(items, 0, 1)
+      expect([...objectPool.heldObjects!]).toEqual([items[1]])
+    }
+    expect(getIds([...heldObjects])).toEqual([2])
+  })
+
+  it('stores the free objects in the given store', async () => {
+    const free: Item[] = [{ id: 100 }]
+    const { objectPool } = createObjectPool({
+      availableObjects: {
+        objects: free,
+        get size() {
+          return free.length
+        },
+        get: count => free.splice(0, count),
+        release: (items, start, end) => {
+          free.push(...items.slice(start ?? 0, end ?? undefined))
+        },
       },
     })
-    expect(() => objectPool.allocate()).toThrow('create failed')
-    expect(objectPool.availableObjects.map(o => o.id)).toEqual([1])
-    expect(objectPool.pool.holdAvailable).toBe(3)
+    const items = await objectPool.getWait(2)
+    expect(getIds(items)).toEqual([100, 1])
+    void objectPool.release(items)
+    expect(getIds(free)).toEqual([100, 1])
   })
 
-  it('allocate throws when create returns null', () => {
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(1),
-      create: () => null as any,
-    })
-    expect(() => objectPool.allocate()).toThrow(
-      '[ObjectPool][allocate] create returned null or undefined',
-    )
-    expect(objectPool.pool.holdAvailable).toBe(1)
-  })
-
-  it('allocate throws for a size that is neither null nor an integer >= 0', () => {
-    let createCount = 0
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(2),
-      create: () => ({ id: ++createCount }),
-    })
-    expect(() => objectPool.allocate(0.5)).toThrow(
-      '[ObjectPool][allocate] size (0.5) should be an integer >= 0',
-    )
-    expect(() => objectPool.allocate(-1)).toThrow(
-      '[ObjectPool][allocate] size (-1) should be an integer >= 0',
-    )
-    expect(createCount).toBe(0)
-  })
-
-  it('use waits for an object that allocate creates instead of creating its own', async () => {
-    let createCount = 0
-    const created = new ManualPromise<{ id: number }>()
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(1),
-      create: () => {
-        createCount++
-        return created.promise
-      },
-    })
-    const allocated = objectPool.allocate()
-    let usedIds: number[] = []
-    const used = objectPool.use(1, objects => {
-      usedIds = objects.map(o => o.id)
-    })
-    // allocate holds the only slot while its object is created
+  it('tick waits for the next release of slots', async () => {
+    const { objectPool } = createObjectPool()
+    expect(objectPool.tick()).toBeUndefined()
+    const items = await objectPool.getWait(2)
+    const tick = toPromise(objectPool.tick())
+    const isSettled = watch(tick)
     await waitMicrotasks()
-    expect(createCount).toBe(1)
-    created.resolve({ id: 1 })
-    await allocated
-    await used
-    expect(usedIds).toEqual([1])
-    expect(createCount).toBe(1)
-  })
-
-  it('use keeps at most heldCountMax available objects and destroys the others', async () => {
-    let createCount = 0
-    const destroyedIds: number[] = []
-    const heldObjects = new Set<{ id: number }>()
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(1),
-      heldObjects,
-      create: () => ({ id: ++createCount }),
-      destroy: o => {
-        destroyedIds.push(o.id)
-      },
-    })
-    // An empty pool holds any count, so use creates 3 objects for a pool of 1
-    await objectPool.use(3, () => {})
-    // The release that use starts in its finally ends after use returns
-    await waitMicrotasks()
-    expect(objectPool.availableObjects.map(o => o.id)).toEqual([1])
-    expect(destroyedIds).toEqual([2, 3])
-    expect(heldObjects.size).toBe(0)
-  })
-
-  it('release stops tracking every object it gets, also the ones it does not take back', () => {
-    let createCount = 0
-    const heldObjects = new Set<{ id: number }>()
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(2),
-      heldObjects,
-      create: () => ({ id: ++createCount }),
-    })
-    expect(objectPool.allocate()).toBe(2)
-    expect(objectPool.pool.hold(2)).toBe(true)
-    const objects = objectPool.get(2)
-    // An object given back first leaves room for 1 of the 2 objects
-    objectPool.release([{ id: 3 }])
-    expect(objectPool.release(objects)).toBe(1)
-    expect(heldObjects.size).toBe(0)
-    expect(objectPool.availableObjects.map(o => o.id)).toEqual([3, 1])
-  })
-
-  it('release throws for a range that is not integers with 0 <= start <= end, before any change', () => {
-    let createCount = 0
-    const heldObjects = new Set<{ id: number }>()
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(2),
-      heldObjects,
-      create: () => ({ id: ++createCount }),
-    })
-    expect(objectPool.allocate()).toBe(2)
-    expect(objectPool.pool.hold(2)).toBe(true)
-    const objects = objectPool.get(2)
-    expect(() => objectPool.release(objects, 0, 1.5)).toThrow(
-      '[ObjectPool][release] start (0) and end (1.5) should be integers with 0 <= start <= end',
-    )
-    expect(heldObjects.size).toBe(2)
-    expect(objectPool.availableObjects.length).toBe(0)
-    expect(objectPool.pool.heldCount).toBe(2)
-  })
-
-  it('release gives back a slot without an object for each index of its range past the end of objects', () => {
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(3),
-      create: () => ({ id: 0 }),
-    })
-    expect(objectPool.pool.hold(3)).toBe(true)
-    const objects = [{ id: 1 }]
-    expect(objectPool.release(objects, 0, 2)).toBe(2)
-    expect(objectPool.release(objects, 2, 3)).toBe(1)
-    expect(objectPool.availableObjects.map(o => o.id)).toEqual([1])
-    expect(objectPool.pool.heldCount).toBe(0)
-  })
-
-  it('clear destroys the available objects and removes them from the pool', async () => {
-    let createCount = 0
-    const destroyedIds: number[] = []
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(2),
-      create: () => ({ id: ++createCount }),
-      destroy: o => {
-        destroyedIds.push(o.id)
-      },
-    })
-    expect(objectPool.allocate()).toBe(2)
-    await objectPool.clear()
-    expect(destroyedIds).toEqual([1, 2])
-    expect(objectPool.availableObjects.length).toBe(0)
-  })
-
-  it('clear waits until the objects in use come back, then destroys them', async () => {
-    let createCount = 0
-    const destroyedIds: number[] = []
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(1),
-      create: () => ({ id: ++createCount }),
-      destroy: o => {
-        destroyedIds.push(o.id)
-      },
-    })
-    const funcResult = new ManualPromise()
-    const used = objectPool.use(1, () => funcResult.promise)
-    await waitMicrotasks()
-    let isCleared = false
-    const cleared = objectPool.clear().then(() => {
-      isCleared = true
-    })
-    await waitMicrotasks()
-    expect(isCleared).toBe(false)
-    funcResult.resolve()
-    await used
-    await cleared
-    expect(destroyedIds).toEqual([1])
-    expect(objectPool.availableObjects.length).toBe(0)
-  })
-
-  it('clear waits for an object that allocate creates, then destroys it', async () => {
-    const created = new ManualPromise<{ id: number }>()
-    const destroyedIds: number[] = []
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(1),
-      create: () => created.promise,
-      destroy: o => {
-        destroyedIds.push(o.id)
-      },
-    })
-    const allocated = objectPool.allocate()
-    let isCleared = false
-    const cleared = objectPool.clear().then(() => {
-      isCleared = true
-    })
-    await waitMicrotasks()
-    expect(isCleared).toBe(false)
-    created.resolve({ id: 1 })
-    await allocated
-    await cleared
-    expect(destroyedIds).toEqual([1])
-    expect(objectPool.availableObjects.length).toBe(0)
-  })
-
-  it('clear waits until use destroys the objects that the pool does not take back', async () => {
-    let createCount = 0
-    const destroyedIds: number[] = []
-    const destroyed = new ManualPromise()
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(1),
-      create: () => ({ id: ++createCount }),
-      destroy: o => {
-        destroyedIds.push(o.id)
-        return destroyed.promise
-      },
-    })
-    // An empty pool holds any count, so use creates 3 objects for a pool of 1
-    await objectPool.use(3, () => {})
-    let isCleared = false
-    const cleared = objectPool.clear().then(() => {
-      isCleared = true
-    })
-    await waitMicrotasks()
-    // The pool takes back 1 object, and the slots of the other 2 stay held while use destroys them
-    expect(destroyedIds).toEqual([2])
-    expect(objectPool.pool.holdAvailable).toBe(0)
-    expect(isCleared).toBe(false)
-    destroyed.resolve()
-    await cleared
-    expect(destroyedIds).toEqual([2, 3, 1])
-    expect(objectPool.pool.holdAvailable).toBe(1)
-  })
-
-  it('clear waits for another clear that destroys objects', async () => {
-    let createCount = 0
-    const destroyed = new ManualPromise()
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(1),
-      create: () => ({ id: ++createCount }),
-      destroy: () => destroyed.promise,
-    })
-    expect(objectPool.allocate()).toBe(1)
-    const clearedFirst = objectPool.clear()
-    let isClearedSecond = false
-    const clearedSecond = objectPool.clear().then(() => {
-      isClearedSecond = true
-    })
-    await waitMicrotasks()
-    expect(isClearedSecond).toBe(false)
-    destroyed.resolve()
-    await clearedFirst
-    await clearedSecond
-  })
-
-  it('clear destroys the other objects when destroy throws, and rejects with the error', async () => {
-    let createCount = 0
-    const destroyedIds: number[] = []
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(3),
-      create: () => ({ id: ++createCount }),
-      destroy: o => {
-        destroyedIds.push(o.id)
-        if (o.id === 2) {
-          throw new Error('destroy failed')
-        }
-      },
-    })
-    expect(objectPool.allocate()).toBe(3)
-    await expect(objectPool.clear()).rejects.toThrow('destroy failed')
-    expect(destroyedIds).toEqual([1, 2, 3])
-    expect(objectPool.availableObjects.length).toBe(0)
-    expect(objectPool.pool.holdAvailable).toBe(3)
-  })
-
-  it('clear rejects with an AggregateError of the errors when several destroys throw', async () => {
-    let createCount = 0
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new Pool(2),
-      create: () => ({ id: ++createCount }),
-      destroy: o => {
-        throw new Error(`destroy failed ${o.id}`)
-      },
-    })
-    expect(objectPool.allocate()).toBe(2)
-    await expect(objectPool.clear()).rejects.toEqual(
-      new AggregateError(
-        [new Error('destroy failed 1'), new Error('destroy failed 2')],
-        '[ObjectPool] destroy failed for 2 objects',
-      ),
-    )
-  })
-
-  it('use gives its objects back at once when the pool returns their slots later', async () => {
-    let createCount = 0
-    const destroyedIds: number[] = []
-    const clock = new ClockMock()
-    const objectPool = new ObjectPool<{ id: number }>({
-      pool: new TimeLimitPool({ pool: new Pool(1), time: 1000, clock }),
-      create: () => ({ id: ++createCount }),
-      destroy: o => {
-        destroyedIds.push(o.id)
-      },
-    })
-    await objectPool.use(1, () => {})
-    // The slot comes back 1000 ms after the release, the object at once
-    expect(objectPool.availableObjects.map(o => o.id)).toEqual([1])
-    expect(objectPool.pool.holdAvailable).toBe(0)
-    expect(objectPool.allocate()).toBe(0)
-    await objectPool.clear()
-    expect(destroyedIds).toEqual([1])
-    clock.time.addValue(1000)
-    await waitMicrotasks()
-    expect(objectPool.pool.holdAvailable).toBe(1)
-    expect(objectPool.availableObjects.length).toBe(0)
+    expect(isSettled()).toBe(false)
+    void objectPool.release(items, 0, 1)
+    await tick
+    const abortController = new AbortControllerFast()
+    const aborted = objectPool.tick(abortController.signal)
+    abortController.abort('reason')
+    await expect(aborted).rejects.toBe('reason')
   })
 })
