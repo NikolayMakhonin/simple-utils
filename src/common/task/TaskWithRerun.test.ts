@@ -5,6 +5,7 @@ import { checkRunAtEveryMoment } from './-test/checkRunAtEveryMoment'
 import { checkSkipDelayInner } from './-test/checkSkipDelayInner'
 import { checkAbortDuringRun } from './-test/checkAbortDuringRun'
 import { checkWaitIdle } from './-test/checkWaitIdle'
+import type { ITaskBase } from './types'
 
 describe('TaskWithRerun', () => {
   it('a run() at any moment of a run gets an execution that starts after it', async () => {
@@ -54,6 +55,26 @@ describe('TaskWithRerun', () => {
     rerun.skipRerun()
     await run
     expect(executions).toBe(1)
+  })
+
+  it('the next execution gets the args that were set last, on this task or on the one that it wraps', async () => {
+    const { base, rerun } = createTaskRerun((args: string) => args, 'first')
+    expect(await rerun.run()).toBe('first')
+    rerun.args = 'second'
+    expect(base.args).toBe('second')
+    expect(await rerun.run()).toBe('second')
+    base.args = 'third'
+    expect(rerun.args).toBe('third')
+    expect(await rerun.run()).toBe('third')
+  })
+
+  it('an access to args throws if the task that it wraps has none', () => {
+    const rerun = new TaskWithRerun({} as ITaskBase)
+    const message = '[TaskWrapper] Wrapped task does not support args'
+    expect(() => rerun.args).toThrow(message)
+    expect(() => {
+      rerun.args = null
+    }).toThrow(message)
   })
 
   it('waitIdle() waits also for the runs that a listener starts at the end of other runs', async () => {

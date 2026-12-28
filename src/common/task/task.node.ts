@@ -18,6 +18,6 @@ describe('task', () => {
         new URL('./repeatStrategyRetry.ts', import.meta.url),
         new URL('./taskSuccessPredicateDefault.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(13281)
+    ).toBeLessThanOrEqual(13064)
   })
 })

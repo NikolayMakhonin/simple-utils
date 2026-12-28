@@ -39,12 +39,7 @@ export interface ITaskWrapper<
     ITaskArgs<Args>,
     ITaskDelay,
     ITaskRepeat,
-    ITaskRerun {
-  readonly supportsArgs: boolean
-  readonly supportsDelay: boolean
-  readonly supportsRepeat: boolean
-  readonly supportsRerun: boolean
-}
+    ITaskRerun {}
 
 export type TaskWrapperOptions<
   Result = void,
@@ -75,31 +70,15 @@ export class TaskWrapper<
     this.#statusController = options.statusController
   }
 
-  get supportsArgs(): boolean {
-    return 'args' in this._task
-  }
-
-  get supportsDelay(): boolean {
-    return 'skipDelay' in this._task
-  }
-
-  get supportsRepeat(): boolean {
-    return 'skipRepeat' in this._task
-  }
-
-  get supportsRerun(): boolean {
-    return 'skipRerun' in this._task
-  }
-
   get args(): Args {
-    if (!this.supportsArgs) {
+    if (!('args' in this._task)) {
       throw new Error('[TaskWrapper] Wrapped task does not support args')
     }
     return this._task.args as Args
   }
 
   set args(value: Args) {
-    if (!this.supportsArgs) {
+    if (!('args' in this._task)) {
       throw new Error('[TaskWrapper] Wrapped task does not support args')
     }
     this._task.args = value
