@@ -1,10 +1,17 @@
-import { describe, it, expect } from 'vitest'
-import { repeatStrategyRetry } from './repeatStrategyRetry'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import {
+  repeatStrategyRetry,
+  type RepeatStrategyRetryOptions,
+} from './repeatStrategyRetry'
 import { repeatStrategyInterval } from './repeatStrategyInterval'
 import { mergeRepeatStrategies } from './mergeRepeatStrategies'
 import { getExecutionTimes } from './-test/getExecutionTimes'
 
 describe('repeatStrategyRetry', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('base', () => {
     expect(() =>
       repeatStrategyRetry({
@@ -55,6 +62,30 @@ describe('repeatStrategyRetry', () => {
     ).toEqual([0, 0, 0])
   })
 
+  it('delays that begin with 0 stay 0, also when the power of mult is Infinity', async () => {
+    const mult = 1e200
+    expect(mult ** 2).toBe(Infinity)
+    const executionTimes = await getExecutionTimes(
+      [false, false, false, true],
+      repeatStrategyRetry({ delays: { min: 0, max: 10, mult } }),
+    )
+    expect(executionTimes).toEqual([0, 0, 0, 0])
+  })
+
+  it('jitter makes each delay random, between delay / jitter and delay * jitter', async () => {
+    async function test(randomValue: number, delay: number) {
+      vi.spyOn(Math, 'random').mockReturnValue(randomValue)
+      const executionTimes = await getExecutionTimes(
+        [false, true],
+        repeatStrategyRetry({ delays: [100], jitter: 2 }),
+      )
+      expect(executionTimes).toEqual([0, delay])
+    }
+    await test(0, 50)
+    await test(0.5, 125)
+    await test(0.99, 198.5)
+  })
+
   it('maxRetries and maxTotalTime end the retries without a stop, and count anew after a success', async () => {
     // The interval decides once the retries run out
     expect(
@@ -76,6 +107,21 @@ describe('repeatStrategyRetry', () => {
         ),
       ),
     ).toEqual([0, 10, 20, 1020, 2020, 2030, 2040])
+  })
+
+  it('maxRetries counts each retry, and a retry can start exactly at maxTotalTime', async () => {
+    async function test(options: Partial<RepeatStrategyRetryOptions>) {
+      const strategy = repeatStrategyRetry({ delays: [10], ...options })
+      return getExecutionTimes([false, false, false, false, true], strategy)
+    }
+    expect(await test({ maxRetries: 0 })).toEqual([0])
+    expect(await test({ maxRetries: 2 })).toEqual([0, 10, 20])
+    expect(await test({ maxTotalTime: 20 })).toEqual([0, 10, 20])
+    expect(await test({ maxTotalTime: 19 })).toEqual([0, 10])
+    const allTimes = [0, 10, 20, 30, 40]
+    expect(await test({ maxRetries: null, maxTotalTime: null })).toEqual(
+      allTimes,
+    )
   })
 
   it('errors', () => {

@@ -27,7 +27,9 @@ export function matchStringLength(
 
 /** Matches a text that is a UUID, with its four dashes or without any, in lower or upper case */
 export function matchUuid(): Matcher<string> {
-  return matchString(
-    /^(?:[\da-fA-F]{8}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{12}|[\da-fA-F]{32})$/u,
-  ).name('uuid')
+  return new MatcherString({
+    pattern:
+      /^(?:[\da-fA-F]{8}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{12}|[\da-fA-F]{32})$/u,
+    name: 'uuid',
+  })
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, expectTypeOf, vi, afterEach } from 'vitest'
 import { LogLevel } from 'src/common/debug'
 import { delay } from 'src/common/async/wait/delay'
 import { waitClockTimeMock } from 'src/common/async/wait/waitClockTimeMock'
@@ -8,6 +8,7 @@ import { ClockMock } from 'src/common/time/clock'
 import {
   createTaskRepeated,
   type CreateTaskRepeatedResult,
+  type ITaskRepeated,
   TaskRepeated,
 } from './TaskRepeated'
 import {
@@ -1127,5 +1128,11 @@ describe('TaskRepeated', () => {
           logLevel: LogLevel.none,
         }).repeated,
     )
+  })
+
+  it('the result has the type that the function gives, also with a strategy for every result', () => {
+    const repeatStrategy = repeatStrategyRetry({ delays: null })
+    const { repeated } = createTaskRepeated(() => 1, null, { repeatStrategy })
+    expectTypeOf(repeated).toEqualTypeOf<ITaskRepeated<null, number>>()
   })
 })

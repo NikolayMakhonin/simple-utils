@@ -3,30 +3,29 @@ import { LogLevel } from 'src/common/debug'
 import type { TaskOptionsBase } from './TaskBase'
 
 /**
- * Logs an error of a task by the options logFuncError and logLevel of the task.
- * logFuncError gives the level of the error, or false to skip it, or null for the default level,
- * which is debug for an AbortError and error for any other error.
- * The error is logged when its level is at most logLevel, or at any level when logLevel is not set
+ * Writes an error to the console, if the options of the task want it. The level of the error comes from logFuncError. If
+ * this function gives null or is missing, an AbortError has the level debug, and any other error the level error.
+ * Nothing is written if logFuncError gives false, or if the limit logLevel leaves this level out, as `LogLevel.warn`
+ * does with debug. Without logLevel, no level is left out
  */
 export function logTaskError(
   message: string,
   error: unknown,
   options?: null | Pick<TaskOptionsBase, 'logLevel' | 'logFuncError'>,
 ): void {
-  let level = options?.logFuncError?.(error)
-  if (level === false) {
+  const level = options?.logFuncError?.(error) ?? getLevelDefault(error)
+  if (level === false || level > (options?.logLevel ?? LogLevel.debug)) {
     return
   }
-  if (level == null) {
-    level = error instanceof AbortError ? LogLevel.debug : LogLevel.error
+  if (level === LogLevel.error) {
+    console.error(message, error)
+  } else if (level === LogLevel.warn) {
+    console.warn(message, error)
+  } else {
+    console.log(message, error)
   }
-  if (options?.logLevel == null || options.logLevel >= level) {
-    if (level <= LogLevel.error) {
-      console.error(message, error)
-    } else if (level <= LogLevel.warn) {
-      console.warn(message, error)
-    } else {
-      console.log(message, error)
-    }
-  }
+}
+
+function getLevelDefault(error: unknown) {
+  return error instanceof AbortError ? LogLevel.debug : LogLevel.error
 }

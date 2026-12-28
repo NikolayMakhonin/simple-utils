@@ -4,34 +4,42 @@ import type {
   TaskStatusBase,
 } from './types'
 
-/** Delays that start at min and grow by the factor mult, 2 by default, up to max */
+const MULT_DEFAULT = 2
+
+/** Delays in milliseconds, each of them `mult` times as long as the one before it */
 export type RetryDelaysExponential = {
+  /** The delay before the first retry */
   min: number
+  /** The longest delay. The delays grow up to it and then stay the same */
   max: number
+  /** The default is 2 */
   mult?: null | number
 }
 
 export type RepeatStrategyRetryOptions = {
-  /** How many times failed executions in a row repeat, an integer >= 0; null - without a limit */
+  /** How many retries can follow each other without a success, an integer, 0 or greater. The default is no limit */
   maxRetries?: null | number
-  /** The time since the start of the first of the failed executions in a row after which no retry starts, >= 0; null - without a limit */
+  /**
+   * No retry starts later than this time after the start of the first failed execution, in milliseconds, 0 or greater. A
+   * success ends this time, and the next failure starts it anew. The default is no limit
+   */
   maxTotalTime?: null | number
   /**
-   * The delay of each retry: by its number, with the last delay of the list for the retries after the list,
-   * or growing exponentially; null or an empty list - each retry starts after a timer of 0 ms
+   * The time from the end of a failed execution to its retry, in milliseconds. In a list, the first delay is for the
+   * first retry, and so on. The last delay is also for all retries after it. The delays can have the same special values
+   * as the delay of TaskRepeatStrategyBefore. Without delays, or with an empty list, each delay is 0
    */
   delays: null | undefined | number[] | RetryDelaysExponential
   /**
-   * Random multiplicative jitter factor (>= 1): result uniformly distributed
-   * in [value / jitter, value * jitter].
-   * 1 or null disables jitter.
+   * Makes each delay random, so that many clients do not retry at the same moment. The delay then lies between
+   * `delay / jitter` and `delay * jitter`. It is a finite number, 1 or greater. The default is 1, so the delays are exact
    */
   jitter?: null | number
 }
 
 /**
- * Repeats a failed execution after a delay, up to maxRetries and maxTotalTime, which count anew after a success,
- * and decides nothing after a success or past those limits
+ * Repeats a task after each failed execution. After a successful one, and when maxRetries or maxTotalTime is reached, it
+ * decides nothing. Then the repetition ends, or in mergeRepeatStrategies, the next strategy decides
  */
 export function repeatStrategyRetry({
   maxRetries,
@@ -39,6 +47,37 @@ export function repeatStrategyRetry({
   delays,
   jitter,
 }: RepeatStrategyRetryOptions): TaskRepeatStrategy {
+  checkRetryOptions(maxRetries, maxTotalTime, jitter)
+
+  function decideAfter({
+    clock,
+    lastFailedRuns,
+    timeLastFailedRunsStart,
+  }: TaskStatusBase): null | number {
+    // After a success, lastFailedRuns is 0 and timeLastFailedRunsStart is null. The types need both checks
+    if (!lastFailedRuns || timeLastFailedRunsStart == null) {
+      return null
+    }
+    if (maxRetries != null && lastFailedRuns > maxRetries) {
+      return null
+    }
+    const delay = addJitter(getRetryDelay(delays, lastFailedRuns - 1), jitter)
+    const totalTime = clock.time.value() + delay - timeLastFailedRunsStart
+    return maxTotalTime != null && totalTime > maxTotalTime ? null : delay
+  }
+
+  // Only decideAfter looks at the status, so the decision before each execution is the same object
+  const decisionBefore: TaskRepeatStrategyBefore = { delay: decideAfter }
+  return function retryStrategy() {
+    return decisionBefore
+  }
+}
+
+function checkRetryOptions(
+  maxRetries: null | undefined | number,
+  maxTotalTime: null | undefined | number,
+  jitter: null | undefined | number,
+): void {
   if (
     maxRetries != null &&
     !(Number.isInteger(maxRetries) && maxRetries >= 0)
@@ -47,6 +86,7 @@ export function repeatStrategyRetry({
       `[repeatStrategyRetry] maxRetries (${maxRetries}) should be an integer >= 0`,
     )
   }
+  // The comparison is negated, so that it also rejects NaN. The comparison maxTotalTime < 0 is false for NaN
   if (maxTotalTime != null && !(maxTotalTime >= 0)) {
     throw new Error(
       `[repeatStrategyRetry] maxTotalTime (${maxTotalTime}) should be >= 0`,
@@ -57,45 +97,34 @@ export function repeatStrategyRetry({
       `[repeatStrategyRetry] jitter (${jitter}) should be a finite number >= 1`,
     )
   }
-  // The retry decides exclusively after an execution, so every call before an execution gets the same decision
-  const strategyResult: TaskRepeatStrategyBefore = { delay: retryDelay }
-  return function retryStrategy() {
-    return strategyResult
+}
+
+function getRetryDelay(
+  delays: null | undefined | number[] | RetryDelaysExponential,
+  retryIndex: number,
+): number {
+  if (delays == null) {
+    return 0
   }
-
-  function retryDelay(status: TaskStatusBase): null | number {
-    const failedRuns = status.lastFailedRuns
-    if (!failedRuns || (maxRetries != null && failedRuns > maxRetries)) {
-      return null
-    }
-
-    const retryIndex = failedRuns - 1
-
-    let value: number
-    if (delays == null || (Array.isArray(delays) && delays.length === 0)) {
-      // A timer of 0 ms, so that failures that end in microtasks give other tasks a turn between their retries
-      value = 0
-    } else if (Array.isArray(delays)) {
-      value = delays[Math.min(retryIndex, delays.length - 1)]
-    } else {
-      const mult = delays.mult ?? 2
-      value = Math.min(delays.min * mult ** retryIndex, delays.max)
-    }
-    if (jitter != null && jitter !== 1) {
-      const valueMin = value / jitter
-      const valueMax = value * jitter
-      value = valueMin + Math.random() * (valueMax - valueMin)
-    }
-
-    // No retry starts later than maxTotalTime after the start of the first of the failed executions in a row
-    if (
-      maxTotalTime != null &&
-      status.clock.time.value() + value - status.timeLastFailedRunsStart! >
-        maxTotalTime
-    ) {
-      return null
-    }
-
-    return value
+  if (Array.isArray(delays)) {
+    const indexLast = delays.length - 1
+    return indexLast < 0 ? 0 : delays[Math.min(retryIndex, indexLast)]
   }
+  const { min, max, mult } = delays
+  // After many retries, the power is Infinity. With min = 0, the product would then be NaN
+  const factor = Math.min(
+    (mult ?? MULT_DEFAULT) ** retryIndex,
+    Number.MAX_VALUE,
+  )
+  return Math.min(min * factor, max)
+}
+
+/** Gives a random value from delay / jitter to delay * jitter */
+function addJitter(delay: number, jitter: null | undefined | number): number {
+  if (jitter == null) {
+    return delay
+  }
+  const min = delay / jitter
+  const max = delay * jitter
+  return min + Math.random() * (max - min)
 }

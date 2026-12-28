@@ -39,7 +39,8 @@ export function matchIntDate(options?: null | MatchIntArgs): Matcher<number> {
   const date = Date.now()
   return matchInt({
     ...options,
+    name: options?.name ?? 'int date',
     min: options?.min ?? date - DATE_DISTANCE_MAX,
     max: options?.max ?? date + DATE_DISTANCE_MAX,
-  }).name('int date')
+  })
 }

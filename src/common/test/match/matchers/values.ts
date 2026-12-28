@@ -49,7 +49,11 @@ export function matchIsNonStrict<T>(expected: T) {
 /** Matches null and undefined */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- With unknown, it would not fit a property of every type
 export function matchNullish(): Matcher<any> {
-  return matchIsNonStrict<unknown>(null).name('nullish')
+  return new MatcherIs<unknown>({
+    expected: null,
+    nonStrict: true,
+    name: 'nullish',
+  })
 }
 
 /** Matches every value except null and undefined */

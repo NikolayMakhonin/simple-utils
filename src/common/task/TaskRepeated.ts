@@ -50,7 +50,9 @@ export type TaskOptionsRepeated<
   Result = void,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
 > = TaskOptionsBase<Result> & {
-  readonly repeatStrategy: TaskRepeatStrategy<Result, Status>
+  // Without NoInfer, a strategy for tasks of every result, such as repeatStrategyRetry(), would give the result of the
+  // task the type unknown
+  readonly repeatStrategy: TaskRepeatStrategy<NoInfer<Result>, NoInfer<Status>>
 }
 
 export class TaskRepeated<
@@ -163,7 +165,7 @@ export class TaskRepeated<
     return delay(milliseconds, abortSignal, this.clock)
   }
 
-  skipDelay(): void {
+  override skipDelay(): void {
     if (this.#delayAbortController == null || this.hasExecutionUncounted) {
       // The loop has yet to begin the wait before its next execution.
       // After an execution that another caller started during a wait, the loop begins that wait anew
@@ -173,19 +175,19 @@ export class TaskRepeated<
     super.skipDelay()
   }
 
-  skipRepeat(): void {
+  override skipRepeat(): void {
     this.#skipRepeat = true
     this.abortDelay()
     super.skipRepeat()
   }
 
-  skipRerun(): void {
+  override skipRerun(): void {
     // The run no longer owes an execution to the calls of run() before this one
     this.#isRunRequested = false
     super.skipRerun()
   }
 
-  abort(reason?: any): void {
+  override abort(reason?: any): void {
     // The abort cancels the execution that the calls of run() before it wait for,
     // and a skipDelay() before it must not shorten a wait of a run() after it
     this.#isRunRequested = false
@@ -193,7 +195,7 @@ export class TaskRepeated<
     super.abort(reason)
   }
 
-  protected async runInternal(): Promise<Result> {
+  protected override async runInternal(): Promise<Result> {
     // A new loop answers every call of run() before it, because the strategy decides whether it executes
     this.#isRunRequested = false
     // The signal of this loop, which stays aborted after an abort(),
@@ -341,7 +343,7 @@ export class TaskRepeated<
     return status.lastResult!
   }
 
-  run(options?: null | RunOptions): Promise<Result> {
+  override run(options?: null | RunOptions): Promise<Result> {
     if (this.status.isRunning) {
       // The run owes this call an execution that starts after it.
       // It is the next execution of the loop, or, when the loop ends before one,
@@ -364,7 +366,7 @@ export class TaskRepeated<
     return super.run(options)
   }
 
-  protected hasPendingRun(): boolean {
+  protected override hasPendingRun(): boolean {
     return this.#isRunRequested
   }
 }

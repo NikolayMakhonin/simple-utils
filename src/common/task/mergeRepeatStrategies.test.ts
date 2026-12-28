@@ -13,17 +13,17 @@ import type {
 } from './types'
 
 describe('mergeRepeatStrategies', () => {
-  const status = createTask(() => {}, null).status
+  const { status } = createTask(() => {}, null)
   const abortSignal = new AbortControllerFast().signal
 
   function getMergedDelay(
     ...strategies: TaskRepeatStrategy[]
   ): TaskRepeatStrategyDelay {
-    const delay = mergeRepeatStrategies(...strategies)(status)?.delay
-    if (typeof delay !== 'function') {
+    const mergedDelay = mergeRepeatStrategies(...strategies)(status)?.delay
+    if (typeof mergedDelay !== 'function') {
       throw new Error('[test] the merged strategy has no delay function')
     }
-    return delay
+    return mergedDelay
   }
 
   it('the retry before the interval decides after a failure, and the interval after a success', async () => {
@@ -113,6 +113,32 @@ describe('mergeRepeatStrategies', () => {
     const strategyLast = vi.fn(() => null)
     mergeRepeatStrategies(() => ({ stop: true }), strategyLast)(status)
     expect(strategyLast).not.toHaveBeenCalled()
+  })
+
+  it('missing strategies are left out, and a single delay stays as it is', () => {
+    function getDelay(...strategies: Parameters<typeof mergeRepeatStrategies>) {
+      return mergeRepeatStrategies(...strategies)(status)?.delay
+    }
+    function delayFunc() {
+      return 5
+    }
+    expect(getDelay()).toBeUndefined()
+    expect(getDelay(null, undefined)).toBeUndefined()
+    expect(getDelay(null, () => ({ delay: delayFunc }))).toBe(delayFunc)
+    expect(
+      getDelay(
+        () => null,
+        () => ({ delay: 5 }),
+      ),
+    ).toBe(5)
+  })
+
+  it('the merged delay decides nothing if none of the delays decides something', async () => {
+    const mergedDelay = getMergedDelay(
+      () => ({ delay: () => null }),
+      () => ({ delay: () => ({ stop: false }) }),
+    )
+    expect(await mergedDelay(status, abortSignal)).toBeNull()
   })
 
   it('a delay function that throws rejects the merged delay', async () => {

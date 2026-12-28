@@ -39,7 +39,7 @@ export class TaskWithRerun<
     })
   }
 
-  protected runInternal(): Promise<Result> {
+  protected override runInternal(): Promise<Result> {
     // While the wrapped task runs an execution that another caller started,
     // the calls of run() so far get another execution after it, also when it fails.
     // Otherwise the execution that starts here serves them
@@ -47,7 +47,7 @@ export class TaskWithRerun<
     return super.runInternal()
   }
 
-  run(options?: null | RunOptions): Promise<Result> {
+  override run(options?: null | RunOptions): Promise<Result> {
     if (this.status.isRunning) {
       // The run owes this call an execution of the wrapped task that starts after it
       this.#isRunRequested = true
@@ -55,19 +55,19 @@ export class TaskWithRerun<
     return super.run(options)
   }
 
-  skipRerun(): void {
+  override skipRerun(): void {
     // The run no longer owes an execution to the calls of run() before this one
     this.#isRunRequested = false
     super.skipRerun()
   }
 
-  abort(reason?: any): void {
+  override abort(reason?: any): void {
     // The abort cancels the execution that the calls of run() before it wait for
     this.#isRunRequested = false
     super.abort(reason)
   }
 
-  protected hasPendingRun(): boolean {
+  protected override hasPendingRun(): boolean {
     return this.#isRunRequested
   }
 }

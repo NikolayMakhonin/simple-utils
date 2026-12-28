@@ -95,6 +95,12 @@ const FILES = [
   'src/common/cache/CacheStats.*',
   'src/common/string/format/format-any/**',
   'src/common/rx/**',
+  'src/common/task/types.*',
+  'src/common/task/callRepeatStrategyDelay.*',
+  'src/common/task/logTaskError.*',
+  'src/common/task/mergeRepeatStrategies.*',
+  'src/common/task/repeatStrategy*',
+  'src/common/task/task.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [

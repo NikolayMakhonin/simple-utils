@@ -205,7 +205,7 @@ export class TaskThrottled<
     }
   }
 
-  skipDelay(): void {
+  override skipDelay(): void {
     if (this.#throttleTimeCurrent != null) {
       // The planned execution gets a throttle time of 0, so it starts at once, or right after the execution in progress.
       // A call of run() right after this one keeps the 0, because it can only make the throttle time smaller
@@ -215,14 +215,14 @@ export class TaskThrottled<
     super.skipDelay()
   }
 
-  abort(reason?: any): void {
+  override abort(reason?: any): void {
     // The abort cancels the execution that the calls of run() before it wait for.
     // A wait for the throttle time in progress ends by the abort signal of the run
     this.#throttleTimeCurrent = null
     super.abort(reason)
   }
 
-  skipRerun(): void {
+  override skipRerun(): void {
     if (this.hasExecuted) {
       // An execution that the run plans after one of its executions is a rerun,
       // while the first execution of a run that waits for its throttle time is not
@@ -232,13 +232,13 @@ export class TaskThrottled<
     super.skipRerun()
   }
 
-  run(options?: null | RunOptions): Promise<Result> {
+  override run(options?: null | RunOptions): Promise<Result> {
     const { throttleTime, throttleTimeMax, throttleFromEnd } = options ?? {}
     this.update(throttleTime, throttleTimeMax, throttleFromEnd)
     return super.run(options)
   }
 
-  protected async runInternal(): Promise<Result> {
+  protected override async runInternal(): Promise<Result> {
     await this.process()
     // The last execution of the run can have failed in an earlier call of process().
     // This call then executed nothing, because skipRerun() cancelled the execution that it waited for,
@@ -246,7 +246,7 @@ export class TaskThrottled<
     return this.#executionLast
   }
 
-  protected hasPendingRun(): boolean {
+  protected override hasPendingRun(): boolean {
     // The method run() sets the throttle time of its call,
     // and abort(), skipRerun(), the start of an execution and a failed wait clear it
     return this.#throttleTimeCurrent != null

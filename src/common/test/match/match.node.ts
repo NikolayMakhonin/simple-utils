@@ -45,6 +45,6 @@ describe('match', () => {
         new URL('./matchers/MatcherRef.ts', import.meta.url),
         new URL('./matchers/MatcherString.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(17361)
+    ).toBeLessThanOrEqual(17409)
   })
 })

@@ -6,28 +6,29 @@ import type {
 } from './types'
 
 export type RepeatStrategyIntervalOptions = {
+  /**
+   * The time from the end of each execution to the start of the next one. It can have the same special values as the
+   * delay of TaskRepeatStrategyBefore
+   */
   interval: number
-  /** true - ends the repetition after a failed execution */
+  /** Ends the repetition after a failed execution */
   stopIfFailed?: null | boolean
 }
 
-/** Repeats the task after every execution, a successful and a failed one, with a fixed interval */
+/** Repeats a task after each execution, also after a failed one, always with the same interval */
 export function repeatStrategyInterval({
   interval,
   stopIfFailed,
 }: RepeatStrategyIntervalOptions): TaskRepeatStrategy {
-  // The interval decides exclusively after an execution, so every call before an execution gets the same decision
-  const strategyResult: TaskRepeatStrategyBefore = { delay: intervalDelay }
-  return function intervalStrategy() {
-    return strategyResult
+  function decideAfter(status: TaskStatusBase): TaskRepeatStrategyAfter {
+    return stopIfFailed && status.lastFailedRuns
+      ? { stop: true }
+      : { delay: interval }
   }
 
-  function intervalDelay(
-    status: TaskStatusBase,
-  ): number | TaskRepeatStrategyAfter {
-    if (stopIfFailed && status.lastFailedRuns) {
-      return { stop: true }
-    }
-    return interval
+  // Only decideAfter looks at the status, so the decision before each execution is the same object
+  const decisionBefore: TaskRepeatStrategyBefore = { delay: decideAfter }
+  return function intervalStrategy() {
+    return decisionBefore
   }
 }

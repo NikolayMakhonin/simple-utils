@@ -99,4 +99,9 @@ describe('matchIntDate', () => {
     expect(match(1, matchIntDate({ max: 2 })).result).toBe(false)
     expect(match(1, matchIntDate({ min: 0, max: 0 })).result).toBe(false)
   })
+
+  it('a name of its own', () => {
+    expect(matchIntDate({ name: 'Created' }).toString()).toBe('Created')
+    expect(matchIntDate({ name: null }).toString()).toBe('int date')
+  })
 })

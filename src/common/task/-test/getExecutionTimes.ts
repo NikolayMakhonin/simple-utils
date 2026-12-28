@@ -39,7 +39,7 @@ export async function getExecutionTimes(
   const executionTimes: number[] = []
   const executionError = new Error('[test] the execution fails as planned')
   const tasks = createTaskRepeated(
-    async (args, { abortSignal }) => {
+    async (_args, { abortSignal }) => {
       executionTimes.push(clock.time.value() - timeStart)
       const isSuccess = isSuccessList[executionTimes.length - 1]
       if (executionTimes.length >= isSuccessList.length) {
