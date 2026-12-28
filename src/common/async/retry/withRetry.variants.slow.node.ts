@@ -1,442 +1,289 @@
 /**
- * Logging: disabled by default, enabled only on error (test re-runs with log: true)
+ * Compares withRetry and the strategy of repeatStrategyRetry with a simple model of them. A random plan tells the options
+ * of the strategy, how many calls of func fail before the first success, how long each call takes, and when an abort comes.
  *
- * General format:
- * - Log entries: bracket-path style with [test] prefix
+ * The code and the model each give a list of events, and the two lists have to be equal. If they are not, the test runs once
+ * more with the same plan and prints each event of the code when it happens.
  *
- * Entity naming:
- * - func-N - Nth invocation of the retry function (0-indexed)
+ * All times are in milliseconds from the start of the test.
  *
- * Actions:
- * - CALL - func invoked, shows index and whether it throws
- * - RESOLVED - withRetry resolved successfully with result
- * - REJECTED - withRetry rejected with error
- * - ABORT - abortSignal fired during execution
- *
- * Parameters:
- * - callIndex - 0-based index of func invocation
- * - error - whether func threw
- * - result - value returned by func
- * - totalCalls - total number of func invocations
- * - maxRetries - configured maxRetries limit
- * - maxTotalTime - configured maxTotalTime limit
- * - delaysMode - "array" or "exponential"
- *
- * Example trace:
- * [test] config maxRetries=3 maxTotalTime=null delaysMode=array delays=[10,20,40]
- * [test][call][0] error=true
- * [test][call][1] error=true
- * [test][call][2] error=false result=2
- * [test] RESOLVED result=2 totalCalls=3
+ * Example trace after the line with the plan. Here the first two calls fail and take 6 and 1 ms, the first delay is 7 ms, and
+ * maxRetries is 1:
+ * [test] call 0 at 0
+ * [test] call 1 at 13
+ * [test] rejects with Error: call 1 fails at 14
  */
+import { AbortControllerFast } from '@flemist/abort-controller-fast'
 import { describe, it } from 'vitest'
 import { createTestVariants } from '@flemist/test-variants'
-import { ClockMock } from 'src/common/time/clock'
-import { AbortControllerFast, AbortError } from '@flemist/abort-controller-fast'
+import { delay } from 'src/common/async/wait/delay'
 import { waitClockTimeMock } from 'src/common/async/wait/waitClockTimeMock'
+import { LogLevel } from 'src/common/debug'
 import {
   getRandomSeed,
   Random,
-  randomInt,
   randomBoolean,
+  randomFloat,
+  randomInt,
 } from 'src/common/random'
-import { LogLevel } from 'src/common/debug'
+import {
+  repeatStrategyRetry,
+  type RetryDelaysExponential,
+} from 'src/common/task/repeatStrategyRetry'
+import { ClockMock } from 'src/common/time/clock'
 import { withRetry } from './withRetry'
-import { repeatStrategyRetry } from 'src/common/task/repeatStrategyRetry'
 
 export type TestVariantsArgs = {
   seed: number
+  /** With 0, the strategy gets no maxRetries */
   maxRetriesMax: number
+  /** With 0, the strategy gets no maxTotalTime */
   maxTotalTimeMax: number
+  /** With null, the plan chooses one of the two */
   delaysMode: 'array' | 'exponential' | null
   failCountMax: number
   useAbort: boolean
   useJitter: boolean
+  callDurationMax: number
 }
 
 const testVariants = createTestVariants(async (args: TestVariantsArgs) => {
-  const rnd = new Random(args.seed)
   try {
-    await test({ rnd: rnd.clone(), args, log: false })
+    await test(args, false)
   } catch (err) {
     try {
-      await test({ rnd: rnd.clone(), args, log: true })
+      await test(args, true)
     } catch {
-      // ignore re-run error, throw original
+      // The error of the re-run is dropped, because the original error is thrown
     }
     throw err
   }
 })
 
-type DelaysConfig =
-  | { mode: 'array'; values: number[] }
-  | { mode: 'exponential'; min: number; max: number; mult: number }
-
-type GeneratedPlan = {
+type Plan = {
+  /** How many calls fail. The call after them succeeds */
   failCount: number
-  maxRetries: number | null
-  maxTotalTime: number | null
-  delays: DelaysConfig
-  jitter: number | null
-  abortAfterCall: number | null
-  abortInPause: boolean
+  maxRetries: null | number
+  maxTotalTime: null | number
+  delays: number[] | RetryDelaysExponential
+  jitter: null | number
+  /** The index of the call at which the abort comes */
+  abortCallIndex: null | number
+  /** Whether the abort comes in the pause after this call. Otherwise, it comes at the start of the call */
+  isAbortInPause: boolean
+  /** What Math.random() gives */
+  randomValue: number
+  callDurations: number[]
 }
 
-type TestOptions = {
-  rnd: Random
-  args: TestVariantsArgs
-  log: boolean
-}
-
-function generatePlan(options: {
-  rnd: Random
-  args: TestVariantsArgs
-}): GeneratedPlan {
-  const { rnd, args } = options
-
+/** The saved plans replay by their seeds. So a new part of a plan has to draw its random numbers after all others */
+function generatePlan(rnd: Random, args: TestVariantsArgs): Plan {
   const failCount = randomInt(rnd, 0, args.failCountMax + 1)
-
-  const maxRetries =
-    args.maxRetriesMax > 0 ? randomInt(rnd, 0, args.maxRetriesMax + 1) : null
-
-  const maxTotalTime =
-    args.maxTotalTimeMax > 0
-      ? randomInt(rnd, 1, args.maxTotalTimeMax + 1)
-      : null
-
-  let delaysMode: 'array' | 'exponential'
-  if (args.delaysMode != null) {
-    delaysMode = args.delaysMode
-  } else {
-    delaysMode = randomBoolean(rnd) ? 'array' : 'exponential'
-  }
-
-  let delays: DelaysConfig
-  if (delaysMode === 'array') {
-    const len = randomInt(rnd, 1, 5)
-    const values: number[] = []
-    for (let i = 0; i < len; i++) {
-      values.push(randomInt(rnd, 1, 50))
-    }
-    delays = { mode: 'array', values }
-  } else {
-    const min = randomInt(rnd, 1, 20)
-    const max = randomInt(rnd, min * 2, min * 10 + 1)
-    const mult = randomInt(rnd, 2, 4)
-    delays = { mode: 'exponential', min, max, mult }
-  }
-
-  const jitter = args.useJitter ? 1 + randomInt(rnd, 1, 4) * 0.5 : null
-
-  const abortAfterCall =
-    args.useAbort && failCount > 0 ? randomInt(rnd, 0, failCount) : null
-
-  const abortInPause = randomBoolean(rnd)
-
-  return {
+  const plan = {
     failCount,
-    maxRetries,
-    maxTotalTime,
-    delays,
-    jitter,
-    abortAfterCall,
-    abortInPause,
-  }
-}
-
-function getExpectedDelay(plan: GeneratedPlan, retryIndex: number): number {
-  if (plan.delays.mode === 'array') {
-    const values = plan.delays.values
-    return values[Math.min(retryIndex, values.length - 1)]
-  }
-  const { min, max, mult } = plan.delays
-  return Math.min(min * mult ** retryIndex, max)
-}
-
-async function test(options: TestOptions): Promise<void> {
-  const { rnd, args, log } = options
-  const plan = generatePlan({ rnd: rnd.clone(), args })
-
-  const clock = new ClockMock()
-  const abortController = args.useAbort ? new AbortControllerFast() : null
-
-  const callRecords: {
-    index: number
-    threw: boolean
-    result: null | number
-    time: number
-  }[] = []
-  let callIndex = 0
-
-  if (log) {
-    const delaysStr =
-      plan.delays.mode === 'array'
-        ? `[${plan.delays.values.join(',')}]`
-        : `exp(min=${plan.delays.min},max=${plan.delays.max},mult=${plan.delays.mult})`
-    console.log(
-      `[test] config maxRetries=${plan.maxRetries} maxTotalTime=${plan.maxTotalTime}` +
-        ` delaysMode=${plan.delays.mode} delays=${delaysStr}` +
-        ` jitter=${plan.jitter} failCount=${plan.failCount} abortAfterCall=${plan.abortAfterCall}` +
-        ` abortInPause=${plan.abortInPause}`,
-    )
-  }
-
-  const retryStrategy = repeatStrategyRetry({
-    maxRetries: plan.maxRetries,
-    maxTotalTime: plan.maxTotalTime,
+    maxRetries:
+      args.maxRetriesMax > 0 ? randomInt(rnd, 0, args.maxRetriesMax + 1) : null,
+    maxTotalTime:
+      args.maxTotalTimeMax > 0
+        ? randomInt(rnd, 1, args.maxTotalTimeMax + 1)
+        : null,
     delays:
-      plan.delays.mode === 'array'
-        ? plan.delays.values
-        : {
-            min: plan.delays.min,
-            max: plan.delays.max,
-            mult: plan.delays.mult,
-          },
-    jitter: plan.jitter,
-  })
+      generateDelaysMode(rnd, args) === 'array'
+        ? generateDelaysArray(rnd)
+        : generateDelaysExponential(rnd),
+    jitter: args.useJitter ? 1 + randomInt(rnd, 1, 4) / 2 : null,
+    abortCallIndex:
+      args.useAbort && failCount > 0 ? randomInt(rnd, 0, failCount) : null,
+    isAbortInPause: randomBoolean(rnd),
+    randomValue: randomFloat(rnd, 0, 1),
+  }
+  const callDurations: number[] = []
+  for (let i = 0; i <= failCount; i++) {
+    callDurations.push(randomInt(rnd, 0, args.callDurationMax + 1))
+  }
+  return { ...plan, callDurations }
+}
 
-  const retryPromise = withRetry({
-    func: () => {
-      const i = callIndex++
-      const shouldThrow = i < plan.failCount
+function generateDelaysMode(rnd: Random, args: TestVariantsArgs) {
+  return args.delaysMode ?? (randomBoolean(rnd) ? 'array' : 'exponential')
+}
 
-      if (plan.abortAfterCall != null && i === plan.abortAfterCall) {
-        if (plan.abortInPause) {
-          // The pause after the call is longer than 0 ms
-          clock.time.setTimeout(() => abortController!.abort(), 0)
-        } else {
-          abortController!.abort()
-        }
-      }
+function generateDelaysArray(rnd: Random): number[] {
+  const count = randomInt(rnd, 1, 5)
+  const delays: number[] = []
+  for (let i = 0; i < count; i++) {
+    delays.push(randomInt(rnd, 1, 50))
+  }
+  return delays
+}
 
-      const record = {
-        index: i,
-        threw: shouldThrow,
-        result: shouldThrow ? null : i,
-        time: clock.time.value(),
-      }
-      callRecords.push(record)
+function generateDelaysExponential(rnd: Random): RetryDelaysExponential {
+  const min = randomInt(rnd, 1, 20)
+  return {
+    min,
+    max: randomInt(rnd, min * 2, min * 10 + 1),
+    mult: randomInt(rnd, 2, 4),
+  }
+}
 
-      if (log) {
-        console.log(
-          `[test][call][${i}] error=${shouldThrow}${shouldThrow ? '' : ` result=${i}`}`,
-        )
-      }
+const ABORT_REASON = new Error('the abort reason')
 
-      if (shouldThrow) {
-        throw new Error(`func error ${i}`)
-      }
-      return i
-    },
-    repeatStrategy: retryStrategy,
-    abortSignal: abortController?.signal ?? null,
+function createFailure(callIndex: number): Error {
+  return new Error(`call ${callIndex} fails`)
+}
+
+function formatCall(callIndex: number, time: number): string {
+  return `call ${callIndex} at ${time}`
+}
+
+/** @param outcome The index of the call that has succeeded, or the error with which the promise rejects */
+function formatOutcome(outcome: unknown): string {
+  return `${outcome instanceof Error ? 'rejects' : 'resolves'} with ${String(outcome)}`
+}
+
+/** Runs withRetry as the plan says, and gives the calls of func and the end of the promise */
+async function getEvents(plan: Plan, isLogEnabled: boolean): Promise<string[]> {
+  const { failCount, abortCallIndex, isAbortInPause, callDurations } = plan
+  const clock = new ClockMock()
+  const timeStart = clock.time.value()
+  const abortController = new AbortControllerFast()
+  const events: string[] = []
+  let callsCount = 0
+
+  function getTime(): number {
+    return clock.time.value() - timeStart
+  }
+
+  function addEvent(event: string): void {
+    events.push(event)
+    if (isLogEnabled) {
+      console.log(`[test] ${event}`)
+    }
+  }
+
+  async function func(): Promise<number> {
+    const index = callsCount
+    callsCount++
+    addEvent(formatCall(index, getTime()))
+    const isAborted = index === abortCallIndex
+    if (isAborted && !isAbortInPause) {
+      abortController.abort(ABORT_REASON)
+    }
+    await delay(callDurations[index], null, clock)
+    if (isAborted && isAbortInPause) {
+      // The pause after the call takes more than 0 ms
+      clock.time.setTimeout(() => {
+        abortController.abort(ABORT_REASON)
+      }, 0)
+    }
+    if (index < failCount) {
+      throw createFailure(index)
+    }
+    return index
+  }
+
+  function onEnd(outcome: unknown): void {
+    addEvent(`${formatOutcome(outcome)} at ${getTime()}`)
+  }
+
+  const promise = withRetry({
+    func,
+    repeatStrategy: repeatStrategyRetry(plan),
+    abortSignal: abortController.signal,
     clock,
     logLevel: LogLevel.none,
-  })
+  }).then(onEnd, onEnd)
+  await waitClockTimeMock(clock.time, promise)
+  return events
+}
 
-  const maxDelayPerRetry =
-    plan.delays.mode === 'array'
-      ? Math.max(...plan.delays.values)
-      : plan.delays.max
-  const maxCalls =
-    plan.maxRetries != null
-      ? Math.min(plan.failCount + 1, plan.maxRetries + 1)
-      : plan.failCount + 1
-  const maxTime = Math.max(
-    (maxCalls + 1) * (maxDelayPerRetry * (plan.jitter ?? 1) + 10),
-    (plan.maxTotalTime ?? 0) + maxDelayPerRetry * (plan.jitter ?? 1) + 10,
-  )
-
-  let resolved = false
-  let rejected = false
-  let resolvedValue: number | undefined
-  let rejectedError: any
-
+async function test(
+  args: TestVariantsArgs,
+  isLogEnabled: boolean,
+): Promise<void> {
+  const plan = generatePlan(new Random(args.seed), args)
+  if (isLogEnabled) {
+    console.log(`[test] plan: ${JSON.stringify(plan)}`)
+  }
+  const randomRestore = randomReplace(plan.randomValue)
   try {
-    resolvedValue = await waitClockTimeMock(clock.time, retryPromise, {
-      timeout: maxTime,
-    })
-    resolved = true
-  } catch (err) {
-    rejected = true
-    rejectedError = err
-  }
-
-  if (log) {
-    if (resolved) {
-      console.log(
-        `[test] RESOLVED result=${resolvedValue} totalCalls=${callRecords.length}`,
-      )
-    } else if (rejected) {
-      console.log(
-        `[test] REJECTED error=${rejectedError?.message} totalCalls=${callRecords.length}`,
+    const actual = (await getEvents(plan, isLogEnabled)).join('\n')
+    const expected = getEventsExpected(plan).join('\n')
+    if (actual !== expected) {
+      throw new Error(
+        `the events differ\nactual:\n${actual}\nexpected:\n${expected}\n`,
       )
     }
-  }
-
-  checkResult(
-    plan,
-    callRecords,
-    resolved,
-    rejected,
-    resolvedValue,
-    rejectedError,
-    !!abortController?.signal.aborted,
-  )
-  checkCallCount(plan, callRecords)
-  if (!args.useAbort && plan.jitter == null) {
-    checkDelayTiming(plan, callRecords)
+  } finally {
+    randomRestore()
   }
 }
 
-function checkResult(
-  plan: GeneratedPlan,
-  callRecords: {
-    index: number
-    threw: boolean
-    result: null | number
-    time: number
-  }[],
-  resolved: boolean,
-  rejected: boolean,
-  resolvedValue: number | undefined,
-  rejectedError: any,
-  aborted: boolean,
-): void {
-  if (plan.abortAfterCall != null && plan.abortAfterCall < plan.failCount) {
-    if (!rejected) {
-      throw new Error(
-        `expected rejection due to abort after call ${plan.abortAfterCall}, but got resolved=${resolved}`,
-      )
-    }
-    if (aborted && !(rejectedError instanceof AbortError)) {
-      throw new Error(
-        `expected the abort after call ${plan.abortAfterCall} as the rejection` +
-          `, but got error=${rejectedError?.message}`,
-      )
-    }
-    return
-  }
-
-  const wouldSucceedAtCall = plan.failCount
-
-  if (plan.maxTotalTime != null) {
-    if (rejected) {
-      return
-    }
-    if (resolved) {
-      if (resolvedValue !== wouldSucceedAtCall) {
-        throw new Error(
-          `expected result=${wouldSucceedAtCall}, actual=${resolvedValue}`,
-        )
-      }
-      return
-    }
-  }
-
-  if (plan.maxRetries != null && wouldSucceedAtCall > plan.maxRetries) {
-    if (!rejected) {
-      throw new Error(
-        `expected rejection due to maxRetries=${plan.maxRetries}` +
-          ` (need ${wouldSucceedAtCall} retries to succeed), but got resolved=${resolved}`,
-      )
-    }
-    return
-  }
-
-  if (!resolved) {
-    throw new Error(
-      `expected resolution with result=${wouldSucceedAtCall}` +
-        ` but got resolved=${resolved} rejected=${rejected}` +
-        ` error=${rejectedError?.message}`,
-    )
-  }
-
-  if (resolvedValue !== wouldSucceedAtCall) {
-    throw new Error(
-      `expected result=${wouldSucceedAtCall}, actual=${resolvedValue}`,
-    )
+/** Makes Math.random() give one value, and returns the function that undoes this */
+function randomReplace(value: number): () => void {
+  // Not by vi.spyOn(), because vitest keeps each spy. With one for each plan, the test took 2 GB of memory in a minute
+  const mathRandom = Math.random
+  Math.random = () => value
+  return () => {
+    Math.random = mathRandom
   }
 }
 
-function checkCallCount(
-  plan: GeneratedPlan,
-  callRecords: {
-    index: number
-    threw: boolean
-    result: null | number
-    time: number
-  }[],
-): void {
-  if (plan.abortAfterCall != null && plan.abortAfterCall < plan.failCount) {
-    if (callRecords.length > plan.abortAfterCall + 1) {
-      throw new Error(
-        `abort after call ${plan.abortAfterCall}: expected at most ${plan.abortAfterCall + 1} calls` +
-          `, actual ${callRecords.length}`,
-      )
+/** The model: the same steps in a loop, without promises and timers */
+function getEventsExpected(plan: Plan): string[] {
+  const events: string[] = []
+  // Sums of times with a jitter are not exact. So the model adds them as the mock clock does, which starts at this time
+  const timeStart = new ClockMock().time.value()
+  let time = timeStart
+  for (let i = 0; ; i++) {
+    events.push(formatCall(i, time - timeStart))
+    time += plan.callDurations[i]
+    const retryDelay = getRetryDelay(plan, i)
+    const outcome = getOutcome(plan, i, time + retryDelay - timeStart)
+    if (outcome != null) {
+      return [...events, `${outcome} at ${time - timeStart}`]
     }
-    return
-  }
-
-  const wouldSucceedAtCall = plan.failCount
-  const maxCallsByRetries =
-    plan.maxRetries != null ? plan.maxRetries + 1 : Infinity
-
-  if (plan.maxTotalTime != null) {
-    if (
-      callRecords.length > Math.min(wouldSucceedAtCall + 1, maxCallsByRetries)
-    ) {
-      throw new Error(
-        `expected at most ${Math.min(wouldSucceedAtCall + 1, maxCallsByRetries)} calls` +
-          `, actual ${callRecords.length}`,
-      )
-    }
-    return
-  }
-
-  if (maxCallsByRetries < wouldSucceedAtCall + 1) {
-    if (callRecords.length !== maxCallsByRetries) {
-      throw new Error(
-        `maxRetries=${plan.maxRetries}: expected ${maxCallsByRetries} calls` +
-          `, actual ${callRecords.length}`,
-      )
-    }
-    return
-  }
-
-  const expectedCalls = wouldSucceedAtCall + 1
-  if (callRecords.length !== expectedCalls) {
-    throw new Error(
-      `expected ${expectedCalls} calls (${wouldSucceedAtCall} failures + 1 success)` +
-        `, actual ${callRecords.length}`,
-    )
+    time += retryDelay
   }
 }
 
-function checkDelayTiming(
-  plan: GeneratedPlan,
-  callRecords: {
-    index: number
-    threw: boolean
-    result: null | number
-    time: number
-  }[],
-): void {
-  if (callRecords.length <= 1) {
-    return
+/**
+ * Gives how the promise ends after a call, or null if a retry follows
+ * @param timeRetry When the retry would start
+ */
+function getOutcome(
+  { failCount, maxRetries, maxTotalTime, abortCallIndex, isAbortInPause }: Plan,
+  callIndex: number,
+  timeRetry: number,
+): null | string {
+  const isAborted = callIndex === abortCallIndex
+  if (isAborted && !isAbortInPause) {
+    return formatOutcome(ABORT_REASON)
   }
-
-  for (let i = 1; i < callRecords.length; i++) {
-    const actualDelay = callRecords[i].time - callRecords[i - 1].time
-    const expectedDelay = getExpectedDelay(plan, i - 1)
-
-    if (actualDelay < expectedDelay) {
-      throw new Error(
-        `delay between call ${i - 1} and ${i}: expected >= ${expectedDelay}` +
-          `, actual ${actualDelay}`,
-      )
-    }
+  if (callIndex === failCount) {
+    return formatOutcome(callIndex)
   }
+  if (
+    callIndex >= (maxRetries ?? Infinity) ||
+    timeRetry > (maxTotalTime ?? Infinity)
+  ) {
+    return formatOutcome(createFailure(callIndex))
+  }
+  return isAborted ? formatOutcome(ABORT_REASON) : null
+}
+
+function getRetryDelay(
+  { delays, jitter, randomValue }: Plan,
+  retryIndex: number,
+): number {
+  const delayExact = Array.isArray(delays)
+    ? delays[Math.min(retryIndex, delays.length - 1)]
+    : Math.min(delays.min * (delays.mult ?? 2) ** retryIndex, delays.max)
+  if (jitter == null) {
+    return delayExact
+  }
+  const min = delayExact / jitter
+  return min + randomValue * (delayExact * jitter - min)
 }
 
 describe('withRetry', () => {
@@ -448,6 +295,7 @@ describe('withRetry', () => {
       failCountMax: Array.from({ length: 11 }, (_, i) => i),
       useAbort: [false, true],
       useJitter: [false, true],
+      callDurationMax: [0, 1, 10, 50],
     })({
       limitTime: 60 * 1000,
       parallel: 1,

@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { delay } from 'src/common/async/wait/delay'
-import { dateSyncStart, type DateSyncStored } from './dateSyncStart'
+import {
+  dateSyncStart,
+  type DateSyncStartOptions,
+  type DateSyncStored,
+} from './dateSyncStart'
 import { DATE_JUMP_MINIMUM, ClockDateReal } from './clock-date'
 
 describe('dateSyncStart', () => {
@@ -28,15 +32,15 @@ describe('dateSyncStart', () => {
     vi.spyOn(Date, 'now').mockImplementation(() => date + dateOffset)
     vi.spyOn(performance, 'now').mockImplementation(() => performanceNow)
     // The server stamps its Date header with whole seconds of real time
-    vi.stubGlobal('fetch', async () => {
+    vi.stubGlobal('fetch', () => {
       fetchCount++
       if (isOffline) {
-        throw new TypeError('Failed to fetch')
+        return Promise.reject(new TypeError('Failed to fetch'))
       }
-      const dateStr = new Date(date).toUTCString()
+      const headers = { date: new Date(date).toUTCString() }
       date += requestTime
       performanceNow += requestTime
-      return new Response(null, { headers: { date: dateStr } })
+      return Promise.resolve(new Response(null, { headers }))
     })
   })
 
@@ -62,11 +66,12 @@ describe('dateSyncStart', () => {
     vi.advanceTimersByTime(time)
   }
 
-  // Starts the sync of a new ClockDateReal and collects what it gives to save and onMeasure
-  function start() {
+  // Starts the sync of a new ClockDateReal and collects what it gives to save, to onMeasure, and to logFuncError
+  function start(options?: Partial<DateSyncStartOptions>) {
     const clockDateReal = new ClockDateReal()
     const savedList: DateSyncStored[] = []
     const measureErrorList: unknown[] = []
+    const loggedErrors: unknown[] = []
     const stop = dateSyncStart({
       rangeWidthMaximum: 2500,
       save: o => {
@@ -75,11 +80,14 @@ describe('dateSyncStart', () => {
       onMeasure: error => {
         measureErrorList.push(error)
       },
-      // The tests check every error through onMeasure
-      logFuncError: () => false,
+      logFuncError: error => {
+        loggedErrors.push(error)
+        return false
+      },
       clockDateReal,
+      ...options,
     })
-    return { clockDateReal, savedList, measureErrorList, stop }
+    return { clockDateReal, savedList, measureErrorList, loggedErrors, stop }
   }
 
   it('base', async () => {
@@ -133,8 +141,8 @@ describe('dateSyncStart', () => {
     isOffline = false
     await wait(10_000)
     expect(fetchCount).toBe(8)
-    expect(sync.measureErrorList.length).toBe(8)
-    expect(sync.measureErrorList[7]).toBe(null)
+    expect(sync.measureErrorList).toHaveLength(8)
+    expect(sync.measureErrorList[7]).toBeNull()
     waitSynchronously(60 * 60 * 1000 - 1)
     expect(fetchCount).toBe(8)
     await wait(1)
@@ -152,10 +160,9 @@ describe('dateSyncStart', () => {
     expect(
       syncSlow.clockDateReal.value() - syncSlow.clockDateReal.dateMinimum!,
     ).toBe(2900)
-    // onMeasure gets the error of an answer whose range is too wide, after the answer has corrected the clock
-    expect(syncSlow.measureErrorList[0]).toBeInstanceOf(Error)
-    expect(String(syncSlow.measureErrorList[0])).toMatch(
-      /wider than rangeWidthMaximum/,
+    // The option onMeasure gets the error of a range that is too wide, after this range has corrected the clock
+    expect(String(syncSlow.measureErrorList[0])).toContain(
+      'range of internet time (3000 ms) is wider than rangeWidthMaximum (2500 ms)',
     )
     await wait(999)
     expect(fetchCount).toBe(10)
@@ -175,6 +182,12 @@ describe('dateSyncStart', () => {
 
     // A jump of Date.now() up to DATE_JUMP_MINIMUM leaves clockDateReal.value(), so no measurement starts
     dateOffset += DATE_JUMP_MINIMUM
+    await wait(1000)
+    expect(fetchCount).toBe(1)
+
+    // The clock follows a longer jump, but it is not ahead of the last range yet. This range is 1000 wide, and the rounding
+    // can add 1
+    dateOffset += 1001
     await wait(1000)
     expect(fetchCount).toBe(1)
 
@@ -246,7 +259,7 @@ describe('dateSyncStart', () => {
     // A failed measurement repeats a second after its end
     isOffline = true
     await sleepAndMeasure()
-    expect(sync.measureErrorList.length).toBe(3)
+    expect(sync.measureErrorList).toHaveLength(3)
     await wait(999)
     expect(fetchCount).toBe(3)
     await wait(1)
@@ -254,19 +267,160 @@ describe('dateSyncStart', () => {
     sync.stop()
   })
 
+  it('measures when the page becomes visible or online, and saves when it gets hidden', async () => {
+    if (typeof document === 'undefined') {
+      stubPage()
+    }
+    const hidden = vi.spyOn(document, 'hidden', 'get')
+    async function changeVisibility(isHidden: boolean): Promise<void> {
+      hidden.mockReturnValue(isHidden)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await wait(0)
+    }
+    async function returnOnline(): Promise<void> {
+      globalThis.dispatchEvent(new Event('online'))
+      await wait(0)
+    }
+
+    const sync = start()
+    await wait(0)
+    function getCounts() {
+      return { measured: fetchCount, saved: sync.savedList.length }
+    }
+    // Each measurement saves too
+    expect(getCounts()).toEqual({ measured: 1, saved: 1 })
+    await changeVisibility(true)
+    expect(getCounts()).toEqual({ measured: 1, saved: 2 })
+    await changeVisibility(false)
+    expect(getCounts()).toEqual({ measured: 2, saved: 3 })
+    await returnOnline()
+    expect(getCounts()).toEqual({ measured: 3, saved: 4 })
+
+    sync.stop()
+    await changeVisibility(true)
+    await changeVisibility(false)
+    await returnOnline()
+    expect(getCounts()).toEqual({ measured: 3, saved: 4 })
+  })
+
+  it('a range exactly as wide as rangeWidthMaximum is a success', async () => {
+    const sync = start({ rangeWidthMaximum: 1000 })
+    await wait(0)
+    expect(sync.measureErrorList).toEqual([null])
+    sync.stop()
+  })
+
+  it('works in the same way without onMeasure', async () => {
+    const sync = start({ onMeasure: null })
+    await wait(0)
+    expect(sync.savedList).toHaveLength(1)
+    // After a success, no other measurement follows soon
+    await wait(10_000)
+    expect(fetchCount).toBe(1)
+    expect(sync.loggedErrors).toEqual([])
+    sync.stop()
+
+    const syncWide = start({ onMeasure: null, rangeWidthMaximum: 999 })
+    await wait(0)
+    syncWide.stop()
+    expect(syncWide.loggedErrors.map(String)).toEqual([
+      'Error: [dateSyncStart] range of internet time (1000 ms) is wider than rangeWidthMaximum (999 ms)',
+    ])
+
+    isOffline = true
+    const syncOffline = start({ onMeasure: null })
+    await wait(0)
+    syncOffline.stop()
+    expect(syncOffline.loggedErrors.map(String)).toEqual([
+      'TypeError: Failed to fetch',
+    ])
+  })
+
+  it('an error of save or of onMeasure is logged, and the next measurement follows after a second', async () => {
+    const error = new Error('the failure of the option')
+    function throwError(): void {
+      throw error
+    }
+
+    const syncSave = start({ save: throwError })
+    await wait(0)
+    expect(syncSave.loggedErrors).toEqual([error])
+    // It is no failed measurement, so onMeasure does not get it
+    expect(syncSave.measureErrorList).toEqual([])
+    await wait(1000)
+    expect(fetchCount).toBe(2)
+    syncSave.stop()
+
+    const syncMeasure = start({ onMeasure: throwError })
+    await wait(0)
+    expect(syncMeasure.loggedErrors).toEqual([error])
+    await wait(1000)
+    expect(fetchCount).toBe(4)
+    syncMeasure.stop()
+  })
+
+  it('a stop during a measurement ends it, without a call of save or of onMeasure', async () => {
+    const sync = start()
+    sync.stop()
+    await wait(0)
+    expect(fetchCount).toBe(1)
+    expect(sync.savedList).toEqual([])
+    expect(sync.measureErrorList).toEqual([])
+    expect(sync.loggedErrors.map(String)).toEqual([
+      'AbortError: [dateSyncStart] stopped',
+    ])
+  })
+
+  it('saves nothing before the first answer', async () => {
+    isOffline = true
+    const sync = start()
+    await wait(60 * 1000)
+    expect(sync.savedList).toEqual([])
+    sync.stop()
+  })
+
+  it('while clockDateReal has no dateMinimum, no jump starts a measurement', async () => {
+    const sync = start()
+    await wait(0)
+    sync.clockDateReal.updateOffset(0, null)
+    await wait(1000)
+    expect(fetchCount).toBe(1)
+    sync.stop()
+  })
+
   it('save and stop', async () => {
     const sync = start()
     await wait(0)
-    expect(sync.savedList.length).toBe(1)
+    expect(sync.savedList).toHaveLength(1)
     // The state is also saved every minute
     await wait(60 * 1000)
-    expect(sync.savedList.length).toBe(2)
+    expect(sync.savedList).toHaveLength(2)
 
     // After stop, no timer is left, and nothing measures or saves
     sync.stop()
     expect(vi.getTimerCount()).toBe(0)
     await wait(60 * 60 * 1000)
     expect(fetchCount).toBe(1)
-    expect(sync.savedList.length).toBe(2)
+    expect(sync.savedList).toHaveLength(2)
   })
 })
+
+/** Gives Node.js stand-ins for the document and for the events of the window */
+function stubPage(): void {
+  type ListenerArgs = Parameters<EventTarget['addEventListener']>
+
+  const documentStub = new EventTarget()
+  Object.defineProperty(documentStub, 'hidden', {
+    configurable: true,
+    get: () => false,
+  })
+  vi.stubGlobal('document', documentStub)
+
+  const windowStub = new EventTarget()
+  vi.stubGlobal('addEventListener', (...args: ListenerArgs) => {
+    windowStub.addEventListener(...args)
+  })
+  vi.stubGlobal('dispatchEvent', (event: Event) =>
+    windowStub.dispatchEvent(event),
+  )
+}

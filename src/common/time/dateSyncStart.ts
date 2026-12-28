@@ -1,7 +1,17 @@
-import { AbortControllerFast } from '@flemist/abort-controller-fast'
+import {
+  AbortControllerFast,
+  AbortError,
+  type IAbortSignalFast,
+} from '@flemist/abort-controller-fast'
+import { mergeRepeatStrategies } from 'src/common/task/mergeRepeatStrategies'
+import { repeatStrategyInterval } from 'src/common/task/repeatStrategyInterval'
+import { repeatStrategyRetry } from 'src/common/task/repeatStrategyRetry'
 import type { TaskOptionsBase } from 'src/common/task/TaskBase'
-import { createTaskRepeated } from 'src/common/task/TaskRepeated'
-import type { NumberRange, Unsubscribe } from 'src/common/types'
+import {
+  createTaskRepeated,
+  type CreateTaskRepeatedResult,
+} from 'src/common/task/TaskRepeated'
+import type { NumberRange, Unsubscribe } from 'src/common/types/common'
 import type { GetDateInetOptions } from './getDateInet'
 import { getDateInetRange } from './getDateInetRange'
 import {
@@ -9,176 +19,196 @@ import {
   clockDateReal as clockDateRealDefault,
 } from './clock-date'
 
-// An hour: between syncs clockDateReal.value() drifts by a fraction of a second per hour.
-// That is less than the 1-second precision of internet time
-const DATE_SYNC_INTERVAL = 60 * 60 * 1000
+// An hour after a success. Meanwhile, clockDateReal.value() drifts by a fraction of a second, which is less than the
+// precision of internet time, a second
+const MEASURE_INTERVAL = 3_600_000
 
-// A minute: when the page ends without being hidden, such as on a crash,
-// the stored dateMinimum lags the end of the page by at most a minute
-const CLOCK_DATE_REAL_SAVE_INTERVAL = 60 * 1000
+// A second after the first failure, because the network can fail for a moment only. Then the delay doubles up to 10
+// seconds, so the next measurement comes within 10 seconds after the network returns
+const MEASURE_RETRY_DELAYS = { min: 1000, max: 10_000 }
 
-// A second: after a device clock set forward, clockDateReal.value() stays ahead
-// for at most a second before a measurement starts
-const CLOCK_DATE_REAL_CHECK_INTERVAL = 1000
+// A minute. If a page ends without getting hidden before, for example in a crash, the last saved state is at most a minute
+// old
+const SAVE_INTERVAL = 60_000
 
-/** The state of a ClockDateReal for a restart */
+// A second. After the clock of the device was set forward, clockDateReal.value() stays ahead for at most a second before a
+// measurement starts
+const JUMP_CHECK_INTERVAL = 1000
+
+/** The state of a ClockDateReal for a restart. Its fields are the arguments of updateOffset */
 export type DateSyncStored = {
   offset: number
   dateMinimum: number | null
 }
 
-export type DateSyncStartOptions = {
+/**
+ * The option logFuncError gets the error of each failed measurement, and also an error that `save` or `onMeasure`
+ * throws right after a measurement
+ */
+export type DateSyncStartOptions = Pick<TaskOptionsBase, 'logFuncError'> & {
+  /** How to ask a web server for the time */
   dateInetOptions?: null | Omit<GetDateInetOptions, 'abortSignal'>
-  /** The widest accepted range of real time. A wider range still updates clockDateReal, and the measurement repeats */
+  /**
+   * The widest range of real time that a measurement should give, in milliseconds. A wider one also corrects clockDateReal,
+   * but the measurement counts as failed, so the next one follows soon
+   */
   rangeWidthMaximum: number
-  /** Keeps the state for a restart */
+  /**
+   * Keeps the state of clockDateReal for the next start of the program. It is called again and again, so that the last
+   * state is fresh when the program ends
+   */
   save: (stored: DateSyncStored) => void
   /**
-   * Called after every measurement of internet time, never at start.
-   * error is null after a successful measurement, else the reason why it failed,
-   * such as no answer of the time server, or a range of its answer wider than rangeWidthMaximum
+   * Is called after each measurement, but not at the start. The error is null after a success. Otherwise, it tells why the
+   * measurement failed, for example because the server did not answer, or because the range was wider than
+   * rangeWidthMaximum
    */
   onMeasure?: null | ((error: unknown) => void)
-  logFuncError?: TaskOptionsBase['logFuncError']
-  /** Default: clockDateReal */
+  /** The clock to correct. Default: clockDateReal */
   clockDateReal?: null | ClockDateReal
 }
 
 /**
- * Keeps clockDateReal on internet time in the background, and gives its state to save for a restart.
- * Restore a saved state through clockDateReal.updateOffset before the program first reads the clock,
- * because a reading before it gives the device clock
+ * Keeps clockDateReal on internet time in the background, until the returned function is called.
+ * After a restart of the program, pass the state that `save` has kept to clockDateReal.updateOffset before anything reads the
+ * clock. Until then, the clock shows the time of the device
  */
 export function dateSyncStart(options: DateSyncStartOptions): Unsubscribe {
-  const clockDateReal = options.clockDateReal ?? clockDateRealDefault
+  const dateSync = new DateSync(options)
+  dateSync.measure()
 
-  function saveClockDateReal() {
-    const offset = clockDateReal.offset
-    if (offset != null) {
-      options.save({ offset, dateMinimum: clockDateReal.dateMinimum })
-    }
-  }
-
-  let lastRangeWidth: number | null = null
-
-  const dateSyncAbortController = new AbortControllerFast()
-
-  const dateSyncTask = createTaskRepeated(
-    async (_, { abortSignal }) => {
-      // The catch covers exclusively the request, so that an error thrown by save or by onMeasure itself
-      // fails the task without reaching onMeasure as a failed measurement
-      let range: NumberRange
-      try {
-        range = await getDateInetRange({
-          ...options.dateInetOptions,
-          abortSignal,
-        })
-      } catch (error) {
-        if (!abortSignal.aborted) {
-          options.onMeasure?.(error)
-        }
-        throw error
-      }
-      clockDateReal.updateDate(range)
-      const rangeWidth = range[1] - range[0]
-      lastRangeWidth = rangeWidth
-      saveClockDateReal()
-      // A wider range has still updated clockDateReal, and the throw makes the task measure again
-      if (rangeWidth > options.rangeWidthMaximum) {
-        const error = new Error(
-          `[dateSyncStart] range of internet time (${rangeWidth} ms) is wider than rangeWidthMaximum (${options.rangeWidthMaximum} ms)`,
-        )
-        options.onMeasure?.(error)
-        throw error
-      }
-      options.onMeasure?.(null)
-    },
-    null,
-    {
-      // Each attempt is a run of this task, never a retry inside a run (withRetry).
-      // run() called during a run returns the promise of that run.
-      // So syncDateNow() could not cut short the wait between retries inside a run
-      repeatStrategy: () => ({
-        delay: status => {
-          if (!status.lastFailedRuns) {
-            return DATE_SYNC_INTERVAL
-          }
-          // The delay doubles from 1 second, for a short failure of the network, up to 10 seconds.
-          // So the next measurement comes within 10 seconds after the network returns
-          return Math.min(1000 * 2 ** (status.lastFailedRuns - 1), 10_000)
-        },
-      }),
-      abortSignal: dateSyncAbortController.signal,
-      logFuncError: options.logFuncError,
-    },
-  )
-
-  void dateSyncTask.repeated.run()
-
-  function syncDateNow() {
-    void dateSyncTask.repeated.run({ immediate: true })
-  }
-
-  const unsubscribes: Unsubscribe[] = [() => dateSyncAbortController.abort()]
-
+  const listenersAbortController = new AbortController()
+  const { signal } = listenersAbortController
+  // Only a page has a document. Web workers have the event online too, and Node.js has no events
   if (typeof document !== 'undefined') {
-    function onVisibilityChange() {
-      if (document.hidden) {
-        saveClockDateReal()
-      } else {
-        syncDateNow()
-      }
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    unsubscribes.push(() => {
-      document.removeEventListener('visibilitychange', onVisibilityChange)
-    })
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) {
+          dateSync.save()
+        } else {
+          dateSync.measure()
+        }
+      },
+      { signal },
+    )
   }
-
   if (typeof globalThis.addEventListener !== 'undefined') {
-    globalThis.addEventListener('online', syncDateNow)
-    unsubscribes.push(() => {
-      globalThis.removeEventListener('online', syncDateNow)
-    })
+    globalThis.addEventListener(
+      'online',
+      () => {
+        dateSync.measure()
+      },
+      { signal },
+    )
   }
 
-  const clockDateRealSaveTimer = setInterval(
-    saveClockDateReal,
-    CLOCK_DATE_REAL_SAVE_INTERVAL,
-  )
-  unsubscribes.push(() => {
-    clearInterval(clockDateRealSaveTimer)
-  })
-
-  // After a sleep or a device clock set forward, Date.now() jumps ahead.
-  // The next reading of clockDateReal.value() adds the jump.
-  // A jump past the range of the last measurement can come from a wrong device clock.
-  // Only a measurement tells it from a sleep
-  const clockDateRealCheckTimer = setInterval(() => {
-    const dateMinimum = clockDateReal.dateMinimum
-    // A measurement in progress already corrects clockDateReal.
-    // A call of syncDateNow() during it would start another measurement right after it.
-    // After a failed measurement, the task repeats it after its own growing delay.
-    // A measurement started here would cut that delay short.
-    // The status of rerun counts every measurement. The status of repeated counts its whole loop as one run.
-    // The + 1 allows for clockDateReal.value() and dateMinimum each rounded down to whole milliseconds
-    if (
-      !dateSyncTask.rerun.status.isRunning &&
-      !dateSyncTask.rerun.status.lastFailedRuns &&
-      lastRangeWidth != null &&
-      dateMinimum != null &&
-      clockDateReal.value() - dateMinimum > lastRangeWidth + 1
-    ) {
-      syncDateNow()
-    }
-  }, CLOCK_DATE_REAL_CHECK_INTERVAL)
-  unsubscribes.push(() => {
-    clearInterval(clockDateRealCheckTimer)
-  })
+  const saveTimer = setInterval(() => {
+    dateSync.save()
+  }, SAVE_INTERVAL)
+  const jumpCheckTimer = setInterval(() => {
+    dateSync.measureAfterJump()
+  }, JUMP_CHECK_INTERVAL)
 
   return () => {
-    for (let i = 0, len = unsubscribes.length; i < len; i++) {
-      unsubscribes[i]()
+    listenersAbortController.abort()
+    clearInterval(saveTimer)
+    clearInterval(jumpCheckTimer)
+    dateSync.stop()
+  }
+}
+
+/** Measures internet time again and again, and corrects a ClockDateReal by it */
+class DateSync {
+  readonly #options: DateSyncStartOptions
+  readonly #clockDateReal: ClockDateReal
+  readonly #abortController = new AbortControllerFast()
+  readonly #tasks: CreateTaskRepeatedResult
+  // The width of the last measured range. Before the first one, the clock cannot get ahead of it
+  #rangeWidth = Infinity
+
+  constructor(options: DateSyncStartOptions) {
+    this.#options = options
+    this.#clockDateReal = options.clockDateReal ?? clockDateRealDefault
+    this.#tasks = createTaskRepeated(
+      (_, { abortSignal }) => this.#measure(abortSignal),
+      null,
+      {
+        repeatStrategy: mergeRepeatStrategies(
+          repeatStrategyRetry({ delays: MEASURE_RETRY_DELAYS }),
+          repeatStrategyInterval({ interval: MEASURE_INTERVAL }),
+        ),
+        abortSignal: this.#abortController.signal,
+        logFuncError: options.logFuncError,
+      },
+    )
+  }
+
+  /** Starts a measurement now, or right after the one in progress. The measurements then go on by themselves */
+  measure(): void {
+    void this.#tasks.repeated.run({ immediate: true })
+  }
+
+  /** Ends the measurements for ever */
+  stop(): void {
+    this.#abortController.abort(new AbortError('[dateSyncStart] stopped'))
+  }
+
+  /** Gives the state of the clock to the option save. Before the first update of the clock, there is none */
+  save(): void {
+    const { offset, dateMinimum } = this.#clockDateReal
+    if (offset != null) {
+      this.#options.save({ offset, dateMinimum })
     }
+  }
+
+  /**
+   * Starts a measurement if the clock has got ahead of the last measured range. After a sleep of the device, or after its
+   * clock was set forward, Date.now() jumps ahead, and clockDateReal.value() jumps with it. Only a measurement can tell a
+   * sleep from a wrong clock of the device
+   */
+  measureAfterJump(): void {
+    // The status of rerun tells about single measurements, and that of repeated about all of them as one run
+    const { isRunning, lastFailedRuns } = this.#tasks.rerun.status
+    // The measurement in progress corrects the clock. After a failed one, the next one comes by its own delay, and a
+    // measurement started here would cut this delay short
+    if (isRunning || lastFailedRuns) {
+      return
+    }
+    const date = this.#clockDateReal.value()
+    const { dateMinimum } = this.#clockDateReal
+    // Both dates are rounded down to whole milliseconds, which can add 1 to their difference
+    if (dateMinimum != null && date - dateMinimum > this.#rangeWidth + 1) {
+      this.measure()
+    }
+  }
+
+  async #measure(abortSignal: IAbortSignalFast): Promise<void> {
+    const { dateInetOptions, rangeWidthMaximum, onMeasure } = this.#options
+    let range: NumberRange
+    // Only around the request. An error of save or of onMeasure also fails the task, but it is no failed measurement, so
+    // onMeasure does not get it
+    try {
+      range = await getDateInetRange({ ...dateInetOptions, abortSignal })
+    } catch (error) {
+      if (!abortSignal.aborted) {
+        onMeasure?.(error)
+      }
+      throw error
+    }
+
+    this.#clockDateReal.updateDate(range)
+    const rangeWidth = range[1] - range[0]
+    this.#rangeWidth = rangeWidth
+    this.save()
+    if (rangeWidth > rangeWidthMaximum) {
+      const error = new Error(
+        `[dateSyncStart] range of internet time (${rangeWidth} ms) is wider than rangeWidthMaximum (${rangeWidthMaximum} ms)`,
+      )
+      onMeasure?.(error)
+      // Then the task measures again
+      throw error
+    }
+    onMeasure?.(null)
   }
 }
