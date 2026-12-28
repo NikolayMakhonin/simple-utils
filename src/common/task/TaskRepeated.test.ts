@@ -371,7 +371,8 @@ describe('TaskRepeated', () => {
         repeated.skipDelay()
         return repeated.run()
       },
-      [2000],
+      // The throttled task then waits for another second
+      [3000],
     )
   })
 
@@ -389,7 +390,8 @@ describe('TaskRepeated', () => {
         repeated.abort()
         return repeated.run()
       },
-      [0, 2000],
+      // The throttled task then waits for another second. The abort has come before the first execution
+      [3000],
     )
   })
 
@@ -960,7 +962,7 @@ describe('TaskRepeated', () => {
         repeated.abort()
         return repeated.run()
       },
-      [0, 1000],
+      [1000],
     )
     await testOverThrottled(
       () => null,
@@ -985,7 +987,7 @@ describe('TaskRepeated', () => {
         isStopped = false
         await repeated.run()
       },
-      [0, 1000],
+      [1000, 2000],
     )
   })
 
@@ -1001,7 +1003,8 @@ describe('TaskRepeated', () => {
         repeated.skipRerun()
         await run
       },
-      [0, 100],
+      // The strategy delays the second execution by 10 ms, and then the throttled task by 100 ms
+      [1000, 1110],
     )
 
     const clock = new ClockMock()

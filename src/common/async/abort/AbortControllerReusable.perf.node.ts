@@ -53,7 +53,7 @@ describe('AbortControllerReusable perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\ncount: ${count}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [26511 +/- 4048, 143970 +/- 13233, 27575 +/- 2660]
-    // gc.allocatedBytes.absoluteDiff: [32800 +/- 0, 149360 +/- 0, 15200 +/- 0]
+    // cycles.absoluteDiff: [22553 +/- 1020, 31887 +/- 988, 25153 +/- 318]
+    // gc.allocatedBytes.absoluteDiff: [32800 +/- 0, 60800 +/- 0, 15200 +/- 0]
   })
 })

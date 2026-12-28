@@ -95,22 +95,7 @@ const FILES = [
   'src/common/cache/CacheStats.*',
   'src/common/string/format/format-any/**',
   'src/common/rx/**',
-  'src/common/task/types.*',
-  'src/common/task/callRepeatStrategyDelay.*',
-  'src/common/task/createTaskRepeatedThrottled.*',
-  'src/common/task/logTaskError.*',
-  'src/common/task/mergeRepeatStrategies.*',
-  'src/common/task/repeatStrategy*',
-  'src/common/task/status.*',
-  'src/common/task/task.*',
-  'src/common/task/taskSuccessPredicateDefault.*',
-  'src/common/task/RepeatDelay.*',
-  'src/common/task/TaskBase.*',
-  'src/common/task/TaskRepeated.*',
-  'src/common/task/TaskStatusControllerBase.*',
-  'src/common/task/TaskWithRerun.*',
-  'src/common/task/TaskWrapper.*',
-  'src/common/task/-test/**',
+  'src/common/task/**',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [

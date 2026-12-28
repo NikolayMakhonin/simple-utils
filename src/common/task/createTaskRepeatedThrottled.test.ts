@@ -22,11 +22,10 @@ describe('createTaskRepeatedThrottled', () => {
         }),
       },
     )
-    async function runTwice(): Promise<void> {
-      await throttled.run()
-      await throttled.run()
-    }
-    await waitClockTimeMock(clock.time, runTwice())
-    expect(executionTimes).toEqual([0, 10 * 1000, 60 * 1000, 70 * 1000])
+    void throttled.run({ immediate: true })
+    void throttled.run()
+    await waitClockTimeMock(clock.time)
+    // The minute counts from the end of the first run
+    expect(executionTimes).toEqual([0, 10 * 1000, 70 * 1000, 80 * 1000])
   })
 })

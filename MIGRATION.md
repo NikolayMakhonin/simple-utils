@@ -119,6 +119,13 @@ Each of the functions `createTask...` returns an object with several tasks. This
 - `abort()` of `repeated` ends the repetition. In version 5 the next execution started at once. If you want to abort only the execution in progress, call `abort()` of the task `base`, which `createTaskRepeated` returns too.
 - `waitIdle()` of `throttled` also waits for the planned execution, and `waitIdle()` of `repeated` waits until the repetition ends. In version 5 they waited only for the execution in progress. If the repetition has no end, `waitIdle()` now waits until you call `abort()`. If you want to wait only for the execution in progress, call `wait()`.
 
+### `createTaskThrottled`, `createTaskRepeatedThrottled`, `TaskThrottled`
+
+This entry concerns every `TaskThrottled`. The object that the two functions return holds one too, as `throttled`. With `throttleTime: 5000`, for example, this task now calls your function 5 seconds after the last call of `run()`. So every further call within these 5 seconds puts your function off. If the last call comes while your function runs, the 5 seconds begin when your function has ended. In version 5, the first call of `run()` called your function at once, and as long as further calls came, your function was called every 5 seconds. So check two things:
+
+- If your function has to run at once, for example when the user closes the page, call `run({ immediate: true })`. Without `immediate`, a single call also waits for 5 seconds. So code after `await throttled.run()` goes on 5 seconds later than in version 5.
+- If calls can keep coming for a long time, for example while the user types, pass `throttleTimeMax` too. Without it, your function runs only after the calls have stopped. With `throttleTimeMax: 60000`, it runs at the latest a minute after the first of these calls. In version 5, this option had no effect if it was greater than `throttleTime`.
+
 ### `mergeRepeatStrategies`, `repeatStrategyRetry`
 
 If several strategies decide the same thing in different ways, the first one that you pass wins. In version 5 it was the last one. So pass the strategy that must override the others first. Strategies decide two things, and this rule applies to each of the two separately:

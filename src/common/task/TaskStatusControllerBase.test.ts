@@ -149,8 +149,7 @@ describe('TaskStatusControllerBase', () => {
       },
       () => {
         pendingRunChecks++
-        // A pending run that nothing clears, as the throttle time of TaskThrottled after this abort,
-        // limited so that the run ends also when the abort does not end it
+        // A call of run() can still wait for an execution after this abort. The limit ends the run also if the abort does not
         return pendingRunChecks < 100
       },
     )
