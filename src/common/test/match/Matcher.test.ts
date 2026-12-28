@@ -21,28 +21,54 @@ class MatcherMultiple extends Matcher<number, null | MatcherMultipleArgs> {
 }
 
 describe('Matcher', () => {
-  it('options are copied, and set changes the matcher itself', () => {
+  it('options are copied, and set gives a new matcher', () => {
     expect(new MatcherMultiple().toString()).toBe('multiple')
     expect(new MatcherMultiple(null).toString()).toBe('multiple')
     const args = { divisor: 2 }
-    const matcher = new MatcherMultiple(args)
+    const matcherEven = new MatcherMultiple(args)
     args.divisor = 3
-    expect(matcher.toString()).toBe('multiple({divisor: 2})')
-    expect(matcher.set({ offset: 1 })).toBe(matcher)
-    expect(matcher.toString()).toBe('multiple({divisor: 2, offset: 1})')
-    expect(match(3, matcher).result).toBe(true)
-    expect(match(4, matcher).result).toBe(false)
+    const matcherOdd = matcherEven.set({ offset: 1 })
+    expect(matcherEven.toString()).toBe('multiple({divisor: 2})')
+    expect(matcherOdd.toString()).toBe('multiple({divisor: 2, offset: 1})')
+    expect(match(4, matcherEven).result).toBe(true)
+    expect(match(3, matcherOdd).result).toBe(true)
+    expect(match(4, matcherOdd).result).toBe(false)
   })
 
-  it('name changes the matcher itself', () => {
+  it('name gives a new matcher', () => {
     const matcher = new MatcherMultiple({ divisor: 2 })
-    expect(matcher.name('even')).toBe(matcher)
-    expect(matcher.toString()).toBe('even')
-    matcher.name(actual => `even, got ${actual}`)
-    expect(matcher.toString(3)).toBe('even, got 3')
-    expect(matcher.toString()).toBe('even, got undefined')
-    expect(matcher.name().toString()).toBe('multiple({divisor: 2})')
-    expect(matcher.name('').toString()).toBe('multiple({divisor: 2})')
+    const matcherNamed = matcher.name('even')
+    expect(matcherNamed.toString()).toBe('even')
+    expect(matcher.toString()).toBe('multiple({divisor: 2})')
+    const matcherWithValue = matcherNamed.name(actual => `even, got ${actual}`)
+    expect(matcherWithValue.toString(3)).toBe('even, got 3')
+    expect(matcherWithValue.toString()).toBe('even, got undefined')
+    expect(matcherNamed.name().toString()).toBe('multiple({divisor: 2})')
+    expect(matcherNamed.name('').toString()).toBe('multiple({divisor: 2})')
+    expect(matcherNamed.toString()).toBe('even')
+  })
+
+  it('a new matcher has the class and the fields of the given one', () => {
+    class MatcherList extends Matcher<number> {
+      private readonly _values: number[]
+
+      constructor(...values: number[]) {
+        super()
+        this._values = values
+      }
+
+      override match(actual: number) {
+        return this._values.includes(actual)
+      }
+
+      protected override nameDefault() {
+        return 'list'
+      }
+    }
+    const matcher = new MatcherList(1, 2).name('few')
+    expect(matcher).toBeInstanceOf(MatcherList)
+    expect(match(2, matcher).result).toBe(true)
+    expect(match(3, matcher).result).toBe(false)
   })
 
   it('the type of a matcher fits a value of a wider type', () => {

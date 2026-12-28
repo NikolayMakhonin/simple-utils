@@ -705,6 +705,17 @@ describe('matchRef', () => {
     expect(match({ value: 1, next: { value: 'a' } }, ref).result).toBe(false)
   })
 
+  it('under another name, it has the same expected value, whenever this is set', () => {
+    const ref = matchRef<unknown>()
+    const refNamed = ref.name('Tree')
+    expect(refNamed.toString()).toBe('Tree')
+    expect(() => match(1, refNamed)).toThrow('expected is not set')
+    ref.expected = 1
+    expect(match(1, refNamed).result).toBe(true)
+    refNamed.expected = 2
+    expect(ref.expected).toBe(2)
+  })
+
   it('without expected, match and a read of it throw', () => {
     const ref = matchRef()
     expect(() => match(undefined, ref)).toThrow('expected is not set')

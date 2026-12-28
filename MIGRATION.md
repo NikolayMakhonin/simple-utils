@@ -336,9 +336,23 @@ If you call `match` yourself, version 5 returned `result: null` and the error in
 
 `check` no longer writes its report to the console. The report is the message of the error that `check` throws. If your code catches this error, print its message yourself.
 
+### The methods `name` and `set` of matchers
+
+These methods, for example of `matchInt()`, now return a new matcher. The matcher on which you call them stays as it is. In version 5 they changed this matcher and returned it. So a call whose result you do not use has no effect any more:
+
+```ts
+const matcher = matchInt()
+matcher.set({ min: 1 })
+check(0)(matcher) // Passes now. In version 5 it threw an error
+```
+
+Use the matcher that the method returns, for example `const matcher = matchInt().set({ min: 1 })`. If you already use the result of each call, as in `matchInt().name('Id')`, you have nothing to change.
+
 ### `Matcher`
 
 This concerns only a class of your own that extends `Matcher`. If a matcher is created without options, `this._args` is now an empty object. In version 5 it was `undefined`. So check the option itself, for example `this._args.pattern == null` in place of `this._args == null`.
+
+If your class has a private field with `#`, the new matcher that `name` or `set` returns does not have this field. So your class throws a `TypeError` when it reads the field there. Use a normal field instead, for example with `private`.
 
 ### `matchNumber`, `matchRange`, `matchRangeDate`, `matchOr`, `matchOrPipe`, `matchUuid`
 

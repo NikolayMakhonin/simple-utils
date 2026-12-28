@@ -13,7 +13,8 @@ export type MatcherArgs<T> = {
 
 /**
  * Stands for all values that fulfill a condition, such as all integers, while a plain expected value stands only for
- * itself. The functions match and check take both. Extend this class for a condition of your own
+ * itself. The functions match and check take both. Extend this class for a condition of your own. Your class must not have
+ * `#` fields, because the methods set and name copy the fields of a matcher, and they cannot copy these
  */
 export abstract class Matcher<
   Actual,
@@ -27,16 +28,29 @@ export abstract class Matcher<
     this._args = { ...args } as NonNullable<Args>
   }
 
-  /** Changes options of this matcher itself, and returns it */
+  /** Gives a new matcher with changed options. This matcher stays as it is */
   set(args: Partial<Args>): this {
-    this._args = { ...this._args, ...args }
-    return this
+    return this._copyWithArgs({ ...this._args, ...args })
   }
 
-  /** Changes the name of this matcher itself, and returns it. Without an argument, it gets its default name back */
+  /**
+   * Gives a new matcher with another name. Without an argument, the new matcher has its default name. This matcher stays
+   * as it is
+   */
   name(name?: MatcherArgsName<Actual>): this {
-    this._args = { ...this._args, name }
-    return this
+    return this._copyWithArgs({ ...this._args, name })
+  }
+
+  private _copyWithArgs(args: NonNullable<Args>): this {
+    // The constructor cannot create the copy, because in a class of your own it can take other parameters
+    const matcher = Object.create(Object.getPrototypeOf(this) as object) as this
+    for (const key in this) {
+      if (Object.prototype.hasOwnProperty.call(this, key)) {
+        matcher[key] = this[key]
+      }
+    }
+    matcher._args = args
+    return matcher
   }
 
   /**
