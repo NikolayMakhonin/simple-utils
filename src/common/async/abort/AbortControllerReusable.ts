@@ -4,67 +4,79 @@ import {
   type IAbortSignalFast,
   type IUnsubscribe,
 } from '@flemist/abort-controller-fast'
+import { EMPTY_FUNC } from 'src/common/constants'
+import { type IObservable, Subject } from 'src/common/rx'
 import { combineAbortSignals } from './combineAbortSignals'
-import { type IObservable, type ISubject, Subject } from 'src/common/rx'
+
+type Reason = IAbortSignalFast['reason']
 
 export type AbortControllerReusableOptions = {
-  /** Global abort signal */
+  /**
+   * When it aborts, `signal` aborts with the same reason. This abort is final: no new signal follows, and the method abort
+   * does nothing any more
+   */
   abortSignal?: null | IAbortSignalFast
 }
 
 /**
- * Reusable abort controller that creates a new abort signal after each abort
+ * Like an AbortController, but it can abort again and again. Each call of abort aborts the present signal and puts a new
+ * one in its place. So work that starts later can take the new signal
  */
 export class AbortControllerReusable
-  implements IAbortControllerFast, IObservable<any>
+  implements IAbortControllerFast, IObservable<Reason>
 {
-  readonly #options: null | AbortControllerReusableOptions
-  // A listener can abort again during the notification of an abort.
-  // The Subject cannot deliver the notification of that abort inside the one in progress.
-  // With false it skips that notification, while its default action, a throw, would make that abort() throw
-  readonly #events: ISubject<any> = new Subject({
-    actionOnCircular: false,
-  })
-  #abortController: IAbortControllerFast = null!
-  #abortSignal: IAbortSignalFast = null!
+  readonly #outerSignal: IAbortSignalFast | null | undefined
+  // A callback of subscribe can call abort again. With `false`, no callback is called for this inner abort. By default, the
+  // inner call of abort would throw
+  readonly #aborts = new Subject<Reason>({ actionOnCircular: false })
+  // One function for all signals, so that an abort does not have to create one
+  readonly #onAbort = (reason: Reason): void => {
+    void this.#aborts.emit(reason)
+  }
+  #abortController!: IAbortControllerFast
+  #signal!: IAbortSignalFast
 
   constructor(options?: null | AbortControllerReusableOptions) {
-    this.#options = options ?? null
-    this.resetAbortController()
+    this.#outerSignal = options?.abortSignal
+    this.#renew()
   }
 
-  private resetAbortController(): void {
+  /** Puts a new controller and its signal in the place of the present ones */
+  #renew(): void {
     this.#abortController = new AbortControllerFast()
-    this.#abortSignal = combineAbortSignals(
-      this.#abortController.signal,
-      this.#options?.abortSignal,
-    )
-    this.#abortSignal.subscribe(reason => {
-      this.#events.emit(reason)
-    })
+    const { signal } = this.#abortController
+    // The function combineAbortSignals also accepts a missing signal, but then an abort took 4 times as long in Node.js 22
+    this.#signal = this.#outerSignal
+      ? combineAbortSignals(signal, this.#outerSignal)
+      : signal
+    this.#signal.subscribe(this.#onAbort)
   }
 
-  abort(reason?: any): void {
-    if (this.#options?.abortSignal?.aborted) {
+  abort(reason?: Reason): void {
+    if (this.#outerSignal?.aborted) {
       return
     }
     const abortController = this.#abortController
-    this.resetAbortController()
+    // Before the abort, so that a callback of the old signal already finds the new one
+    this.#renew()
     abortController.abort(reason)
   }
 
   get signal(): IAbortSignalFast {
-    return this.#abortSignal
+    return this.#signal
   }
 
   /**
-   * Calls callback with the reason of each abort, and at once when signal is aborted already.
-   * An abort that a listener makes during the notification of another abort gets no notification
+   * Calls `callback` with the reason of each abort, until the returned function is called. If the option `abortSignal` has
+   * aborted already, it calls `callback` at once.
+   * A callback can call abort itself. This inner abort also aborts the present signal, but no callback is called for it
    */
-  subscribe(callback: (reason: any) => void): IUnsubscribe {
-    if (this.#abortSignal.aborted) {
-      callback(this.#abortSignal.reason)
+  subscribe(callback: (reason: Reason) => void): IUnsubscribe {
+    if (this.#signal.aborted) {
+      // Only an abort of the outer signal leaves the present signal aborted, and no other abort can follow it
+      callback(this.#signal.reason)
+      return EMPTY_FUNC
     }
-    return this.#events.subscribe(callback)
+    return this.#aborts.subscribe(callback)
   }
 }

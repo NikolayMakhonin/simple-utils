@@ -5,6 +5,6 @@ describe('SubjectWithId', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./SubjectWithId.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(570)
+    ).toBeLessThanOrEqual(573)
   })
 })

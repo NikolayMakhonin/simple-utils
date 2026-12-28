@@ -1,8 +1,73 @@
-import { describe, it, expect } from 'vitest'
-import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
+import {
+  AbortControllerFast,
+  AbortError,
+  type IAbortSignalFast,
+} from '@flemist/abort-controller-fast'
+import { describe, expect, it } from 'vitest'
+import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
 import { AbortControllerReusable } from './AbortControllerReusable'
 
 describe('AbortControllerReusable', () => {
+  it('abort aborts the present signal and puts a new one in its place', () => {
+    const abortController = new AbortControllerReusable()
+    const signalFirst = abortController.signal
+    const signalsSeen: IAbortSignalFast[] = []
+    signalFirst.subscribe(() => {
+      signalsSeen.push(abortController.signal)
+    })
+    abortController.abort('first')
+    const signalSecond = abortController.signal
+    expect(signalFirst.reason).toBe('first')
+    expect(signalSecond.aborted).toBe(false)
+    expect(signalsSeen).toEqual([signalSecond])
+    abortController.abort()
+    expect(signalSecond.reason).toBeInstanceOf(AbortError)
+    expect(signalFirst.reason).toBe('first')
+  })
+
+  it('subscribe calls back for each abort until the returned function is called', () => {
+    const abortController = new AbortControllerReusable()
+    const reasons: unknown[] = []
+    const unsubscribe = abortController.subscribe(reason => {
+      reasons.push(reason)
+    })
+    abortController.abort('first')
+    abortController.abort('second')
+    unsubscribe()
+    abortController.abort('third')
+    expect(reasons).toEqual(['first', 'second'])
+  })
+
+  it('an abort of the option abortSignal is final', () => {
+    const outer = new AbortControllerFast()
+    const options = { abortSignal: outer.signal }
+    const abortController = new AbortControllerReusable(options)
+    const reasons: unknown[] = []
+    function callback(reason: unknown) {
+      reasons.push(reason)
+    }
+    abortController.subscribe(callback)
+    abortController.abort('own')
+    outer.abort('outer')
+    const { signal } = abortController
+    abortController.abort('late')
+    expect(abortController.signal).toBe(signal)
+    expect(signal.reason).toBe('outer')
+    expect(reasons).toEqual(['own', 'outer'])
+    abortController.subscribe(callback)()
+    expect(reasons).toEqual(['own', 'outer', 'outer'])
+    expect(new AbortControllerReusable(options).signal.reason).toBe('outer')
+  })
+
+  it('holds one subscription on the option abortSignal, also after many aborts', () => {
+    const abortSignal = new AbortSignalMock()
+    const abortController = new AbortControllerReusable({ abortSignal })
+    for (let i = 0; i < 3; i++) {
+      abortController.abort()
+    }
+    expect(abortSignal.subscriptionCount).toBe(1)
+  })
+
   it('a listener that aborts during the notification of an abort aborts the next signal without an error', () => {
     const abortController = new AbortControllerReusable()
     const reasons: unknown[] = []

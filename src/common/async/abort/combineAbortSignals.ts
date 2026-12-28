@@ -79,9 +79,9 @@ export class AbortSignalCombined implements IAbortSignalFast {
   #subscribeAll(callbacks: Set<AbortCallback<this>>): void {
     const onAbort = () => {
       this.#unsubscribeAll()
-      callbacks.forEach(callback => {
+      for (const callback of callbacks) {
         callback.call(this, this.reason)
-      })
+      }
       // Frees what the callbacks hold, because an aborted signal can live long
       callbacks.clear()
     }

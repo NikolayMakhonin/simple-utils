@@ -24,7 +24,7 @@ import {
 } from '../types'
 import { type IWorkerClient, WorkerClient } from '../WorkerClient'
 import { type Listener, Subject } from 'src/common/rx'
-import { emitHandlingErrors } from './emitHandlingErrors'
+import { emitHandlingErrors } from 'src/common/rx/emitHandlingErrors'
 import type { PromiseOrValue, Unsubscribe } from 'src/common/types'
 
 export type CreateWorkerFunctionClientOptions = {

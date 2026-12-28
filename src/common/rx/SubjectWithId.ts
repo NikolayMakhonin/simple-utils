@@ -57,9 +57,9 @@ export class SubjectWithId<Id, T = void> implements ISubjectWithId<Id, T> {
   }
 
   forEach(callback: (emitter: IEmitter<T>, id: Id) => void): void {
-    for (const [id, subject] of this.#subjects) {
+    this.#subjects.forEach((subject, id) => {
       callback(subject, id)
-    }
+    })
   }
 
   observable(id: Id): IObservable<T> {

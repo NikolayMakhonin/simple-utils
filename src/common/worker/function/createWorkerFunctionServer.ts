@@ -19,7 +19,7 @@ import {
 import { serializeError } from '../helpers'
 import { WorkerServer, WorkerServerStatus } from '../WorkerServer'
 import { Subject } from 'src/common/rx'
-import { emitHandlingErrors } from './emitHandlingErrors'
+import { emitHandlingErrors } from 'src/common/rx/emitHandlingErrors'
 
 export type CreateWorkerFunctionServerOptions<
   Input,

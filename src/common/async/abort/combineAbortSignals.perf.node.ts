@@ -89,7 +89,7 @@ describe('combineAbortSignals perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\nabortsCount: ${abortsCount}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [6591 +/- 1074, 89183 +/- 3372, 18445 +/- 625, 109834 +/- 4238, 1035 +/- 39]
-    // gc.allocatedBytes.absoluteDiff: [28000 +/- 0, 116800 +/- 0, 21888 +/- 0, 161600 +/- 0, 0 +/- 0]
+    // cycles.absoluteDiff: [6863 +/- 319, 89555 +/- 2666, 18461 +/- 386, 106840 +/- 3750, 1026 +/- 0]
+    // gc.allocatedBytes.absoluteDiff: [28000 +/- 0, 116800 +/- 0, 21888 +/- 0, 156000 +/- 0, 0 +/- 0]
   })
 })
