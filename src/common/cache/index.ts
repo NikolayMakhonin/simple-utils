@@ -1,4 +1,5 @@
 export * from './types'
+export * from './CacheOptions'
 export * from './Cache'
 export * from './MemoryStorage'
 export * from './getJsonKey'

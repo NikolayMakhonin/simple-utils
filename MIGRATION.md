@@ -489,6 +489,12 @@ loadGlobs({
 })
 ```
 
+### `Cache`
+
+If the function that you pass to `getOrCreate` returns `null`, the cache now keeps this `null`. Later calls with the same input return it and do not call the function again. In version 5 the function was called every time. This concerns only a cache without a `converterValue`, for example one with a `MemoryStorage`. A cache with `createFileCacheOptions` kept `null` in version 5 too.
+
+If `null` means in your code that there is no value yet, throw an error instead. A cache without `storages.error` does not keep the error, so the next call calls the function again.
+
 ### `FileStorage`, `FileStatStorage`
 
 They throw for a key whose file would lie outside of `dir`, for example if `converterSubPath` gives the path `../file` for the key. Version 5 read, wrote, and deleted such files. If you need them, choose a `dir` that contains all files.

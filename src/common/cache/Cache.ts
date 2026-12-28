@@ -1,94 +1,34 @@
-import type { PromiseLikeOrValue } from 'src/common/types/common'
-import type {
-  CacheStat,
-  ICache,
-  ICacheStats,
-  IStorage,
-  IStorageDb,
-} from './types'
-import type { ConverterAsync, ConvertToAsync } from 'src/common/converter'
-import { type IClock, clockReal } from 'src/common/time/clock'
-import {
-  type ILockerWithId,
-  LockerWithId,
-  promiseAllWait,
-} from 'src/common/async'
-import type { NumberRange } from 'src/common/types'
+import { Locker, LockerWithId } from 'src/common/async/Locker'
+import { promiseAllWait } from 'src/common/async/promise/promiseAllWait'
+import { clockReal, type IClock } from 'src/common/time/clock'
+import type { NumberRange, PromiseLikeOrValue } from 'src/common/types/common'
+import type { CacheOptions } from './CacheOptions'
 import { CacheStats } from './CacheStats'
-import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
+import { type Kept, readStored, warnNotStored } from './helpers'
+import type { CacheStat, ICache, ICacheStats } from './types'
 
-export type CacheStorages<Key, Value, Error, Stat> = {
-  value: IStorage<Key, Value>
-  error?: null | IStorage<Key, Error>
-  stat: IStorageDb<Key, Stat>
-}
-
-export type CacheOptions<
-  Input,
-  Value,
-  Error,
-  Stat extends CacheStat,
-  Key = Input,
-  ValueStored = Value,
-  ErrorStored = Error,
-  StatStored = Stat,
-> = {
-  converterInput?: null | ConvertToAsync<Input, Key>
-  converterValue?: null | ConverterAsync<Value, ValueStored>
-  converterError?: null | ConverterAsync<Error, ErrorStored>
-  converterStat?: null | ConverterAsync<Stat, StatStored>
-  storages: CacheStorages<Key, ValueStored, ErrorStored, StatStored>
-  /**
-   * When an added value brings the size of the cache above totalSize[1],
-   * the cache evicts its least recently used values until the size is at most totalSize[1],
-   * and then evicts each further value whose removal leaves the size above totalSize[0].
-   * It keeps the values whose keys are in use, so while many values are in use,
-   * or several values are added at the same time, the size can go above totalSize[1].
-   * A single value larger than totalSize[1] throws an error
-   */
-  totalSize?: null | NumberRange
-  getSize: {
-    value: (value: ValueStored) => number
-    error: (error: ErrorStored) => number
-    stat: () => number
-  }
-  isExpired?: null | ((stat: Stat) => boolean)
-  clock?: null | IClock
-}
-
-/** Compare function for LRU eviction strategy */
-function compareLru<Key, Stat extends CacheStat>(
-  a: [Key, Stat],
-  b: [Key, Stat],
-): -1 | 0 | 1 {
-  if (a[1].dateUsed !== b[1].dateUsed) {
-    return a[1].dateUsed < b[1].dateUsed ? -1 : 1
-  }
-  if (a[1].size !== b[1].size) {
-    return a[1].size < b[1].size ? -1 : 1
-  }
-  if (a[1].dateModified !== b[1].dateModified) {
-    return a[1].dateModified < b[1].dateModified ? -1 : 1
-  }
-  if (a[0] !== b[0]) {
-    return a[0] < b[0] ? -1 : 1
-  }
-  return 0
-}
-
+/**
+ * A cache that keeps its values in storages of your choice, for example in memory or in files.
+ * Calls with the same key run one after another. So if several calls of getOrCreate come at the same time, the later ones
+ * get the value that the func of the first one has given. For the same reason, func must never wait for a call of the
+ * cache with its own key. That call waits for the end of func, so neither of them would ever end.
+ * If a storage fails to keep a new value, getOrCreate throws the error of the storage. If it fails to keep an error of
+ * func or the date of use, the caller gets the right error or value all the same, and the console gets a warning.
+ * Without a converter, the value undefined is not kept, because a storage gives undefined for a key that it does not have
+ */
 export class Cache<
   Input,
   Value,
-  Error,
-  Key,
-  ValueStored,
-  ErrorStored,
-  StatStored,
+  FuncError = unknown,
+  Key = Input,
+  ValueStored = Value,
+  ErrorStored = FuncError,
+  StatStored = CacheStat,
 > implements ICache<Input, Value> {
   readonly #options: CacheOptions<
     Input,
     Value,
-    Error,
+    FuncError,
     CacheStat,
     Key,
     ValueStored,
@@ -96,14 +36,15 @@ export class Cache<
     StatStored
   >
   readonly #clock: IClock
-  readonly #locker: ILockerWithId<Key>
+  readonly #locker = new LockerWithId<Key>()
+  readonly #evictionLocker = new Locker()
   readonly #stats: ICacheStats<Key, CacheStat>
 
   constructor(
     options: CacheOptions<
       Input,
       Value,
-      Error,
+      FuncError,
       CacheStat,
       Key,
       ValueStored,
@@ -111,8 +52,8 @@ export class Cache<
       StatStored
     >,
   ) {
-    const totalSize = options.totalSize
-    // The negated comparison also rejects NaN, with which freeUpSpace would never evict
+    const { totalSize } = options
+    // The negated comparison also rejects NaN, with which the cache would never evict anything
     if (
       totalSize != null &&
       !(totalSize[0] >= 0 && totalSize[0] <= totalSize[1])
@@ -124,301 +65,206 @@ export class Cache<
     }
     this.#options = options
     this.#clock = options.clock ?? clockReal
-    this.#locker = new LockerWithId()
     this.#stats = new CacheStats({
       storage: options.storages.stat,
       converter: options.converterStat,
     })
   }
 
-  private async freeUpSpace(
-    currentKey: Key,
-    sizeOld: number | null | undefined,
-    sizeNew: number,
-  ): Promise<void> {
-    if (this.#options.totalSize == null) {
-      return
-    }
-
-    const totalSizeMin = this.#options.totalSize[0]
-    const totalSizeMax = this.#options.totalSize[1]
-
-    // The negated comparison also rejects NaN, which would turn the total size
-    // of the stats into NaN for good, so that the cache would never evict again
-    if (!(sizeNew >= 0)) {
-      throw new Error(
-        `[Cache][freeUpSpace] value size (${sizeNew}) should be a number >= 0`,
-      )
-    }
-    if (sizeNew > totalSizeMax) {
-      throw new Error(
-        `[Cache][freeUpSpace] value size (${sizeNew}) exceeds maximum total size (${totalSizeMax})`,
-      )
-    }
-
-    let totalSize = await this.#stats.getTotalSize()
-    totalSize += sizeNew - (sizeOld ?? 0)
-
-    if (totalSize <= totalSizeMax) {
-      return
-    }
-
-    const promises: PromiseLike<void>[] = []
-
-    const stats = await this.#stats.getEntries()
-    const statsArray = Array.from(stats.entries())
-    statsArray.sort(compareLru)
-
-    for (let i = 0, len = statsArray.length; i < len; i++) {
-      const [key, stat] = statsArray[i]
-      // Skip the current key: its space contribution is already accounted for
-      if (key === currentKey) {
-        continue
-      }
-
-      // A key with a running or a waiting operation is needed right now, so it is kept
-      const hasQueued = this.#locker.hasQueued(key)
-      if (hasQueued) {
-        continue
-      }
-
-      const totalSizeDelta = -stat.size
-      if (
-        totalSize > totalSizeMax ||
-        totalSize + totalSizeDelta > totalSizeMin
-      ) {
-        promises.push(
-          this.#locker.lock(key, async () => {
-            await promiseAllWait([
-              this.#options.storages.value.delete(key),
-              this.#options.storages.error?.delete(key),
-            ])
-            return this.#stats.set(key, null)
-          }),
-        )
-        totalSize += totalSizeDelta
-      }
-    }
-
-    await promiseAllWait(promises)
-  }
-
-  /**
-   * Converts the stored value or error back with converter.from.
-   * Returns null when the conversion throws (a corrupted file, an old data format, etc).
-   * The result is wrapped in an object, because the result itself can be null
-   */
-  private async readStored<Result, Stored>(
-    key: Key,
-    converter: null | undefined | ConverterAsync<Result, Stored>,
-    stored: Stored,
-  ): Promise<{ result: Result } | null> {
-    try {
-      return {
-        result: converter
-          ? await converter.from(stored)
-          : (stored as unknown as Result),
-      }
-    } catch (error) {
-      console.warn(
-        `[Cache][readStored] converter.from failed` +
-          ` for stored data of key (${String(key)})`,
-        error,
-      )
-      return null
-    }
-  }
-
   async getOrCreate<T extends Value>(
     input: Input,
     func: (input: Input) => PromiseLikeOrValue<T>,
   ): Promise<T> {
-    const key = this.#options.converterInput
-      ? await this.#options.converterInput(input)
+    const { converterInput } = this.#options
+    // With a wait also for an input that is the key itself, a call with a kept value in memory took 6% longer
+    const key = converterInput
+      ? await converterInput(input)
       : (input as unknown as Key)
 
     return this.#locker.lock(key, async () => {
-      let statOld = await this.#stats.get(key)
+      const statOld = await this.#stats.get(key)
 
-      if (
-        statOld == null ||
-        (this.#options.isExpired != null && this.#options.isExpired(statOld))
-      ) {
-        // Expired
-        await promiseAllWait([
-          this.#options.storages.value.delete(key),
-          this.#options.storages.error?.delete(key),
-          this.#stats.set(key, null),
-        ])
-        statOld = null
-      } else {
-        // When readStored returns null, func below recalculates the value
-        // and replaces the unreadable data. Without the recalculation,
-        // every call for this key would fail on the same data
-        if (!statOld.hasError) {
-          const storedValue = await this.#options.storages.value.get(key)
-          if (storedValue != null) {
-            const read = await this.readStored(
-              key,
-              this.#options.converterValue,
-              storedValue,
-            )
-            if (read != null) {
-              await this.#stats.set(key, {
-                ...statOld,
-                dateUsed: this.#clock.date.value(),
-              })
-              return read.result as T
-            }
+      if (statOld != null && !this.#options.isExpired?.(statOld)) {
+        const kept = await this.#read(key, statOld)
+        if (kept != null) {
+          const dateUsed = this.#clock.date.value()
+          try {
+            await this.#stats.set(key, { ...statOld, dateUsed })
+          } catch (error) {
+            warnNotStored(key, 'the date of use', error)
           }
-        } else {
-          const storedError = await this.#options.storages.error?.get(key)
-          if (storedError != null) {
-            const read = await this.readStored(
-              key,
-              this.#options.converterError,
-              storedError,
-            )
-            if (read != null) {
-              await this.#stats.set(key, {
-                ...statOld,
-                dateUsed: this.#clock.date.value(),
-              })
-              throw read.result
-            }
+          if (statOld.hasError) {
+            throw kept.result
           }
+          return kept.result as T
         }
       }
 
-      let value: T = null!
-      let funcError: any = null
-      let funcThrew = false
+      let value: T
       try {
         value = await func(input)
       } catch (error) {
-        funcError = error
-        funcThrew = true
-      }
-
-      if (funcThrew) {
         try {
-          await this.storeError(key, statOld?.size, funcError)
-        } catch (error) {
-          // The error of func is the result of this call.
-          // A failure to store that error must not take its place
-          console.warn(
-            '[Cache][getOrCreate] storing the error of func failed' +
-              ` for key (${String(key)})`,
-            error,
-          )
+          await this.#keepError(key, error as FuncError, statOld)
+        } catch (errorStorage) {
+          warnNotStored(key, 'the error of func', errorStorage)
         }
-        throw funcError
+        throw error
       }
 
-      const storedValue = this.#options.converterValue
-        ? await this.#options.converterValue.to(value)
-        : (value as unknown as ValueStored)
-      const size =
-        this.#options.getSize.value(storedValue) + this.#options.getSize.stat()
-      await this.freeUpSpace(key, statOld?.size, size)
-      await promiseAllWait([
-        this.#options.storages.value.set(key, storedValue),
-        this.#options.storages.error?.delete(key),
-      ])
-      const date = this.#clock.date.value()
-      const statNew: CacheStat = {
-        dateModified: date,
-        dateUsed: date,
-        size,
-      }
-      await this.#stats.set(key, statNew)
+      await this.#keepValue(key, value, statOld)
       return value
     })
   }
 
+  async delete(input: Input): Promise<void> {
+    const { converterInput } = this.#options
+    const key = converterInput
+      ? await converterInput(input)
+      : (input as unknown as Key)
+    return this.#locker.lock(key, () => this.#remove(key))
+  }
+
   /**
-   * Stores the error of func as the cached result of the key.
-   * When the cache keeps no errors, deletes the value and the stat of the key,
-   * so that the next call for the key runs func again
+   * Removes all values and errors that the cache keeps at the time of the call. A call of getOrCreate that is still
+   * running then can add its value after that
    */
-  private async storeError(
+  async clear(): Promise<void> {
+    const { value, error, stat } = this.#options.storages
+    const [keysValue, keysError, keysStat] = await Promise.all([
+      value.getKeys(),
+      error?.getKeys(),
+      stat.getKeys(),
+    ])
+    const keys = new Set([...keysValue, ...(keysError ?? []), ...keysStat])
+    await promiseAllWait(
+      Array.from(keys, key => this.#locker.lock(key, () => this.#remove(key))),
+    )
+  }
+
+  /** Gives the value or the error to which the stat belongs, or null if the cache cannot read it */
+  #read(key: Key, { hasError }: CacheStat): Promise<Kept | null> {
+    const { storages, converterValue, converterError } = this.#options
+    return hasError
+      ? readStored(key, storages.error, converterError)
+      : readStored(key, storages.value, converterValue)
+  }
+
+  /** Keeps a new value of func in place of what the cache keeps for the key */
+  async #keepValue(
     key: Key,
-    sizeOld: number | null | undefined,
-    funcError: Error,
+    value: Value,
+    statOld: CacheStat | null,
   ): Promise<void> {
-    if (this.#options.storages.error == null) {
-      await promiseAllWait([
-        this.#options.storages.value.delete(key),
-        this.#stats.set(key, null),
-      ])
+    const { storages, converterValue, getSize } = this.#options
+    const stored = converterValue
+      ? await converterValue.to(value)
+      : (value as unknown as ValueStored)
+    const size = getSize.value(stored) + getSize.stat()
+    await this.#freeUpSpace(size, statOld)
+    await promiseAllWait([
+      storages.value.set(key, stored),
+      storages.error?.delete(key),
+    ])
+    await this.#keepStat(key, size)
+  }
+
+  /** Like #keepValue, but for an error of func. If the cache has no storage for errors, it keeps nothing for the key */
+  async #keepError(
+    key: Key,
+    error: FuncError,
+    statOld: CacheStat | null,
+  ): Promise<void> {
+    const { storages, converterError, getSize } = this.#options
+    if (storages.error == null) {
+      await this.#remove(key)
       return
     }
-    const storedError = this.#options.converterError
-      ? await this.#options.converterError.to(funcError)
-      : (funcError as unknown as ErrorStored)
-    const size =
-      this.#options.getSize.error(storedError) + this.#options.getSize.stat()
-    await this.freeUpSpace(key, sizeOld, size)
+    const stored = converterError
+      ? await converterError.to(error)
+      : (error as unknown as ErrorStored)
+    const size = getSize.error(stored) + getSize.stat()
+    await this.#freeUpSpace(size, statOld)
     await promiseAllWait([
-      this.#options.storages.error.set(key, storedError),
-      this.#options.storages.value.delete(key),
+      storages.error.set(key, stored),
+      storages.value.delete(key),
     ])
+    await this.#keepStat(key, size, true)
+  }
+
+  /** Keeps the stat of a new value or error */
+  async #keepStat(key: Key, size: number, hasError?: boolean): Promise<void> {
     const date = this.#clock.date.value()
-    const statNew: CacheStat = {
+    await this.#stats.set(key, {
       dateModified: date,
       dateUsed: date,
       size,
-      hasError: true,
+      hasError,
+    })
+  }
+
+  /** Removes the value or the error that the cache keeps for the key, with its stat */
+  async #remove(key: Key): Promise<void> {
+    const { value, error } = this.#options.storages
+    await promiseAllWait([value.delete(key), error?.delete(key)])
+    // The stat goes last. As long as it is there, the size of the value counts. So after a failed deletion, a later
+    // eviction tries it again
+    await this.#stats.set(key, null)
+  }
+
+  /** Makes room for a new value or error of a key, whose old stat is statOld. Throws if it is larger than totalSize[1] */
+  async #freeUpSpace(
+    sizeNew: number,
+    statOld: CacheStat | null,
+  ): Promise<void> {
+    const { totalSize } = this.#options
+    if (totalSize == null) {
+      return
     }
-    await this.#stats.set(key, statNew)
+    // The negated comparison also rejects NaN. With NaN, the total size would stay NaN, and nothing would be evicted again
+    if (!(sizeNew >= 0 && sizeNew <= totalSize[1])) {
+      throw new Error(
+        `[Cache] size (${sizeNew}) of a value or an error should be from 0 to totalSize[1] (${totalSize[1]})`,
+      )
+    }
+    // One eviction at a time. During an eviction, the total size still contains what it is removing. If the next one
+    // started then, it would remove as much once more, and ten additions at the same time could empty the cache
+    await this.#evictionLocker.lock(() =>
+      this.#evict(totalSize, sizeNew - (statOld?.size ?? 0)),
+    )
   }
 
-  async delete(input: Input): Promise<void> {
-    const key = this.#options.converterInput
-      ? await this.#options.converterInput(input)
-      : (input as unknown as Key)
-    return this.#locker.lock(key, async () => {
-      await promiseAllWait([
-        this.#options.storages.value.delete(key),
-        this.#options.storages.error?.delete(key),
-        this.#stats.set(key, null),
-      ])
-    })
-  }
-
-  /**
-   * Deletes all cache entries at this moment.
-   * But does not prevent new entries from being added during the clearing process
-   */
-  async clear(): Promise<void> {
-    const [keysValue, keysError, keysStat] = await Promise.all([
-      this.#options.storages.value.getKeys(),
-      this.#options.storages.error?.getKeys(),
-      this.#options.storages.stat.getKeys(),
-    ])
-    const keys = new Set([...keysValue, ...(keysError ?? []), ...keysStat])
-    const promises: Promise<void>[] = []
-    keys.forEach(key => {
-      const promiseOrValue = this.#locker.lock(key, async () => {
-        const innerPromises: PromiseLike<void>[] = []
-        const valueDeleteResult = this.#options.storages.value.delete(key)
-        if (isPromiseLike(valueDeleteResult)) {
-          innerPromises.push(valueDeleteResult)
-        }
-        const errorDeleteResult = this.#options.storages.error?.delete(key)
-        if (isPromiseLike(errorDeleteResult)) {
-          innerPromises.push(errorDeleteResult)
-        }
-        const statSetResult = this.#stats.set(key, null)
-        if (isPromiseLike(statSetResult)) {
-          innerPromises.push(statSetResult)
-        }
-        await promiseAllWait(innerPromises)
-      })
-      if (isPromiseLike(promiseOrValue)) {
-        promises.push(promiseOrValue)
+  /** Evicts as totalSize says, if the total size will be too large with sizeAdded, which is about to be added */
+  async #evict(
+    [totalSizeMin, totalSizeMax]: NumberRange,
+    sizeAdded: number,
+  ): Promise<void> {
+    let totalSize = (await this.#stats.getTotalSize()) + sizeAdded
+    if (totalSize <= totalSizeMax) {
+      return
+    }
+    const entries = Array.from(await this.#stats.getEntries())
+    entries.sort(compareDateUsed)
+    const evictions: Promise<void>[] = []
+    for (let i = 0, len = entries.length; i < len; i++) {
+      const [key, { size }] = entries[i]
+      if (
+        // A key with a running or a waiting operation is needed right now. The key of the new value or error is one of them
+        !this.#locker.hasQueued(key) &&
+        (totalSize > totalSizeMax || totalSize - size > totalSizeMin)
+      ) {
+        evictions.push(this.#locker.lock(key, () => this.#remove(key)))
+        totalSize -= size
       }
-    })
-    await promiseAllWait(promises)
+    }
+    await promiseAllWait(evictions)
   }
+}
+
+/** The least recently used entry comes first */
+function compareDateUsed(
+  [, a]: [unknown, CacheStat],
+  [, b]: [unknown, CacheStat],
+): number {
+  return a.dateUsed < b.dateUsed ? -1 : a.dateUsed > b.dateUsed ? 1 : 0
 }

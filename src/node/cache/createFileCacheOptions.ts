@@ -6,11 +6,11 @@ import {
 } from 'src/common/converter'
 import { getHashKey } from 'src/common/cache/getHashKey'
 import { FileStorage } from './FileStorage'
-import type { CacheOptions } from 'src/common/cache/Cache'
+import type { CacheOptions } from 'src/common/cache/CacheOptions'
 import { createConverterSubPath } from './createConverterSubPath'
 import { FileStatStorage } from './FileStatStorage'
 import type { CacheStat, NumberRange } from '../../common'
-import type { CompressGzipOptions } from 'src/common/gzip/compressGzip'
+import type { CompressGzipOptions } from 'src/common/gzip/compressGzipSync'
 
 export function createFileCacheOptions<Input, Value>(options: {
   dir: string
