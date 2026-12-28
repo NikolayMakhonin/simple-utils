@@ -1,12 +1,14 @@
-import type { MatcherResult } from '../types'
 import { Matcher } from '../Matcher'
+import type { MatcherResult } from '../types'
 
+/** Matches no value */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- With unknown, matchOptional(matchNever()) would be of the type unknown, which fits no property
 export class MatcherNever extends Matcher<any> {
-  match(): MatcherResult {
+  override match(): MatcherResult {
     return false
   }
 
-  nameDefault(): string {
+  protected override nameDefault(): string {
     return 'never'
   }
 }

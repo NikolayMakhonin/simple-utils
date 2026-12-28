@@ -1,20 +1,19 @@
-import type { MatcherResult } from '../types'
 import { Matcher, type MatcherArgs } from '../Matcher'
+import type { MatcherResult } from '../types'
 
 export type MatchInstanceOfArgs<T> = MatcherArgs<T> & {
-  expected: { new (...args: any[]): T }
+  /** The class */
+  expected: abstract new (...args: never[]) => T
 }
 
+/** Matches every object for which `actual instanceof expected` is true */
 export class MatcherInstanceOf<T> extends Matcher<T, MatchInstanceOfArgs<T>> {
-  match(actual: T): MatcherResult {
-    const expected = this._args.expected
-    if (!(actual instanceof expected)) {
-      return `Expected instance of ${expected.name}`
-    }
-    return true
+  override match(actual: T): MatcherResult {
+    const { expected } = this._args
+    return actual instanceof expected || `Expected instance of ${expected.name}`
   }
 
-  nameDefault(): string {
+  protected override nameDefault(): string {
     return `instanceOf(${this._args.expected.name})`
   }
 }

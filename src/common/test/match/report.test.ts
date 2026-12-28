@@ -8,6 +8,7 @@ import {
   matchInt,
   matchNot,
   matchObject,
+  matchObjectEntry,
   matchOr,
   matchString,
 } from './matchers/matchers'
@@ -25,7 +26,7 @@ describe('matchResultToString', () => {
     test('a', 'b', ['', 'expected: "b"', 'actual: "a"'])
     test('a', matchString(/b/u), ['', 'expected: string(/b/u)', 'actual: "a"'])
     test(1, matchString(), [
-      'Expected string, got "number"',
+      'Expected string, got number',
       'expected: string',
       'actual: 1',
     ])
@@ -45,8 +46,8 @@ describe('matchResultToString', () => {
 
   it('nested values', () => {
     test({ a: 1, b: 2, c: 3 }, matchObject({ a: 1, b: matchString(), c: 4 }), [
-      'object',
-      'b: Expected string, got "number"',
+      'object equals {a: 1, b: string, c: 4}',
+      'b: Expected string, got number',
       '  expected: string',
       '  actual: 2',
       'c:',
@@ -88,8 +89,8 @@ describe('matchResultToString', () => {
   it('or and and show only the parts that explain the result', () => {
     const matchSmall = matchInt({ max: 3 })
     test(5, matchOr<unknown>(matchString(), matchSmall), [
-      'or',
-      '<or 0>: Expected string, got "number"',
+      'or [string, number({max: 3})]',
+      '<or 0>: Expected string, got number',
       '  expected: string',
       '  actual: 5',
       '<or 1>: Expected number to be <= 3, got 5',
@@ -97,7 +98,7 @@ describe('matchResultToString', () => {
       '  actual: 5',
     ])
     test(5, matchAnd(matchInt(), matchSmall), [
-      'and',
+      'and [number, number({max: 3})]',
       '<and 1>: Expected number to be <= 3, got 5',
       '  expected: number({max: 3})',
       '  actual: 5',
@@ -105,30 +106,30 @@ describe('matchResultToString', () => {
   })
 
   it('not shows why its matcher matches', () => {
-    test(5, matchNot(matchInt()), ['not', '| 5 matches number'])
-    test(null, matchNot(null), ['not', '| null matches null'])
+    test(5, matchNot(matchInt()), ['not(number)', '| 5 matches number'])
+    test(null, matchNot(null), ['not(null)', '| null matches null'])
     test(undefined, matchNot(undefined), [
-      'not',
+      'not(undefined)',
       '| undefined matches undefined',
     ])
     test({ a: 'x', b: 2 }, matchNot(matchObject({ a: 'x', b: matchInt() })), [
-      'not',
-      '| object',
+      'not(object equals {a: "x", b: number})',
+      '| object equals {a: "x", b: number}',
       '  a: "x" matches "x"',
       '  b: 2 matches number',
     ])
     test(5, matchNot(matchOr<unknown>(matchString(), matchInt())), [
-      'not',
-      '| or',
+      'not(or [string, number])',
+      '| or [string, number]',
       '  <or 1>: 5 matches number',
     ])
   })
 
   it('not inside not shows a mismatch', () => {
     test({ a: 2 }, matchNot(matchObject({ a: matchNot(1) })), [
-      'not',
-      '| object',
-      '  a: not',
+      'not(object equals {a: not(1)})',
+      '| object equals {a: not(1)}',
+      '  a: not(1)',
       '    | expected: 1',
       '      actual: 2',
     ])
@@ -136,12 +137,12 @@ describe('matchResultToString', () => {
 
   it('a text of several lines', () => {
     const matcher = matchCustom('line 1\nline 2', () => false)
-    test({ a: 1 }, matchObject({ a: matcher }), [
-      'object',
+    test({ a: 1 }, matchObjectEntry(matcher).name('entries'), [
+      'entries',
       'a:',
       '  expected: line 1',
       '  line 2',
-      '  actual: 1',
+      '  actual: ["a", 1]',
     ])
   })
 })

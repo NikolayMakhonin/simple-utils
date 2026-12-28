@@ -1,39 +1,40 @@
-import type { MatcherResult } from '../types'
+import { expectedToString } from '../helpers'
 import { Matcher, type MatcherArgs } from '../Matcher'
+import type { MatcherResult } from '../types'
+import { getTypeMismatch } from './getTypeMismatch'
 
 export type MatchStringPattern = RegExp | ((actual: string) => MatcherResult)
 
 export type MatchStringArgs = MatcherArgs<string> & {
+  /** Narrows the texts to those in which the regular expression finds something, or which the function accepts */
   pattern?: null | MatchStringPattern
 }
 
+/** Matches every text, or only those that match a pattern */
 export class MatcherString extends Matcher<
   string,
-  MatchStringArgs | undefined | null
+  null | undefined | MatchStringArgs
 > {
-  match(actual: string): MatcherResult {
-    if (actual == null) {
-      return `Expected string, got ${actual}`
-    }
-    if (typeof actual !== 'string') {
-      return `Expected string, got "${typeof actual}"`
-    }
-    if (this._args == null) {
-      return true
-    }
-    const { pattern } = this._args
-    if (pattern != null) {
-      if (typeof pattern === 'function') {
-        return pattern(actual)
-      }
-      if (actual.search(pattern) === -1) {
-        return false
-      }
-    }
-    return true
+  override match(actual: string): MatcherResult {
+    return (
+      getTypeMismatch(actual, 'string') ??
+      matchPattern(actual, this._args.pattern)
+    )
   }
 
-  nameDefault(): string {
-    return this._args?.pattern ? `string(${this._args.pattern})` : 'string'
+  protected override nameDefault(): string {
+    const { pattern } = this._args
+    return pattern == null ? 'string' : `string(${expectedToString(pattern)})`
   }
+}
+
+function matchPattern(
+  actual: string,
+  pattern: null | undefined | MatchStringPattern,
+): MatcherResult {
+  // The method search always begins at the start of the text. The method test of a regular expression with the flag g or
+  // y begins where its last call has ended, so it can miss a match
+  return typeof pattern === 'function'
+    ? pattern(actual)
+    : pattern == null || actual.search(pattern) >= 0
 }

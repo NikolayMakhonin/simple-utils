@@ -1,27 +1,30 @@
 // noinspection EqualityComparisonWithCoercionJS
 // The option nonStrict compares with == on purpose, which the inspection reports
 
-import type { MatcherResult } from '../types'
-import { Matcher, type MatcherArgs } from '../Matcher'
 import { expectedToString } from '../helpers'
+import { Matcher, type MatcherArgs } from '../Matcher'
+import { matchPlainValue } from '../matchPlainValue'
+import type { MatcherResultObject } from '../types'
 
 export type MatchIsArgs<T> = MatcherArgs<T> & {
   expected: T
+  /** Accepts also every value for which `actual == expected` is true, such as undefined for null, or `"1"` for 1 */
   nonStrict?: null | boolean
 }
 
+/** Matches one value. Without nonStrict, it gives the same results as the plain value in place of this matcher */
 export class MatcherIs<T> extends Matcher<T, MatchIsArgs<T>> {
-  match(actual: T): MatcherResult {
+  override match(actual: T): MatcherResultObject {
     const { expected, nonStrict } = this._args
-    // NaN matches NaN, as in a Set, which compares by SameValueZero,
-    // and as match compares a plain expected value
-    if (actual !== actual && expected !== expected) {
-      return true
+    // eslint-disable-next-line eqeqeq -- The option nonStrict is made for this comparison
+    if (nonStrict && actual == expected) {
+      return { result: true }
     }
-    return nonStrict ? actual == expected : actual === expected
+    return matchPlainValue(actual, expected)
   }
 
-  nameDefault(): string {
-    return `is(${expectedToString(this._args.expected)})`
+  protected override nameDefault(): string {
+    const { expected, nonStrict } = this._args
+    return `${nonStrict ? 'isNonStrict' : 'is'}(${expectedToString(expected)})`
   }
 }

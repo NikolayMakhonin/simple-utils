@@ -1,142 +1,110 @@
-import type { Expected, MatcherResult, MatchResultNested } from '../types'
+import { expectedToString } from '../helpers'
 import { match } from '../match'
 import { Matcher, type MatcherArgs } from '../Matcher'
-import { expectedToString } from '../helpers'
-import { MAX_REPORT_ITEMS_DEFAULT } from './constants'
+import type {
+  Expected,
+  MatcherResult,
+  MatcherResultObject,
+  MatchResultNested,
+} from '../types'
+import { addNestedResult, type JoinedResult } from './addNestedResult'
+import { getTypeMismatch } from './getTypeMismatch'
 
-export type MatchArray<T extends any[]> = Array<Expected<T[number]>>
-export type MatcherArrayArgs<T extends any[]> = MatcherArgs<T> & {
+export type MatchArray<T extends unknown[]> = Expected<T[number]>[]
+
+export type MatcherArrayArgs<T extends unknown[]> = MatcherArgs<T> & {
+  /** The expected items. Without them, every array matches */
   expected?: null | MatchArray<T>
+  /**
+   * With `equals`, the array has to have the expected items at the same places, and no other items. With `includes`, it
+   * has to have an item for each expected one, wherever it is. One item can do for several expected ones, so `[1]`
+   * includes `[1, 1]`. The default is `equals`
+   */
   matchType?: null | 'equals' | 'includes'
+  /** How many items the report lists at most. The default is 10 */
   maxReportItems?: null | number
 }
 
-export class MatcherArray<T extends any[]> extends Matcher<
+/** Matches an array by its items */
+export class MatcherArray<T extends unknown[]> extends Matcher<
   T,
-  MatcherArrayArgs<T> | null | undefined
+  null | undefined | MatcherArrayArgs<T>
 > {
-  match(actual: T): MatcherResult {
-    if (actual == null) {
-      return `Expected array, got "${actual}"`
-    }
-    if (typeof actual !== 'object') {
-      return `Expected array, got "${typeof actual}"`
-    }
-    if (!Array.isArray(actual)) {
-      return `Expected array`
-    }
-    const expected = this._args?.expected
-    if (expected == null) {
-      return true
-    }
-    const maxReportItems =
-      this._args?.maxReportItems ?? MAX_REPORT_ITEMS_DEFAULT
-    const matchType = this._args?.matchType || 'equals'
-    if (matchType === 'equals') {
-      if (actual.length !== expected.length) {
-        return `Expected array length to be ${expected.length}, got ${actual.length}`
-      }
-      let result: boolean = true
-      let resultTrueCount = 0
-      let resultFalseCount = 0
-      const nested: MatchResultNested[] = []
-      for (let i = 0; i < expected.length; i++) {
-        const actualValue = actual[i]
-        const expectedValue = expected[i] as any
-        const matchResult = match(actualValue, expectedValue)
-        if (matchResult.result) {
-          if (resultTrueCount < maxReportItems) {
-            nested.push({
-              actualKey: i,
-              expectedKey: i,
-              result: matchResult,
-            })
-          }
-          resultTrueCount++
-        } else {
-          if (resultFalseCount < maxReportItems) {
-            nested.push({
-              actualKey: i,
-              expectedKey: i,
-              result: matchResult,
-            })
-          }
-          resultFalseCount++
-          result = false
-        }
-
-        if (
-          !result &&
-          resultTrueCount >= maxReportItems &&
-          resultFalseCount >= maxReportItems
-        ) {
-          break
-        }
-      }
-      return {
-        result,
-        nested,
-      }
-    }
-
-    if (matchType === 'includes') {
-      let result: boolean = true
-      const nested: MatchResultNested[] = []
-      let resultTrueCount = 0
-      let resultFalseCount = 0
-      for (let i = 0; i < expected.length; i++) {
-        const expectedValue = expected[i] as any
-        let found = false
-        for (let j = 0; j < actual.length; j++) {
-          const actualValue = actual[j]
-          const matchResult = match(actualValue, expectedValue)
-          if (matchResult.result) {
-            found = true
-            if (resultTrueCount < maxReportItems) {
-              nested.push({
-                actualKey: j,
-                expectedKey: i,
-                result: matchResult,
-              })
-            }
-            resultTrueCount++
-            break
-          }
-        }
-        if (!found) {
-          result = false
-          if (resultFalseCount < maxReportItems) {
-            nested.push({
-              expectedKey: i,
-              result: {
-                result: false,
-                actual: void 0,
-                expected: expectedValue,
-              },
-            })
-          }
-          resultFalseCount++
-        }
-
-        if (
-          !result &&
-          resultTrueCount >= maxReportItems &&
-          resultFalseCount >= maxReportItems
-        ) {
-          break
-        }
-      }
-      return {
-        result,
-        nested,
-      }
-    }
-
-    throw new Error(`[test][MatcherArray] Unknown matchType "${matchType}"`)
+  override match(actual: T): MatcherResult {
+    return getTypeMismatch(actual, 'array') ?? matchItems(actual, this._args)
   }
 
-  nameDefault(): string {
-    const matchType = this._args?.matchType || 'equals'
-    return `array ${matchType} ${expectedToString(this._args?.expected)}`
+  protected override nameDefault(): string {
+    const { expected, matchType } = this._args
+    return expected == null
+      ? 'array'
+      : `array ${matchType ?? 'equals'} ${expectedToString(expected)}`
+  }
+}
+
+function matchItems<T extends unknown[]>(
+  actual: T,
+  { expected, matchType, maxReportItems }: MatcherArrayArgs<T>,
+): MatcherResultObject {
+  if (expected == null) {
+    return { result: true }
+  }
+  switch (matchType ?? 'equals') {
+    case 'equals':
+      return matchEqualItems(actual, expected, maxReportItems)
+    case 'includes':
+      return matchIncludedItems(actual, expected, maxReportItems)
+    default:
+      throw new Error(
+        `[test][MatcherArray] Unknown matchType "${String(matchType)}"`,
+      )
+  }
+}
+
+/** Matches each item with the expected one at the same place */
+function matchEqualItems(
+  actual: readonly unknown[],
+  expected: readonly unknown[],
+  maxReportItems: null | undefined | number,
+): MatcherResultObject {
+  if (actual.length !== expected.length) {
+    return {
+      result: false,
+      cause: `Expected array length to be ${expected.length}, got ${actual.length}`,
+    }
+  }
+  const joined: JoinedResult = { result: true, nested: [] }
+  for (let i = 0, len = expected.length; i < len; i++) {
+    addNestedResult(joined, maxReportItems, match(actual[i], expected[i]), i)
+  }
+  return joined
+}
+
+/** Matches each expected item with the first item that matches it, wherever it is */
+function matchIncludedItems(
+  actual: readonly unknown[],
+  expected: readonly unknown[],
+  maxReportItems: null | undefined | number,
+): MatcherResultObject {
+  const joined: JoinedResult = { result: true, nested: [] }
+  for (let i = 0, len = expected.length; i < len; i++) {
+    const { actualKey, result } = findItem(actual, expected[i])
+    addNestedResult(joined, maxReportItems, result, actualKey, i)
+  }
+  return joined
+}
+
+function findItem(
+  actual: readonly unknown[],
+  expected: unknown,
+): MatchResultNested {
+  for (let i = 0, len = actual.length; i < len; i++) {
+    const result = match(actual[i], expected)
+    if (result.result) {
+      return { actualKey: i, result }
+    }
+  }
+  return {
+    result: { actual, expected, result: false, cause: 'No item matches' },
   }
 }

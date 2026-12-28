@@ -1,40 +1,33 @@
-import { Matcher } from '../Matcher'
-import {
-  type Expected,
-  type MatcherResult,
-  type MatchResultNested,
-} from '../types'
 import { match } from '../match'
+import { Matcher } from '../Matcher'
+import type { Expected, MatcherResult } from '../types'
 
+/**
+ * Gets its expected value only after its creation, so the expected value can hold this matcher itself. This serves to
+ * check a structure of any depth, such as a tree
+ */
 export class MatcherRef<T> extends Matcher<T> {
-  #hasExpected: boolean = false
-  #expected: Expected<T> = undefined as any
+  // The object tells an expected value of undefined from a missing one
+  #expected: null | { value: Expected<T> } = null
+
+  /** What the value has to match. As long as it is not set, reading it and match throw */
   get expected(): Expected<T> {
-    return this.#expected
+    if (this.#expected == null) {
+      throw new Error('[test][MatcherRef] expected is not set')
+    }
+    return this.#expected.value
   }
 
   set expected(value: Expected<T>) {
-    this.#expected = value
-    this.#hasExpected = true
+    this.#expected = { value }
   }
 
-  match(actual: T): MatcherResult {
-    if (!this.#hasExpected) {
-      throw new Error('[test][MatcherRef] expected is not set')
-    }
-    const matchResult = match(actual, this.#expected)
-    const nested: MatchResultNested[] = [
-      {
-        result: matchResult,
-      },
-    ]
-    return {
-      result: matchResult.result,
-      nested,
-    }
+  override match(actual: T): MatcherResult {
+    const result = match(actual, this.expected)
+    return { result: result.result, nested: [{ result }] }
   }
 
-  nameDefault(): string {
+  protected override nameDefault(): string {
     return 'ref'
   }
 }

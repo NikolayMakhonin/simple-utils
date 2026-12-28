@@ -1,21 +1,22 @@
-import type { MatcherResult } from '../types'
-import { Matcher, type MatcherArgs } from '../Matcher'
 import { isMatcher } from '../helpers'
+import { Matcher, type MatcherArgs } from '../Matcher'
+import type { MatcherResult } from '../types'
 
 export type MatchCustomArgs<T> = MatcherArgs<T> & {
   matcher: Matcher<T> | ((actual: T) => MatcherResult)
 }
 
+/**
+ * Matches by a function. If it gets a matcher in place of the function, it gives the same results as this matcher under
+ * a name of its own, and the name of the given matcher stays as it is
+ */
 export class MatcherCustom<T> extends Matcher<T, MatchCustomArgs<T>> {
-  match(actual: T): MatcherResult {
-    const matcher = this._args.matcher
-    if (isMatcher(matcher)) {
-      return matcher.match(actual)
-    }
-    return matcher(actual)
+  override match(actual: T): MatcherResult {
+    const { matcher } = this._args
+    return isMatcher(matcher) ? matcher.match(actual) : matcher(actual)
   }
 
-  nameDefault(): string {
+  protected override nameDefault(): string {
     return 'custom'
   }
 }

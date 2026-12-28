@@ -2,7 +2,15 @@ import { inspect } from 'util'
 import { describe, it } from 'vitest'
 import { calcPerformance } from 'rdtsc/node'
 import { check } from './check'
-import { matchInt, matchObject } from './matchers/matchers'
+import {
+  matchArray,
+  matchArrayIncludes,
+  matchArrayItem,
+  matchInt,
+  matchObject,
+  matchOr,
+  matchString,
+} from './matchers/matchers'
 
 describe('check perf', () => {
   // Each call gets another value, as the values in a test differ
@@ -37,6 +45,10 @@ describe('check perf', () => {
     return matchObject({ id: matchInt({ min: 0 }), name: `name ${id}` })
   }
 
+  function createList(start: number) {
+    return Array.from({ length: 100 }, (_, i) => start + i)
+  }
+
   function createRepeatedCallWithMatcher() {
     const target = check
     return () => {
@@ -47,7 +59,7 @@ describe('check perf', () => {
   }
 
   // A value that does not match ends the test, so its time does not matter
-  it('a value that matches a plain value, a matcher, an object with matchers, and matchers created at each call', () => {
+  it('a value that matches a plain value, a matcher, an object with matchers, the same with new matchers at each call, three matchers of a list, and matchOr', () => {
     const result = calcPerformance({
       time: 5000,
       timeGc: 1000,
@@ -63,6 +75,14 @@ describe('check perf', () => {
         ),
         createRepeatedCall(createUser, matchUser),
         createRepeatedCallWithMatcher(),
+        createRepeatedCall(createList, i => matchArray(createList(i))),
+        createRepeatedCall(createList, () => matchArrayItem(null, matchInt())),
+        // The item in the middle of the list
+        createRepeatedCall(createList, i => matchArrayIncludes([i + 50])),
+        createRepeatedCall(
+          i => i,
+          () => matchOr<unknown>(matchString(), matchInt()),
+        ),
       ],
     })
     console.log(
@@ -70,7 +90,9 @@ describe('check perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [11660 +/- 2474, 12866 +/- 2671, 61845 +/- 17500, 105338 +/- 23321]
-    // gc.allocatedBytes.absoluteDiff: [13600 +/- 0, 13600 +/- 0, 61600 +/- 0, 102400 +/- 0]
+    // cycles.absoluteDiff: [13654 +/- 1142, 18217 +/- 1263, 92434 +/- 4674, 168515 +/- 744, 1829404 +/- 355535,
+    // 2157164 +/- 232897, 685022 +/- 27124, 76517 +/- 9709]
+    // gc.allocatedBytes.absoluteDiff: [13600 +/- 0, 13600 +/- 0, 61600 +/- 0, 102400 +/- 0, 1040968 +/- 0,
+    // 1040872 +/- 0, 571264 +/- 0, 84800 +/- 0]
   })
 })

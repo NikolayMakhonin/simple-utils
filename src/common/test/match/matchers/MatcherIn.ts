@@ -1,32 +1,31 @@
-import type { MatcherResult } from '../types'
-import { Matcher, type MatcherArgs } from '../Matcher'
 import { expectedToString } from '../helpers'
+import { Matcher, type MatcherArgs } from '../Matcher'
+import type { MatcherResult } from '../types'
 
 export type MatchInArgs<T> = MatcherArgs<T> & {
+  /** The values that match */
   expected: Set<T>
 }
 
+/** Matches every value of a Set or of another list, compared as a Set does */
 export class MatcherIn<T> extends Matcher<T, MatchInArgs<T>> {
   constructor(
     args: Omit<MatchInArgs<T>, 'expected'> & {
       expected: Set<T> | Iterable<T>
     },
   ) {
+    const { expected } = args
     super({
       ...args,
-      expected:
-        args.expected instanceof Set ? args.expected : new Set(args.expected),
+      expected: expected instanceof Set ? expected : new Set(expected),
     })
   }
-  match(actual: T): MatcherResult {
-    const expected = this._args.expected
-    if (!expected.has(actual)) {
-      return false
-    }
-    return true
+
+  override match(actual: T): MatcherResult {
+    return this._args.expected.has(actual)
   }
 
-  nameDefault(): string {
+  protected override nameDefault(): string {
     return `in(${expectedToString(this._args.expected)})`
   }
 }

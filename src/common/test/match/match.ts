@@ -1,5 +1,6 @@
 import { expectedToString, isMatcher } from './helpers'
 import type { Matcher } from './Matcher'
+import { matchPlainValue } from './matchPlainValue'
 import type { Expected, MatcherResultObject, MatchResult } from './types'
 
 /** The error of match if a matcher returns something that is no result */
@@ -19,25 +20,6 @@ export function match<T>(actual: T, expected: Expected<T>): MatchResult<T> {
     ? getResultObject(expected, expected.match(actual))
     : matchPlainValue(actual, expected)
   return { actual, expected, result, cause, nested }
-}
-
-function matchPlainValue(
-  actual: unknown,
-  expected: unknown,
-): MatcherResultObject {
-  if (actual === expected || Object.is(actual, expected)) {
-    return { result: true }
-  }
-  // A report can show the same text for both objects, so it needs the reason
-  const cause =
-    isObject(actual) && isObject(expected)
-      ? 'An object matches only itself, not another one with the same content'
-      : null
-  return { result: false, cause }
-}
-
-function isObject(value: unknown): boolean {
-  return typeof value === 'object' && value != null
 }
 
 // The type of matcherResult is unknown, because a matcher that is written without TypeScript can return anything

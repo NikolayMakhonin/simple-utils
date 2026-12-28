@@ -38,7 +38,7 @@ describe('check', () => {
   it('the report of a mismatch is the message of the error, and nothing is printed', () => {
     const error = getErrorThrown(() => check<unknown>(1)(matchString()))
     expect(String(error)).toBe(
-      'CheckError: Expected string, got "number"\nexpected: string\nactual: 1',
+      'CheckError: Expected string, got number\nexpected: string\nactual: 1',
     )
     expect(console.error).not.toHaveBeenCalled()
   })

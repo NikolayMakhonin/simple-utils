@@ -1,28 +1,25 @@
-import type { Expected, MatcherResult, MatchResultNested } from '../types'
 import { match } from '../match'
 import { Matcher, type MatcherArgs } from '../Matcher'
+import type { Expected, MatcherResult } from '../types'
 
-export type MatchConvertArgs<T, U> = MatcherArgs<T> & {
-  convert: (actual: T) => U
-  expected: Expected<U>
+export type MatchConvertArgs<Actual, Converted> = MatcherArgs<Actual> & {
+  convert: (actual: Actual) => Converted
+  /** What the converted value has to match */
+  expected: Expected<Converted>
 }
 
-export class MatcherConvert<T, U> extends Matcher<T, MatchConvertArgs<T, U>> {
-  match(actual: T): MatcherResult {
-    const { expected, convert } = this._args
-    const matchResult = match(convert(actual), expected)
-    const nested: MatchResultNested[] = [
-      {
-        result: matchResult,
-      },
-    ]
-    return {
-      result: matchResult.result,
-      nested,
-    }
+/** Matches what a function makes of the value, for example the length of an array */
+export class MatcherConvert<Actual, Converted> extends Matcher<
+  Actual,
+  MatchConvertArgs<Actual, Converted>
+> {
+  override match(actual: Actual): MatcherResult {
+    const { convert, expected } = this._args
+    const result = match(convert(actual), expected)
+    return { result: result.result, nested: [{ result }] }
   }
 
-  nameDefault(): string {
+  protected override nameDefault(): string {
     return 'convert'
   }
 }

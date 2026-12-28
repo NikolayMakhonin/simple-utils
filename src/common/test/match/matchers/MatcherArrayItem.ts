@@ -1,67 +1,35 @@
-import type { Expected, MatcherResult, MatchResultNested } from '../types'
+import { expectedToString } from '../helpers'
 import { match } from '../match'
 import { Matcher, type MatcherArgs } from '../Matcher'
-import { MAX_REPORT_ITEMS_DEFAULT } from './constants'
+import type { Expected, MatcherResult, MatcherResultObject } from '../types'
+import { addNestedResult, type JoinedResult } from './addNestedResult'
+import { getTypeMismatch } from './getTypeMismatch'
 
 export type MatchArrayItemArgs<T> = MatcherArgs<T[]> & {
+  /** What each item has to match */
   expected: Expected<T>
+  /** How many items the report lists at most. The default is 10 */
   maxReportItems?: null | number
 }
 
+/** Matches an array if each item is as expected. An empty array always matches */
 export class MatcherArrayItem<T> extends Matcher<T[], MatchArrayItemArgs<T>> {
-  match(actual: T[]): MatcherResult {
-    if (typeof actual !== 'object') {
-      return `Expected array, got "${typeof actual}"`
-    }
-    if (!Array.isArray(actual)) {
-      return `Expected array`
-    }
-    const expected = this._args.expected
-    let result: boolean = true
-    const nested: MatchResultNested[] = []
-    const maxReportItems =
-      this._args?.maxReportItems ?? MAX_REPORT_ITEMS_DEFAULT
-    let resultTrueCount = 0
-    let resultFalseCount = 0
-    for (let i = 0; i < actual.length; i++) {
-      const actualValue = actual[i]
-      const matchResult = match(actualValue, expected)
-      if (matchResult.result) {
-        if (resultTrueCount < maxReportItems) {
-          nested.push({
-            actualKey: i,
-            expectedKey: i,
-            result: matchResult,
-          })
-        }
-        resultTrueCount++
-      } else {
-        if (resultFalseCount < maxReportItems) {
-          nested.push({
-            actualKey: i,
-            expectedKey: i,
-            result: matchResult,
-          })
-        }
-        resultFalseCount++
-        result = false
-      }
-
-      if (
-        !result &&
-        resultTrueCount >= maxReportItems &&
-        resultFalseCount >= maxReportItems
-      ) {
-        break
-      }
-    }
-    return {
-      result,
-      nested,
-    }
+  override match(actual: T[]): MatcherResult {
+    return getTypeMismatch(actual, 'array') ?? matchItems(actual, this._args)
   }
 
-  nameDefault(): string {
-    return 'array item'
+  protected override nameDefault(): string {
+    return `array items(${expectedToString(this._args.expected)})`
   }
+}
+
+function matchItems<T>(
+  actual: T[],
+  { expected, maxReportItems }: MatchArrayItemArgs<T>,
+): MatcherResultObject {
+  const joined: JoinedResult = { result: true, nested: [] }
+  for (let i = 0, len = actual.length; i < len; i++) {
+    addNestedResult(joined, maxReportItems, match(actual[i], expected), i)
+  }
+  return joined
 }
