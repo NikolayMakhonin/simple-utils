@@ -4,7 +4,7 @@
  */
 export function getTypeMismatch(
   actual: unknown,
-  type: 'array' | 'number' | 'object' | 'string',
+  type: 'array' | 'boolean' | 'number' | 'object' | 'string',
 ): string | null {
   const actualType = getTypeName(actual)
   return actualType === type ? null : `Expected ${type}, got ${actualType}`

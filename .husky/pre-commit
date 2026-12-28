@@ -1,1 +1,6 @@
+# Sessions of the AI edit files of this folder also while the hook runs. So the script lint-staged of package.json has:
+# - `--no-stash`, because an error of ESLint would otherwise run `git reset --hard` and put back a copy from the start of
+#   the hook, and every edit made meanwhile would be lost. Its price: a commit of a part of a file takes the whole file
+# - `--concurrent false`, because a long list of files is split among several runs of ESLint. They would otherwise go on at
+#   the same time, and an error in one would kill the others, maybe while they write a file
 pnpm lint-staged

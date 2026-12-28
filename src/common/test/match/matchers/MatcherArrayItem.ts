@@ -19,7 +19,7 @@ export class MatcherArrayItem<T> extends Matcher<T[], MatchArrayItemArgs<T>> {
   }
 
   protected override nameDefault(): string {
-    return `array items(${expectedToString(this._args.expected)})`
+    return `array item(${expectedToString(this._args.expected)})`
   }
 }
 

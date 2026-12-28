@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
+import { ValueState } from 'src/common/async/value-state/ValueState'
 import { expectedToString } from '../helpers'
 import { match } from '../match'
 import type { Matcher } from '../Matcher'
+import { matchResultToString } from '../report'
 import {
   matchAnd,
   matchAndPipe,
@@ -10,29 +12,48 @@ import {
   matchArrayBuffer,
   matchArrayIncludes,
   matchArrayItem,
+  matchArrayLength,
+  matchArrayWith,
+  matchBoolean,
   matchConstructor,
   matchConvert,
   matchCustom,
   matchDeep,
   matchEnum,
+  matchFloat,
   matchIn,
   matchInstanceOf,
   matchInt,
+  matchIntDate,
   matchIs,
   matchIsNonStrict,
   matchNever,
   matchNot,
+  matchNotNullish,
+  matchNullish,
   matchNumber,
   matchObject,
+  matchObjectEntries,
   matchObjectEntry,
+  matchObjectKey,
+  matchObjectKeys,
+  matchObjectKeysNotNull,
+  matchObjectKeyValue,
   matchObjectPartial,
+  matchObjectValue,
+  matchObjectValues,
+  matchObjectWith,
+  matchOptional,
   matchOr,
   matchOrPipe,
   matchRange,
   matchRangeDate,
   matchRef,
   matchString,
+  matchStringLength,
+  matchTypeOf,
   matchUuid,
+  matchValueState,
   type MatchRangeOptions,
 } from './matchers'
 import { MatcherArray } from './MatcherArray'
@@ -84,7 +105,9 @@ describe('matchDeep', () => {
   })
 
   it('objects without prototype', () => {
-    const create = (value: number) => ({ __proto__: null, a: value })
+    function create(value: number) {
+      return { __proto__: null, a: value }
+    }
     test(create(1), create(1), true)
     test(create(1), create(2), false)
     test({ a: 1 }, create(1), true)
@@ -99,6 +122,71 @@ describe('matchDeep', () => {
     test({}, JSON.parse('{"__proto__": {}}'), false)
     test({}, JSON.parse('{"__proto__": null}'), true)
     test(JSON.parse('{"__proto__": {}}'), JSON.parse('{"__proto__": {}}'), true)
+  })
+
+  it('null and undefined match each other at every place', () => {
+    test({ a: null }, { a: undefined }, true)
+    test({}, { a: null }, true)
+    test([undefined], [null], true)
+    test([0], [null], false)
+    const arrayWithHole: unknown[] = []
+    arrayWithHole.length = 1
+    test([null], arrayWithHole, true)
+  })
+
+  it('a matcher can stand at every place', () => {
+    test(1, matchInt(), true)
+    test({ a: [1, 2] }, { a: [matchInt(), 2] }, true)
+    test({ a: ['1', 2] }, { a: [matchInt(), 2] }, false)
+  })
+
+  it('ValueState is compared by its properties', () => {
+    const state = new ValueState({ value: { a: 1 }, hasValue: true })
+    test(state, new ValueState({ value: { a: 1 }, hasValue: true }), true)
+    test(state, new ValueState({ value: { a: 2 }, hasValue: true }), false)
+    test(state, new ValueState({ value: { a: 1 }, hasValue: false }), false)
+    const stateError = new ValueState({ error: { code: 1 } })
+    test(stateError, new ValueState({ error: { code: 1 } }), true)
+    test(stateError, new ValueState({ error: { code: 2 } }), false)
+    test(new ValueState({ error: null }), new ValueState({}), true)
+  })
+
+  it('toExpected replaces a value by its key, and gets no matcher', () => {
+    const keys: unknown[] = []
+    const matcher = matchDeep(
+      { a: 1, b: [2, { c: 3 }], d: matchInt() },
+      (value, key) => {
+        keys.push(key)
+        return key === 'c' ? matchString() : value
+      },
+    )
+    expect(keys).toEqual([null, 'a', 'b', 0, 1, 'c'])
+    function testReplaced(value: unknown, result: boolean) {
+      const actual = { a: 1, b: [2, { c: value }], d: 4 }
+      expect(match(actual, matcher).result).toBe(result)
+    }
+    testReplaced('x', true)
+    testReplaced(3, false)
+  })
+
+  it('toExpected also gets the values inside the value that it has given', () => {
+    const calls: unknown[] = []
+    matchDeep(1, (value, key) => {
+      calls.push([key, value])
+      return key === null ? { a: value } : value
+    })
+    expect(calls).toEqual([
+      [null, 1],
+      ['a', 1],
+    ])
+  })
+
+  it('null as the result of toExpected stands for a missing value', () => {
+    const matcher = matchDeep({ a: 1 }, (value, key) =>
+      key === 'a' ? null : value,
+    )
+    expect(match({ a: undefined }, matcher).result).toBe(true)
+    expect(match({ a: 1 }, matcher).result).toBe(false)
   })
 })
 
@@ -138,7 +226,7 @@ const StringEnum = { A: 'a', B: 'b' }
 
 describe('matchEnum', () => {
   function test(
-    enumObject: Record<string, any>,
+    enumObject: Record<string, unknown>,
     actual: unknown,
     result: boolean,
   ) {
@@ -180,6 +268,7 @@ describe('matchArrayBuffer', () => {
     test(null, null, false)
     test({}, null, false)
     test(createBuffer(), null, true)
+    test(createBuffer(1), null, true)
     test(createBuffer(), createBuffer(), true)
     test(createBuffer(1), createBuffer(), false)
     test(createBuffer(1), createBuffer(1), true)
@@ -204,8 +293,19 @@ describe('matchArrayBuffer', () => {
     test(new Uint8Array([0xc3, 0xa9]), 'é', true)
   })
 
-  it('a symbol is a mismatch, not an error of the matcher', () => {
+  it('a value that has no text is a mismatch, not an error of the matcher', () => {
     test(Symbol('x'), null, false)
+    test(Object.create(null), null, false)
+  })
+
+  it('the reasons', () => {
+    function testCause(actual: unknown, cause: string) {
+      const expected = new Uint8Array([1, 2])
+      expect(match(actual, matchArrayBuffer(expected)).cause).toBe(cause)
+    }
+    testCause('12', 'Expected array buffer')
+    testCause(createBuffer(1), 'Expected array buffer length to be 2, got 1')
+    testCause(createBuffer(1, 3), 'Expected array buffer byte 1 to be 2, got 3')
   })
 })
 
@@ -280,12 +380,12 @@ describe('names of matchers in a report', () => {
     test(matchArray(), 'array')
     test(matchArray([1, matchInt()]), 'array equals [1, number]')
     test(matchArrayIncludes([1]), 'array includes [1]')
-    test(matchArrayItem(null, matchInt()), 'array items(number)')
+    test(matchArrayItem(null, matchInt()), 'array item(number)')
     test(matchObject(), 'object')
     test(matchObject({ a: 1 }), 'object equals {a: 1}')
     test(matchObjectPartial({ a: 1 }), 'object includes {a: 1}')
-    test(new MatcherObjectEntry(), 'object entries')
-    test(matchObjectEntry(matchAny()), 'object entries(any)')
+    test(new MatcherObjectEntry(), 'object entry')
+    test(matchObjectEntry(matchAny()), 'object entry(any)')
     test(matchOr<number>(1, 2), 'or [1, 2]')
     test(matchAnd<number>(1, 2), 'and [1, 2]')
     test(matchNot(1), 'not(1)')
@@ -298,6 +398,25 @@ describe('names of matchers in a report', () => {
     test(matchString(), 'string')
     test(matchString(/a/u), 'string(/a/u)')
     test(matchRef(), 'ref')
+    test(matchTypeOf('string'), 'typeof("string")')
+    test(matchBoolean(), 'boolean')
+    test(matchConstructor(Date), 'constructor(Date)')
+    test(matchNullish(), 'nullish')
+    test(matchNotNullish(), 'not(nullish)')
+    test(matchArrayLength(2), 'array length(2)')
+    test(matchStringLength({ max: 2 }), 'string length(number({max: 2}))')
+    test(matchObjectKeys(matchAny()), 'object keys(any)')
+    test(matchObjectKeysNotNull(matchAny()), 'object keys not null(any)')
+    test(matchObjectValues(matchAny()), 'object values(any)')
+    test(matchObjectEntries(matchAny()), 'object entries(any)')
+    test(matchRange({ from: { min: 1 } }), 'range [number({min: 1}), number]')
+    test(matchNever('nothing'), 'nothing')
+    test(matchIntDate(), 'int date')
+    test(matchRangeDate(), 'range date')
+    test(matchUuid(), 'uuid')
+    test(matchArrayBuffer(), 'array buffer')
+    test(matchDeep(1).name('one'), 'one')
+    test(matchDeep({ a: [1, 'b'] }), 'object equals {a: array equals [1, "b"]}')
     test(
       matchCustom(null, () => true),
       'custom',
@@ -318,6 +437,7 @@ describe('the reason for a value of a wrong type', () => {
     test(undefined, matchNumber(), 'Expected number, got undefined')
     test(null, matchNumber(), 'Expected number, got null')
     test('1', matchNumber(), 'Expected number, got string')
+    test('true', matchBoolean(), 'Expected boolean, got string')
     test([], matchString(), 'Expected string, got array')
     test({}, matchArray(), 'Expected array, got object')
     test(1, matchArrayItem(null, 1), 'Expected array, got number')
@@ -339,19 +459,22 @@ describe('matchString', () => {
     test(null, null, false)
     test(1, null, false)
     test('', null, true)
-    test('ab', /b/, true)
-    test('ab', /c/, false)
-    test('ab', o => o === 'ab', true)
-    test('ab', o => o === 'a', false)
+    test('ab', /b/u, true)
+    test('ab', /c/u, false)
+    function isAb(text: string) {
+      return text === 'ab'
+    }
+    test('ab', isAb, true)
+    test('abc', isAb, false)
   })
 
   it('flags g and y do not change the result of the next call', () => {
-    const patternGlobal = /a/g
+    const patternGlobal = /a/gu
     const matcherGlobal = matchString(patternGlobal)
     expect(match('a', matcherGlobal).result).toBe(true)
     expect(match('a', matcherGlobal).result).toBe(true)
     expect(patternGlobal.lastIndex).toBe(0)
-    const matcherSticky = matchString(/a/y)
+    const matcherSticky = matchString(/a/uy)
     expect(match('ab', matcherSticky).result).toBe(true)
     expect(match('ab', matcherSticky).result).toBe(true)
     expect(match('ba', matcherSticky).result).toBe(false)
@@ -373,6 +496,13 @@ describe('matchArray', () => {
     test([1, 2], [1, 3], false)
   })
 
+  it('an array among the expected items matches only itself, so it needs a matcher', () => {
+    const item = [1]
+    test([item], [item], true)
+    test([[1]], [[1]], false)
+    test([[1]], [matchArray([1])], true)
+  })
+
   it('a wrong length is the reason, without a comparison of the items', () => {
     const { cause, nested } = match([1, 2], matchArray([1]))
     expect(cause).toBe('Expected array length to be 1, got 2')
@@ -386,9 +516,9 @@ describe('matchArray', () => {
   it('errors', () => {
     const matcher = new MatcherArray<number[]>({
       expected: [1],
-      matchType: 'other' as any,
+      matchType: 'other' as 'equals',
     })
-    expect(() => match([1], matcher)).toThrow(/Unknown matchType "other"/)
+    expect(() => match([1], matcher)).toThrow('Unknown matchType "other"')
   })
 })
 
@@ -563,8 +693,17 @@ describe('matchRef', () => {
     expect(match(undefined, ref).result).toBe(true)
   })
 
-  it('errors', () => {
-    expect(() => match(undefined, matchRef())).toThrow(/expected is not set/)
+  it('expected can hold the matcher itself', () => {
+    const ref = matchRef<unknown>()
+    ref.expected = matchObject({ value: matchInt(), next: matchOptional(ref) })
+    expect(match({ value: 1, next: { value: 2 } }, ref).result).toBe(true)
+    expect(match({ value: 1, next: { value: 'a' } }, ref).result).toBe(false)
+  })
+
+  it('without expected, match and a read of it throw', () => {
+    const ref = matchRef()
+    expect(() => match(undefined, ref)).toThrow('expected is not set')
+    expect(() => ref.expected).toThrow('expected is not set')
   })
 })
 
@@ -589,6 +728,27 @@ describe('matchConstructor', () => {
     test({}, false)
     test(null, false)
     test(undefined, false)
+  })
+
+  it('only matchInstanceOf matches an object of a subclass', () => {
+    expect(match(new TypeError(), matchInstanceOf(Error)).result).toBe(true)
+    expect(match(new TypeError(), matchConstructor(Error)).result).toBe(false)
+  })
+
+  it('only matchConstructor matches a primitive', () => {
+    expect(match('a', matchInstanceOf<unknown>(String)).result).toBe(false)
+    expect(match('a', matchConstructor<unknown>(String)).result).toBe(true)
+  })
+
+  it('an abstract class', () => {
+    abstract class Shape {
+      abstract area: number
+    }
+    class Circle extends Shape {
+      area = 1
+    }
+    expect(match(new Circle(), matchInstanceOf(Shape)).result).toBe(true)
+    expect(match(new Circle(), matchConstructor(Shape)).result).toBe(false)
   })
 })
 
@@ -673,6 +833,200 @@ describe('matchAny and matchNever', () => {
   })
 })
 
+describe('matchConvert', () => {
+  it('base', () => {
+    const matcher = matchConvert('first', (o: number[]) => o[0], 1)
+    expect(match([1, 2], matcher).result).toBe(true)
+    expect(match([2, 1], matcher)).toMatchObject({
+      result: false,
+      nested: [{ result: { actual: 2, expected: 1, result: false } }],
+    })
+  })
+
+  it('an error of the function is thrown, unless the type is checked first', () => {
+    const matcher = matchConvert('first', (o: number[]) => o[0], 1)
+    expect(() => match<unknown>(null, matcher)).toThrow(TypeError)
+    expect(match<unknown>(null, matchArrayWith(matcher)).cause).toBe(
+      'Expected array, got null',
+    )
+  })
+})
+
+describe('matchArrayWith and matchObjectWith', () => {
+  it('the matcher gets only values of the right type', () => {
+    const matcherItem = matchCustom<number[]>('first', o => o[0] === 1)
+    expect(match([1], matchArrayWith(matcherItem)).result).toBe(true)
+    expect(match([2], matchArrayWith(matcherItem)).result).toBe(false)
+    expect(match<unknown>(null, matchArrayWith(matcherItem)).cause).toBe(
+      'Expected array, got null',
+    )
+    const matcherId = matchCustom<{ id: number }>('id', o => o.id === 1)
+    expect(match({ id: 1 }, matchObjectWith(matcherId)).result).toBe(true)
+    expect(match({ id: 2 }, matchObjectWith(matcherId)).result).toBe(false)
+    expect(match<unknown>([], matchObjectWith(matcherId)).cause).toBe(
+      'Expected object, got array',
+    )
+  })
+
+  it('the name is that of the matcher, also if it depends on the value', () => {
+    const matcher = matchCustom<number[]>(
+      o => `length ${o?.length}`,
+      matchAny(),
+    )
+    expect(matchArrayWith(matcher).toString([1, 2])).toBe('length 2')
+  })
+})
+
+describe('the keys, values, and entries of an object', () => {
+  const obj: Record<string, unknown> = { b: 1, a: null }
+
+  function test(matcher: Matcher<Record<string, unknown>>, result: boolean) {
+    expect(match(obj, matcher).result).toBe(result)
+  }
+
+  it('as a list in the order of the object', () => {
+    test(matchObjectKeys(matchArray(['b', 'a'])), true)
+    test(matchObjectKeys(matchArray(['a', 'b'])), false)
+    test(matchObjectKeysNotNull(matchArray(['b'])), true)
+    test(matchObjectKeysNotNull(matchArray(['b', 'a'])), false)
+    test(matchObjectValues(matchArray([1, null])), true)
+    test(matchObjectValues(matchArray([1])), false)
+    test(
+      matchObjectEntries(
+        matchDeep([
+          ['b', 1],
+          ['a', null],
+        ]),
+      ),
+      true,
+    )
+    test(matchObjectEntries(matchDeep([['b', 1]])), false)
+  })
+
+  it('a plain list never matches, because each check makes a new one', () => {
+    test(matchObjectKeys(['b', 'a']), false)
+    test(matchObjectEntry(['b', 1]), false)
+  })
+
+  it('each of them', () => {
+    test(matchObjectKey(matchString(/^[ab]$/u)), true)
+    test(matchObjectKey('a'), false)
+    test(matchObjectValue(matchOr<unknown>(1, null)), true)
+    test(matchObjectValue(1), false)
+    test(matchObjectKeyValue(matchString(), matchAny()), true)
+    test(matchObjectKeyValue(matchString(), 1), false)
+    test(matchObjectKeyValue('b', matchAny()), false)
+  })
+
+  it('a value that is no object', () => {
+    expect(match<unknown>(null, matchObjectKeys(matchAny())).cause).toBe(
+      'Expected object, got null',
+    )
+  })
+})
+
+describe('matchTypeOf and matchBoolean', () => {
+  it('matchTypeOf', () => {
+    function test(actual: unknown, type: string, result: boolean) {
+      expect(match(actual, matchTypeOf(type)).result).toBe(result)
+    }
+    test(undefined, 'undefined', true)
+    test(null, 'null', true)
+    test(null, 'object', false)
+    test({}, 'object', true)
+    test([], 'object', true)
+    test('a', 'string', true)
+    test('a', 'number', false)
+  })
+
+  it('matchTypeOf with a matcher of the type', () => {
+    const matcher = matchTypeOf(matchOr('string', 'number'))
+    expect(match('a', matcher).result).toBe(true)
+    expect(match(true, matcher).result).toBe(false)
+  })
+
+  it('matchBoolean', () => {
+    function test(actual: unknown, result: boolean) {
+      expect(match(actual, matchBoolean()).result).toBe(result)
+    }
+    test(true, true)
+    test(false, true)
+    test(0, false)
+    test(null, false)
+  })
+})
+
+describe('matchNullish, matchNotNullish, and matchOptional', () => {
+  it('matchNullish and matchNotNullish', () => {
+    function test(actual: unknown, isNullish: boolean) {
+      expect(match(actual, matchNullish()).result).toBe(isNullish)
+      expect(match(actual, matchNotNullish()).result).toBe(!isNullish)
+    }
+    test(undefined, true)
+    test(null, true)
+    test(0, false)
+    test('', false)
+    test(false, false)
+    test({}, false)
+  })
+
+  it('matchOptional', () => {
+    function test(actual: unknown, required: null | boolean, result: boolean) {
+      const matcher = matchOptional<unknown>(matchInt(), required)
+      expect(match(actual, matcher).result).toBe(result)
+    }
+    test(undefined, null, true)
+    test(null, null, true)
+    test(1, null, true)
+    test('a', null, false)
+    test(null, true, false)
+    test(1, true, true)
+    test('a', true, false)
+    test(null, false, true)
+    test(1, false, false)
+  })
+})
+
+describe('matchArrayLength and matchStringLength', () => {
+  function test(
+    length: number,
+    args: Parameters<typeof matchArrayLength>[0],
+    result: boolean,
+  ) {
+    const array = Array.from({ length }, () => 0)
+    expect(match(array, matchArrayLength(args)).result).toBe(result)
+    const text = 'a'.repeat(length)
+    expect(match(text, matchStringLength(args)).result).toBe(result)
+  }
+
+  it('without args, only the length 0 is a mismatch', () => {
+    test(0, undefined, false)
+    test(0, null, false)
+    test(1, null, true)
+    test(100, null, true)
+  })
+
+  it('a number, options, and a matcher', () => {
+    test(0, 0, true)
+    test(1, 0, false)
+    test(0, {}, true)
+    test(0, { max: 2 }, true)
+    test(2, { max: 2 }, true)
+    test(3, { max: 2 }, false)
+    test(2, matchOr(1, 2), true)
+    test(3, matchOr(1, 2), false)
+  })
+
+  it('a value of a wrong type', () => {
+    expect(match<unknown>({ length: 1 }, matchArrayLength()).cause).toBe(
+      'Expected array, got object',
+    )
+    expect(match<unknown>([1], matchStringLength()).cause).toBe(
+      'Expected string, got array',
+    )
+  })
+})
+
 describe('matchOr and matchAnd', () => {
   it('an empty list matches as Array.prototype.some and every do', () => {
     expect(match(1, matchOr<number>()).result).toBe(false)
@@ -733,15 +1087,121 @@ describe('matchRange', () => {
     test([null, 10], null, false)
     test([null, 10], { from: { optional: true } }, true)
   })
+
+  it('an option of from or to overrides the common one only if it is not null', () => {
+    test([5, 10], { common: { min: 6 }, from: { min: null } }, false)
+    test([null, 10], { common: { optional: true } }, true)
+    test([null, null], { common: { optional: true } }, true)
+    test(
+      [null, 10],
+      { common: { optional: true }, from: { optional: false } },
+      false,
+    )
+  })
+
+  it('a missing value is not compared with the other one', () => {
+    // In JavaScript, 5 > null and null > -5 are true
+    test([5, null], { to: { optional: true } }, true)
+    test([null, -5], { from: { optional: true } }, true)
+  })
+
+  it('equal values are a range, and the report names both of a wrong one', () => {
+    test([5, 5], null, true)
+    const report = matchResultToString(match<unknown>([10, 5], matchRange()))
+    expect(report.split('\n')).toEqual([
+      'range [number, number]',
+      '<and 1>: Expected from <= to, got [10, 5]',
+      '  expected: from <= to',
+      '  actual: [10, 5]',
+    ])
+  })
+})
+
+describe('matchInt and matchFloat', () => {
+  it('base', () => {
+    function test(actual: number, isInt: boolean, isFloat: boolean) {
+      const args = { min: 0, max: 2 }
+      expect(match(actual, matchInt(args)).result).toBe(isInt)
+      expect(match(actual, matchFloat(args)).result).toBe(isFloat)
+    }
+    test(1, true, true)
+    test(1.5, false, true)
+    test(-1, false, false)
+    test(2.5, false, false)
+  })
+})
+
+describe('matchIntDate', () => {
+  const YEAR = 365.25 * 24 * 60 * 60 * 1000
+
+  it('without options, 10 years before and after the call', () => {
+    const date = Date.now()
+    function test(years: number, result: boolean) {
+      const actual = date + Math.round(years * YEAR)
+      expect(match(actual, matchIntDate()).result).toBe(result)
+    }
+    test(0, true)
+    test(-9.9, true)
+    test(-10.1, false)
+    test(9.9, true)
+    test(10.1, false)
+  })
+
+  it('min and max', () => {
+    expect(match(1, matchIntDate({ min: 0 })).result).toBe(true)
+    expect(match(1, matchIntDate({ min: 2 })).result).toBe(false)
+    expect(match(1, matchIntDate({ max: 2 })).result).toBe(false)
+    expect(match(1, matchIntDate({ min: 0, max: 0 })).result).toBe(false)
+  })
 })
 
 describe('matchRangeDate', () => {
+  const date = Date.now()
+  const date2019 = new Date(2019, 0, 1).getTime()
+  const dateHourLater = date + 60 * 60 * 1000
+
   it('checks its bounds from 2020-01-01 to 15 minutes after the call', () => {
-    const date = Date.now()
-    const date2019 = new Date(2019, 0, 1).getTime()
-    const dateHourLater = date + 60 * 60 * 1000
     expect(match([date - 1000, date], matchRangeDate()).result).toBe(true)
     expect(match([date2019, date], matchRangeDate()).result).toBe(false)
     expect(match([date, dateHourLater], matchRangeDate()).result).toBe(false)
+  })
+
+  it('common sets other bounds, and null keeps the default one', () => {
+    function test(
+      actual: [number, number],
+      common: MatchRangeOptions['common'],
+      result: boolean,
+    ) {
+      expect(match(actual, matchRangeDate({ common })).result).toBe(result)
+    }
+    test([date2019, date], { min: 0 }, true)
+    test([date2019, date], { min: null }, false)
+    test([date, dateHourLater], { max: dateHourLater }, true)
+    test([date, dateHourLater], { min: 0 }, false)
+  })
+
+  it('without common, the options of from and to override the default bounds', () => {
+    const matcher = matchRangeDate({ from: { min: 0 } })
+    expect(match([date2019, date], matcher).result).toBe(true)
+    expect(match([date, date2019], matcher).result).toBe(false)
+  })
+})
+
+describe('matchValueState', () => {
+  const state = new ValueState({ value: 1, hasValue: true })
+
+  it('checks only the given properties', () => {
+    expect(match(state, matchValueState({})).result).toBe(true)
+    expect(match(state, matchValueState({ value: 1 })).result).toBe(true)
+    expect(match(state, matchValueState({ value: 2 })).result).toBe(false)
+    expect(match(state, matchValueState({ hasError: true })).result).toBe(false)
+  })
+
+  it('an object with the same properties, and one with others', () => {
+    expect(match<unknown>({ value: 1 }, matchValueState({})).result).toBe(true)
+    expect(match<unknown>({ other: 1 }, matchValueState({})).result).toBe(false)
+    expect(match<unknown>({ loading: 1 }, matchValueState({})).result).toBe(
+      false,
+    )
   })
 })

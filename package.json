@@ -73,7 +73,7 @@
     "lint:fallow": "fallow",
     "lint": "run-p lint:es",
     "lint:fix": "run-s lint:es:fix",
-    "lint-staged": "lint-staged",
+    "lint-staged": "lint-staged --no-stash --concurrent false",
     "check:types": "tsc --noEmit",
     "check": "run-p audit check:types lint",
     "========================= test =========================": "",

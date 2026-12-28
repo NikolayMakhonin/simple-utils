@@ -26,8 +26,8 @@ export class MatcherObjectEntry<T> extends Matcher<
   protected override nameDefault(): string {
     const { expected } = this._args
     return expected == null
-      ? 'object entries'
-      : `object entries(${expectedToString(expected)})`
+      ? 'object entry'
+      : `object entry(${expectedToString(expected)})`
   }
 }
 

@@ -6,6 +6,8 @@ import {
   matchArray,
   matchArrayIncludes,
   matchArrayItem,
+  matchArrayLength,
+  matchDeep,
   matchInt,
   matchObject,
   matchOr,
@@ -49,17 +51,24 @@ describe('check perf', () => {
     return Array.from({ length: 100 }, (_, i) => start + i)
   }
 
-  function createRepeatedCallWithMatcher() {
+  function createRecord(id: number) {
+    return { id, tags: ['a', 'b'], address: { city: 'c', zip: null } }
+  }
+
+  function createRepeatedCallWithMatcher(
+    getActual: (index: number) => unknown,
+    getExpected: (index: number) => unknown,
+  ) {
     const target = check
     return () => {
       for (let i = 0; i < CALLS_COUNT; i++) {
-        target(createUser(i))(matchUser(i))
+        target(getActual(i))(getExpected(i))
       }
     }
   }
 
   // A value that does not match ends the test, so its time does not matter
-  it('a value that matches a plain value, a matcher, an object with matchers, the same with new matchers at each call, three matchers of a list, and matchOr', () => {
+  it('values that match a plain value and different kinds of matchers, some of them created at each call', () => {
     const result = calcPerformance({
       time: 5000,
       timeGc: 1000,
@@ -74,7 +83,7 @@ describe('check perf', () => {
           () => matchInt({ min: 0 }),
         ),
         createRepeatedCall(createUser, matchUser),
-        createRepeatedCallWithMatcher(),
+        createRepeatedCallWithMatcher(createUser, matchUser),
         createRepeatedCall(createList, i => matchArray(createList(i))),
         createRepeatedCall(createList, () => matchArrayItem(null, matchInt())),
         // The item in the middle of the list
@@ -83,6 +92,13 @@ describe('check perf', () => {
           i => i,
           () => matchOr<unknown>(matchString(), matchInt()),
         ),
+        createRepeatedCallWithMatcher(
+          i => [i],
+          () => matchArrayLength({ max: 5 }),
+        ),
+        createRepeatedCallWithMatcher(createRecord, i =>
+          matchDeep(createRecord(i)),
+        ),
       ],
     })
     console.log(
@@ -90,9 +106,9 @@ describe('check perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [13654 +/- 1142, 18217 +/- 1263, 92434 +/- 4674, 168515 +/- 744, 1829404 +/- 355535,
-    // 2157164 +/- 232897, 685022 +/- 27124, 76517 +/- 9709]
-    // gc.allocatedBytes.absoluteDiff: [13600 +/- 0, 13600 +/- 0, 61600 +/- 0, 102400 +/- 0, 1040968 +/- 0,
-    // 1040872 +/- 0, 571264 +/- 0, 84800 +/- 0]
+    // cycles.absoluteDiff: [15687 +/- 1304, 21681 +/- 3124, 103183 +/- 14805, 201832 +/- 16814, 2246993 +/- 323228,
+    // 2330405 +/- 148233, 782404 +/- 62914, 83659 +/- 8638, 180177 +/- 12585, 644871 +/- 9320]
+    // gc.allocatedBytes.absoluteDiff: [13600 +/- 0, 13600 +/- 0, 61600 +/- 0, 104800 +/- 0, 1040872 +/- 0,
+    // 1040872 +/- 0, 571264 +/- 0, 84800 +/- 0, 115200 +/- 0, 370416 +/- 0]
   })
 })
