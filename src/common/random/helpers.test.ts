@@ -63,7 +63,7 @@ describe('randomFloat', () => {
     for (const toExclusive of [0, -1, NaN, Infinity]) {
       expect(() => randomFloat(rnd, toExclusive)).toThrow(
         new Error(
-          `[random][randomFloat] toExclusive (${toExclusive}) - from (0) must be a finite number > 0`,
+          `[randomFloat] toExclusive (${toExclusive}) - from (0) should be a finite number > 0`,
         ),
       )
     }
@@ -76,7 +76,7 @@ describe('randomFloat', () => {
     ]) {
       expect(() => randomFloat(rnd, from, toExclusive)).toThrow(
         new Error(
-          `[random][randomFloat] toExclusive (${toExclusive}) - from (${from}) must be a finite number > 0`,
+          `[randomFloat] toExclusive (${toExclusive}) - from (${from}) should be a finite number > 0`,
         ),
       )
     }
@@ -109,13 +109,13 @@ describe('randomInt', () => {
     ] as const) {
       expect(() => randomInt(rnd, from, toExclusive)).toThrow(
         new Error(
-          `[random][randomInt] from (${from}) and toExclusive (${toExclusive}) must be integers`,
+          `[randomInt] from (${from}) and toExclusive (${toExclusive}) should be integers`,
         ),
       )
     }
     expect(() => randomInt(rnd, 3, 3)).toThrow(
       new Error(
-        '[random][randomFloat] toExclusive (3) - from (3) must be a finite number > 0',
+        '[randomFloat] toExclusive (3) - from (3) should be a finite number > 0',
       ),
     )
   })
@@ -160,14 +160,14 @@ describe('randomIndexWeighted', () => {
     for (const weight of [-1, -Infinity, NaN, Infinity]) {
       expect(() => randomIndexWeighted(rnd, [2, weight])).toThrow(
         new Error(
-          `[random][randomIndexWeighted] weight (${weight}) of index 1 must be a finite number >= 0`,
+          `[randomIndexWeighted] weight (${weight}) of index 1 should be a finite number >= 0`,
         ),
       )
     }
     for (const length of [NaN, 1.5, -1]) {
       expect(() => randomIndexWeighted(rnd, length, () => 1)).toThrow(
         new Error(
-          `[random][randomIndexWeighted] length (${length}) must be an integer >= 0`,
+          `[randomIndexWeighted] length (${length}) should be an integer >= 0`,
         ),
       )
     }
@@ -175,7 +175,7 @@ describe('randomIndexWeighted', () => {
     const getWeightMissing = undefined as unknown as () => number
     expect(() => randomIndexWeighted(rnd, 1, getWeightMissing)).toThrow(
       new Error(
-        '[random][randomIndexWeighted] weight (undefined) of index 0 must be a finite number >= 0',
+        '[randomIndexWeighted] weight (undefined) of index 0 should be a finite number >= 0',
       ),
     )
     let callsCount = 0
@@ -186,7 +186,7 @@ describe('randomIndexWeighted', () => {
       }),
     ).toThrow(
       new Error(
-        '[random][randomIndexWeighted] getWeight must give the same weight for an index at every call',
+        '[randomIndexWeighted] getWeight should give the same weight for an index at every call',
       ),
     )
   })
@@ -222,7 +222,7 @@ describe('randomBoolean', () => {
     for (const trueProbability of [NaN, -0.1, 1.1]) {
       expect(() => randomBoolean(rnd, trueProbability)).toThrow(
         new Error(
-          `[random][randomBoolean] trueProbability (${trueProbability}) must be from 0 to 1`,
+          `[randomBoolean] trueProbability (${trueProbability}) should be from 0 to 1`,
         ),
       )
     }
@@ -281,7 +281,7 @@ describe('randomItem', () => {
 
   it('errors', () => {
     expect(() => randomItem(new Random(0), [])).toThrow(
-      new Error('[random][randomItem] items is empty'),
+      new Error('[randomItem] items should not be empty'),
     )
   })
 })
@@ -305,14 +305,12 @@ describe('randomItems', () => {
 
   it('errors', () => {
     const rnd = new Random(0)
-    const errorEmpty = new Error('[random][randomItem] items is empty')
+    const errorEmpty = new Error('[randomItem] items should not be empty')
     expect(() => randomItems(rnd, [], 1)).toThrow(errorEmpty)
     expect(() => randomItems(rnd, [1], 2, true)).toThrow(errorEmpty)
     for (const count of [NaN, -1, 1.5]) {
       expect(() => randomItems(rnd, [1], count)).toThrow(
-        new Error(
-          `[random][randomItems] count (${count}) must be an integer >= 0`,
-        ),
+        new Error(`[randomItems] count (${count}) should be an integer >= 0`),
       )
     }
   })
@@ -320,7 +318,7 @@ describe('randomItems', () => {
 
 describe('randomEnum', () => {
   // The object that TypeScript emits for an enum, where a numeric member also maps its value back to its name. The test
-  // writes it out, because erasableSyntaxOnly of tsconfig.new.json rejects the syntax of enum
+  // writes it out, because erasableSyntaxOnly of tsconfig.json rejects the syntax of enum
   const NumericEnum = { A: 0, '0': 'A', B: 1, '1': 'B', C: 2, '2': 'C' }
 
   function testValues(
@@ -354,7 +352,7 @@ describe('randomEnum', () => {
 
   it('errors', () => {
     const rnd = new Random(0)
-    const errorEmpty = new Error('[random][randomItem] items is empty')
+    const errorEmpty = new Error('[randomItem] items should not be empty')
     expect(() => randomEnum(rnd, {})).toThrow(errorEmpty)
     expect(() => randomEnum(rnd, NumericEnum, () => false)).toThrow(errorEmpty)
   })

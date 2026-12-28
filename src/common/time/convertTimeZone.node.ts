@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { calcMinifiedSize } from 'src/node/test/size/calcMinifiedSize'
-import { convertTimeZone } from './timeZone'
+import { convertTimeZone } from './convertTimeZone'
 
 describe('convertTimeZone', () => {
   afterEach(() => {
@@ -44,7 +44,9 @@ describe('convertTimeZone', () => {
 
   it('size', async () => {
     expect(
-      await calcMinifiedSize([new URL('./timeZone.ts', import.meta.url)]),
+      await calcMinifiedSize([
+        new URL('./convertTimeZone.ts', import.meta.url),
+      ]),
     ).toBeLessThanOrEqual(872)
   })
 })

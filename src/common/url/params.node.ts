@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { calcMinifiedSize } from 'src/node/test/size/calcMinifiedSize'
-import { urlGetParams } from './urlGet'
+import { urlGetParams } from './params'
 
-describe('urlGet', () => {
+describe('url params', () => {
   it('size', async () => {
     expect(
-      await calcMinifiedSize([new URL('./urlGet.ts', import.meta.url)]),
+      await calcMinifiedSize([new URL('./params.ts', import.meta.url)]),
     ).toBeLessThanOrEqual(1614)
   })
 })

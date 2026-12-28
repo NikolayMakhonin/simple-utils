@@ -1,22 +1,50 @@
-import { WorkerNode } from './WorkerNode'
-import { type IWorker, WorkerError, WorkerErrorType } from '../types'
+import { Locker } from 'src/common/async/Locker'
 import { formatAny } from 'src/common/string/format/format-any'
+import type { IWorker } from '../types'
+import { WorkerError, WorkerErrorType } from '../WorkerError'
+import { WorkerNode } from './WorkerNode'
 
-// The module name is in a variable, so that bundlers cannot follow the import.
-// A bundler that follows the import would put Vite into the build of this library
-// and into the bundle of every app that uses createWorkerVite.
-// Vite must be loaded from the node_modules of the app
+// A bundler cannot follow an import whose module name is in a variable. Otherwise it would put Vite into the build of this
+// library, and into the bundle of every app that uses createWorkerVite. Vite has to come from the node_modules of the app
 const VITE_MODULE_NAME = 'vite'
 
-async function _createWorkerVite(
+export type CreateWorkerViteOptions = {
+  /**
+   * The config file of Vite for the thread. A relative path is resolved against the working directory. Each thread loads
+   * its config at its start, so a config with only what the script needs makes the start shorter. Default: the config of
+   * the project, which Vite finds itself
+   */
+  configFile?: null | string
+}
+
+// Threads that started Vite 6 at the same time crashed the whole process in 5 of 12 attempts (heap corruption), and in
+// none of 12 when they started one after another. With Vite 8, none of 24 attempts crashed, but the peer dependency also
+// allows Vite 6
+const locker = /* @__PURE__ */ new Locker()
+
+/**
+ * Starts a worker thread of Node.js that runs a source file, for example of TypeScript, through the Vite that the project
+ * has installed. Resolves when the thread has run the file. Rejects if the file throws, ends the thread, or posts a
+ * message before that.
+ * Each error of the thread is also written to the console. Calls at the same time start their threads one after another
+ */
+export function createWorkerVite(
   workerPathOrUrl: string | URL,
-  configFile: string | undefined,
+  options?: null | CreateWorkerViteOptions,
+): Promise<IWorker> {
+  const configFile = options?.configFile ?? undefined
+  return locker.lock(() => startWorkerVite(workerPathOrUrl, configFile))
+}
+
+async function startWorkerVite(
+  workerPathOrUrl: string | URL,
+  configFile: undefined | string,
 ): Promise<IWorker> {
   const [{ Worker: NodeWorker }, { fileURLToPath }] = await Promise.all([
     import('worker_threads'),
     import('url'),
-    // Vite is loaded in this thread too: the process can crash when a worker thread
-    // exits while it is the only thread that has loaded Vite's native addon
+    // This thread loads Vite too. The process can crash when a worker thread ends while no other thread has loaded the
+    // native addon of Vite
     // see: https://github.com/napi-rs/package-template/issues/308
     import(/* @vite-ignore */ VITE_MODULE_NAME),
   ])
@@ -24,91 +52,46 @@ async function _createWorkerVite(
     './-res/vite-worker.mjs?no-inline',
     import.meta.url,
   )
-  const nodeWorker = new NodeWorker(fileURLToPath(viteWorkerUrl), {
-    workerData: {
-      scriptPath:
-        workerPathOrUrl instanceof URL
-          ? fileURLToPath(workerPathOrUrl)
-          : workerPathOrUrl,
-      configFile,
-    },
-  })
-  const worker = new WorkerNode(nodeWorker)
+  const scriptPath =
+    workerPathOrUrl instanceof URL
+      ? fileURLToPath(workerPathOrUrl)
+      : workerPathOrUrl
+  const worker = new WorkerNode(
+    new NodeWorker(fileURLToPath(viteWorkerUrl), {
+      workerData: { scriptPath, configFile },
+    }),
+  )
   worker.on('error', error => {
     console.error(
-      `[createWorkerVite] error in the worker thread` +
-        ` of script (${String(workerPathOrUrl)})`,
+      `[createWorkerVite] error in the worker thread of script (${String(workerPathOrUrl)})`,
       error,
     )
   })
-
-  await new Promise<void>((resolve, reject) => {
-    function unsubscribe() {
-      worker.off('message', onMessage)
-      worker.off('error', onError)
-    }
-    function onMessage(message: any) {
-      unsubscribe()
-      if (message === 'ready') {
-        resolve()
-      } else {
-        void worker.terminate()
-        reject(
-          new WorkerError(
-            WorkerErrorType.messageError,
-            `[createWorkerVite] the worker thread posted a message` +
-              ` before 'ready': ${formatAny(message)}`,
-          ),
-        )
-      }
-    }
-    function onError(error: Error) {
-      unsubscribe()
-      reject(error)
-    }
-    worker.on('message', onMessage)
-    worker.on('error', onError)
-  })
-
+  await waitReady(worker)
   return worker
 }
 
-let prevCreateWorkerVitePromise: Promise<IWorker> | null = null
+/** Waits for the message `ready`, which vite-worker.mjs sends when it has run the script */
+function waitReady(worker: IWorker): Promise<void> {
+  return new Promise((resolve, reject) => {
+    function onMessage(message: unknown): void {
+      worker.off('message', onMessage)
+      if (message === 'ready') {
+        resolve()
+        return
+      }
+      // The caller gets no worker, so nobody else could end it
+      void worker.terminate()
+      reject(
+        new WorkerError(
+          WorkerErrorType.messageError,
+          `[createWorkerVite] the worker thread posted a message before 'ready': ${formatAny(message)}`,
+        ),
+      )
+    }
 
-export type CreateWorkerViteOptions = {
-  /**
-   * The vite config file of the thread, resolved against the working directory
-   * as Vite resolves configFile; without it, the thread finds the config
-   * of the project as Vite does. Each thread loads its config at its start,
-   * so a config with exclusively what the script needs makes the start shorter
-   */
-  configFile?: null | string
-}
-
-/**
- * Starts a Node.js worker thread that runs the source file (TypeScript, etc)
- * through the Vite installed in the project, with the vite config of the project
- * or the configFile of the options.
- * Concurrent calls start their threads one after another.
- * Resolves after the file has been imported.
- * Rejects when the file throws, exits or posts a message during the import
- */
-export async function createWorkerVite(
-  workerPathOrUrl: string | URL,
-  options?: null | CreateWorkerViteOptions,
-): Promise<IWorker> {
-  const configFile = options?.configFile ?? undefined
-  // Starts the threads one after another: with Vite 6, threads that started Vite
-  // at the same time crashed the whole process in 5 of 12 attempts (heap corruption),
-  // one after another in none of 12.
-  // With Vite 8 none of 24 attempts crashed, but the peer dependency allows Vite 6
-  if (prevCreateWorkerVitePromise) {
-    prevCreateWorkerVitePromise = prevCreateWorkerVitePromise.then(
-      () => _createWorkerVite(workerPathOrUrl, configFile),
-      () => _createWorkerVite(workerPathOrUrl, configFile),
-    )
-  } else {
-    prevCreateWorkerVitePromise = _createWorkerVite(workerPathOrUrl, configFile)
-  }
-  return prevCreateWorkerVitePromise
+    worker.on('message', onMessage)
+    // This listener stays, because `reject` does nothing after the promise has settled
+    worker.on('error', reject)
+  })
 }

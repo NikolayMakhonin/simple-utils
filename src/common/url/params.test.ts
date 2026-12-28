@@ -9,9 +9,9 @@ import {
   urlParamToBoolean,
   urlParamToFloat,
   urlParamToInt,
-} from './urlGet'
+} from './params'
 
-describe('urlGet', () => {
+describe('url params', () => {
   it('urlGetParams', () => {
     const params = new URLSearchParams('a=1')
     expect(urlGetParams(params)).toBe(params)
@@ -93,7 +93,7 @@ describe('urlGet', () => {
     test('Infinity', null)
   })
 
-  it('urlGet', () => {
+  it('urlGetString, urlGetBoolean, urlGetInt, and urlGetFloat give the value of a name, or null', () => {
     const url = 'https://example.test/?some-name=x&flag=yes&count=5&rate=0.5'
     expect(urlGetString('absent', url)).toBeNull()
     expect(urlGetString('absent', url, { looseNames: true })).toBeNull()

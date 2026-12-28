@@ -93,7 +93,7 @@ export class Subject<From = void> implements ISubject<From> {
     // startStopNotifier emits
     const isCircular = this.#starting && !this.#emitting
     if (isCircular && this.#actionOnCircular === 'throw') {
-      throw new Error('[Rx][Subject] Circular subscription detected')
+      throw new Error('[Subject] Circular subscription detected')
     }
     const isFirst = this.#subscriptions.size === 0
     const subscription = {
@@ -184,7 +184,7 @@ export class Subject<From = void> implements ISubject<From> {
   #invalidateListeners(): void {
     if (this.#invalidating) {
       if (this.#actionOnCircular === 'throw') {
-        throw new Error('[Rx][Subject] Circular invalidate detected')
+        throw new Error('[Subject] Circular invalidate detected')
       }
       return
     }
@@ -241,7 +241,7 @@ export class Subject<From = void> implements ISubject<From> {
 
   #emitCircular(event: From): void {
     if (this.#actionOnCircular === 'throw') {
-      throw new Error('[Rx][Subject] Circular emit detected')
+      throw new Error('[Subject] Circular emit detected')
     }
     // No listener gets this event. So those that the outer emission has not reached yet must not wait for it
     this.#invalidated = false
@@ -278,7 +278,7 @@ export class Subject<From = void> implements ISubject<From> {
   update(updater: Updater<From>): PromiseOrValue<void> {
     if (!this.#emitLast) {
       throw new Error(
-        '[Rx][Subject] update available only for subjects with emitLastEvent',
+        '[Subject] update available only for subjects with emitLastEvent',
       )
     }
     return this.emit(updater(this.#last as From))

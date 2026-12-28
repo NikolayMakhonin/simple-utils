@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { calcMinifiedSize } from 'src/node/test/size/calcMinifiedSize'
 
-describe('createConverterJsonGzip', () => {
+describe('createConverterBufferToGzip', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([
-        new URL('./converterJsonGzip.ts', import.meta.url),
+        new URL('./createConverterBufferToGzip.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(216)
+    ).toBeLessThanOrEqual(194)
   })
 })

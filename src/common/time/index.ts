@@ -1,5 +1,5 @@
 export type { GetDateInetOptions } from './getDateInet'
-export * from './timeZone'
+export * from './convertTimeZone'
 export * from './clock-time'
 export * from './clock-date'
 export * from './clock'

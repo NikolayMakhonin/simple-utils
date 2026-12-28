@@ -468,7 +468,7 @@ describe('Subject', () => {
     const subjectWithoutLast = new Subject<number>()
     expect(subjectWithoutLast.emitLast).toBe(false)
     expect(() => subjectWithoutLast.update(last => last)).toThrow(
-      '[Rx][Subject] update available only for subjects with emitLastEvent',
+      '[Subject] update available only for subjects with emitLastEvent',
     )
   })
 
@@ -491,7 +491,7 @@ describe('Subject', () => {
         }
         if (actionOnCircular == null || actionOnCircular === 'throw') {
           expect(() => subject.emit(1)).toThrow(
-            '[Rx][Subject] Circular emit detected',
+            '[Subject] Circular emit detected',
           )
         } else {
           void subject.emit(1)
@@ -536,9 +536,7 @@ describe('Subject', () => {
           })
         }
         if (actionOnCircular === 'throw') {
-          expect(subscribe).toThrow(
-            '[Rx][Subject] Circular subscription detected',
-          )
+          expect(subscribe).toThrow('[Subject] Circular subscription detected')
           expect(subject1.hasListeners || subject2.hasListeners).toBe(false)
         } else {
           subscribe()
@@ -592,11 +590,11 @@ describe('Subject', () => {
 
       if (actionOnCircular === 'throw') {
         expect(() => invalidateSubject()).toThrow(
-          '[Rx][Subject] Circular invalidate detected',
+          '[Subject] Circular invalidate detected',
         )
         // The subject must not stay in the middle of a notification after the throw
         expect(() => invalidateSubject()).toThrow(
-          '[Rx][Subject] Circular invalidate detected',
+          '[Subject] Circular invalidate detected',
         )
       } else {
         invalidateSubject()

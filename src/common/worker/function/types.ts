@@ -1,71 +1,63 @@
 import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
-import {
-  type IWorkerEventBus,
-  type WorkerData,
-  type WorkerEvent,
-} from '../types'
-import type { PromiseLikeOrValue, EnumOf } from 'src/common/types/common'
+import type { EnumOf, PromiseLikeOrValue } from 'src/common/types/common'
+import type { IWorkerEventBus, WorkerData, WorkerEvent } from '../types'
 
 // region WorkerFunctionClient
 
-/**
- * Single function call controller.
- */
+/** One call of a function in a worker. The caller and the running function can send each other events */
 export interface IWorkerFunctionCall<
   Output,
-  EventInput extends WorkerEvent<any> = never,
-  EventOutput extends WorkerEvent<any> = never,
+  EventInput extends WorkerEvent<unknown> = never,
+  EventOutput extends WorkerEvent<unknown> = never,
 > extends IWorkerEventBus<EventInput, EventOutput> {
   /**
-   * Connects to the worker and starts the function.
-   * The function executes all synchronous operations until the first await.
-   * The function is expected to subscribe to eventBus before its first await,
-   * so after start() the client can call emit()
-   * with a guarantee that events will be handled by the function.
+   * Connects to the worker and sends it the input, with which the function starts. After that, the caller can emit events.
+   * They reach the worker after the input, so a function that subscribes before its first await gets all of them.
+   * Rejects with the error that has ended the call if the call fails or is cancelled before the input is sent.
+   * The function starts only once, so each further call gives the same promise
    */
   start(): Promise<void>
+
   /**
-   * Waits for the function to complete and returns the output.
-   * If called without start(), starts the function automatically.
+   * Gives the output of the function when it has ended. Rejects if the function or the worker fails, or if the call is
+   * cancelled. Calls start() itself
    */
   end(): Promise<WorkerData<Output>>
 }
 
 export type WorkerFunctionClientOptions<Input> = {
+  /** The input of the function */
   readonly data: WorkerData<Input>
+  /**
+   * Cancels the call. The connector can end the worker then. If it does not, the function gets the abort by a signal of
+   * its own, and the call waits until the function has ended
+   */
   readonly abortSignal?: null | IAbortSignalFast
 }
 
 /**
- * Initializes single function call controller.
+ * Prepares a call of a function in a worker. The call begins with its method start or end.
  *
- * Simple usage:
+ * Without events:
  * ```ts
- * const workerFunction: WorkerFunctionClient<Input, Output> = ...
- * const output = await workerFunction({ data: inputData }).end()
+ * const output = await workerFunction({ data: { data: input } }).end()
  * ```
  *
- * Usage with events:
+ * With events:
  * ```ts
- * const workerFunction: WorkerFunctionClient<
- *   Input, Output, EventInput, EventOutput
- * > = ...
- * const call = workerFunction({ data: inputData })
+ * const call = workerFunction({ data: { data: input } })
  * call.subscribe(event => { ... })
  * await call.start()
- * call.emit({ type: 'event', data: { data: ..., transferList: [...] } })
- * const [response1, response2] = await Promise.all([
- *   workerRequest(call, request1),
- *   workerRequest(call, request2),
- * ])
+ * call.emit({ type: 'event', data: { data: ... } })
+ * const response = await workerRequest(call, { data: ... })
  * const output = await call.end()
  * ```
  */
 export type WorkerFunctionClient<
   Input,
   Output,
-  EventInput extends WorkerEvent<any> = never,
-  EventOutput extends WorkerEvent<any> = never,
+  EventInput extends WorkerEvent<unknown> = never,
+  EventOutput extends WorkerEvent<unknown> = never,
 > = (
   options: WorkerFunctionClientOptions<Input>,
 ) => IWorkerFunctionCall<Output, EventInput, EventOutput>
@@ -74,21 +66,26 @@ export type WorkerFunctionClient<
 
 // region WorkerFunctionServer
 
+/** What a function in a worker gets for one call */
 export type WorkerFunctionServerOptions<
   Input,
-  EventInput extends WorkerEvent<any> = never,
-  EventOutput extends WorkerEvent<any> = never,
+  EventInput extends WorkerEvent<unknown> = never,
+  EventOutput extends WorkerEvent<unknown> = never,
 > = {
+  /** The input that the caller has given */
   data: WorkerData<Input>
+  /** Aborts when the caller cancels the call or is gone, and when the call has ended */
   abortSignal: IAbortSignalFast
+  /** Emits events to the caller, and gives the events of the caller. An error of a listener ends the call with this error */
   eventBus: IWorkerEventBus<EventOutput, EventInput>
 }
 
+/** A function in a worker. The caller gets its result, or the error that it throws */
 export type WorkerFunctionServer<
   Input,
   Output,
-  EventInput extends WorkerEvent<any> = never,
-  EventOutput extends WorkerEvent<any> = never,
+  EventInput extends WorkerEvent<unknown> = never,
+  EventOutput extends WorkerEvent<unknown> = never,
 > = (
   options: WorkerFunctionServerOptions<Input, EventInput, EventOutput>,
 ) => PromiseLikeOrValue<WorkerData<Output>>
@@ -108,13 +105,18 @@ export type WorkerFunctionRequestInput<Input> = {
   data: Input
 }
 
-export type WorkerFunctionRequestEvent<EventInput extends WorkerEvent<any>> = {
+export type WorkerFunctionRequestEvent<
+  EventInput extends WorkerEvent<unknown>,
+> = {
   type: typeof WorkerFunctionRequestType.event
   data: EventInput
 }
 
-export type WorkerFunctionRequest<Input, EventInput extends WorkerEvent<any>> =
-  WorkerFunctionRequestInput<Input> | WorkerFunctionRequestEvent<EventInput>
+/** What the caller sends to the worker: the input once, and then events */
+export type WorkerFunctionRequest<
+  Input,
+  EventInput extends WorkerEvent<unknown>,
+> = WorkerFunctionRequestInput<Input> | WorkerFunctionRequestEvent<EventInput>
 
 // endregion
 
@@ -133,15 +135,17 @@ export type WorkerFunctionResponseOutput<Output> = {
   data: Output
 }
 
-export type WorkerFunctionResponseEvent<EventOutput extends WorkerEvent<any>> =
-  {
-    type: typeof WorkerFunctionResponseType.event
-    data: EventOutput
-  }
+export type WorkerFunctionResponseEvent<
+  EventOutput extends WorkerEvent<unknown>,
+> = {
+  type: typeof WorkerFunctionResponseType.event
+  data: EventOutput
+}
 
+/** What the worker sends to the caller: events, and the output at the end */
 export type WorkerFunctionResponse<
   Output,
-  EventOutput extends WorkerEvent<any>,
+  EventOutput extends WorkerEvent<unknown>,
 > =
   | WorkerFunctionResponseOutput<Output>
   | WorkerFunctionResponseEvent<EventOutput>

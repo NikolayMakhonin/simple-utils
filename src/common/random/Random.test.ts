@@ -140,7 +140,7 @@ describe('Random', () => {
 
   it('errors', () => {
     expect(() => new Random(NaN)).toThrow(
-      '[random][Random] seed (NaN) must be an integer',
+      '[Random][constructor] seed (NaN) should be an integer',
     )
     expect(() => new Random(1.5)).toThrow('seed (1.5)')
     expect(() => new Random(Infinity)).toThrow('seed (Infinity)')

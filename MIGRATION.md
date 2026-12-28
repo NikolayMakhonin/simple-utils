@@ -2,7 +2,9 @@
 
 This guide lists only the changes after which your code still compiles and passes the type check, but works differently. Search it for the names of the functions and classes that you use, and check the places of your code that use them.
 
-## From version 5 to 6
+## From version 4.0.2 or 5 to 6
+
+What this section says about version 5 is also true for version 4.0.2. Some of the functions and classes, such as `dateSyncStart`, do not exist in version 4.0.2. If you update from this version, skip what the guide says about them.
 
 ### `getNormalizedObject`
 
@@ -495,13 +497,35 @@ If the function that you pass to `getOrCreate` returns `null`, the cache now kee
 
 If `null` means in your code that there is no value yet, throw an error instead. A cache without `storages.error` does not keep the error, so the next call calls the function again.
 
-### `FileStorage`, `FileStatStorage`
+### `FileStorage`, `FileStatStorage`, `createFileCacheOptions`
 
-They throw for a key whose file would lie outside of `dir`, for example if `converterSubPath` gives the path `../file` for the key. Version 5 read, wrote, and deleted such files. If you need them, choose a `dir` that contains all files.
+They throw for a key that has no file of its own. This concerns only keys that your own code makes, for example in `converterInput`. The default keys of `createFileCacheOptions` always have a file of their own. There are two cases:
+
+- The file would lie outside of `dir`, for example for the key `../file`. Version 5 read, wrote, and deleted such files. If you need them, choose a `dir` that contains all files.
+- The file belongs to another key. For example, the keys `a//b` and `a\b` lead to the file of the key `a/b`. In version 5 these keys shared the file, so a cache could return the value of one input for another. If such inputs mean the same in your code, give them the same key, as in this example. If they mean different things, leave out `converterInput`. The cache then makes the key from a hash of the input.
+
+  ```ts
+  converterInput: input => input.replace(/[\\/]+/g, '/')
+  ```
+
+If you pass `splitKeyLetters` to `createConverterSubPath`, a key must not contain any slash. In version 5, with `splitKeyLetters: 2` for example, the keys `ab/cd` and `abcd` shared a file.
+
+If you pass a `converterSubPath` of your own to `FileStorage`, its `from` must return the key for the path that `to` has given for this key. Otherwise, `get`, `set`, and `delete` throw. In version 5 these three methods did not call `from`, so they worked, for example, also with a `from` that always returned `null`. `from` gets the path relative to `dir`, with forward slashes and without a slash at the start:
+
+```ts
+converterSubPath: {
+  to: key => `${key}.bin`,
+  from: subPath => (subPath.endsWith('.bin') ? subPath.slice(0, -4) : null),
+}
+```
+
+### `createConverterSubPath`
+
+If your `prefix` begins with a slash, such as `/p/`, the path that `to` returns no longer begins with it. For the key `a`, it is now `p/a`. In version 5 it was `/p/a`. A `FileStorage` keeps its files in the same place as before. But if your own code joins this path to another text, add the slash there.
 
 ### `createFileCacheOptions`, `converterErrorToBuffer`, `createConverterErrorToGzip`
 
-If you pass `cacheErrors: true` to `createFileCacheOptions`, the cache keeps the error that your function throws, and later calls of `getOrCreate` with the same input throw it too. These later calls now throw an `Error` with the same `name`, `message`, `stack`, `cause`, and other properties. In version 5 they threw a text, which began with the name and the message. If your code handles this text, for example by `typeof error === 'string'`, let it read `error.message` and the other properties instead. Do not check the class of the error there, for example by `instanceof HttpError`. Only an `AbortError`, a `TimeoutError`, a `WorkerError`, and an `AggregateError` keep their class. Any other error, also a `TypeError`, is a plain `Error` in the later calls. Check `error.name` or another property.
+If you pass `cacheErrors: true` to `createFileCacheOptions`, the cache keeps an error that your function throws, except an `AbortError`. Later calls of `getOrCreate` with the same input throw the kept error too. These later calls now throw an `Error` with the same `name`, `message`, `stack`, `cause`, and other properties. In version 5 they threw a text, which began with the name and the message. If your code handles this text, for example by `typeof error === 'string'`, let it read `error.message` and the other properties instead. Do not check the class of the error there, for example by `instanceof HttpError`. Only a `TimeoutError`, a `WorkerError`, and an `AggregateError` keep their class. Any other error, also a `TypeError`, is a plain `Error` in the later calls. Check `error.name` or another property.
 
 If a property of the error holds a bigint, or an object that refers to itself, the cache does not keep the error. It writes a warning, and the next call calls your function again. Version 5 kept such errors too. If your function must not be called again, remove such a property before you throw the error.
 

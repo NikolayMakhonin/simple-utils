@@ -3,7 +3,7 @@ import {
   decompressGzipSync,
   isGzipCompressed,
 } from 'src/common/gzip/decompressGzipSync'
-import { createConverterJsonGzip } from './converterJsonGzip'
+import { createConverterJsonGzip } from './createConverterJsonGzip'
 
 describe('createConverterJsonGzip', () => {
   const VALUE = { text: 'ä'.repeat(100), list: [1, null] }

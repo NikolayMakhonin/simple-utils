@@ -1,6 +1,6 @@
 import { type ConverterAsync } from './types'
 import { converterJsonBuffer } from './converterJsonBuffer'
-import { createConverterBufferToGzip } from './converterBufferToGzip'
+import { createConverterBufferToGzip } from './createConverterBufferToGzip'
 import { type CompressGzipOptions } from 'src/common/gzip/compressGzipSync'
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-return -- The function `from` gives

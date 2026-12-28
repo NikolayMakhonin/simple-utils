@@ -230,7 +230,7 @@ describe('getAllElements', () => {
           filters: { excludeSelectors: ['html'] },
         }),
       ).rejects.toThrow(
-        '[getAllElements] The root element is left out by excludeSelectors',
+        '[test][getAllElements] The root element is left out by excludeSelectors',
       )
     })
   })

@@ -1,10 +1,24 @@
-import { describe, expect, it } from 'vitest'
-import type { IWorker, WorkerConnection, WorkerConnectRequest } from '../types'
-import { createWorkerConnectPool } from './createWorkerConnectPool'
-import { waitMicrotasks } from 'src/common/async/wait/waitMicrotasks'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
+import { waitMicrotasks } from 'src/common/async/wait/waitMicrotasks'
+import { clockDateReal } from 'src/common/time/clock-date'
+import type { PromiseOrValue } from 'src/common/types/common'
+import {
+  type IWorker,
+  type WorkerConnection,
+  type WorkerConnectRequest,
+  WorkerServerResponseType,
+} from '../types'
+import {
+  createWorkerConnectPool,
+  type WorkerConnectPool,
+} from './createWorkerConnectPool'
 
 describe('createWorkerConnectPool', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   /**
    * Runs the steps on a pool of mock workers: a name opens a connection
    * of that name, '-' with a name releases that connection, '!' with a name
@@ -19,18 +33,10 @@ describe('createWorkerConnectPool', () => {
     expectedServed: string[],
     expectedTerminations?: null | ExpectedTerminations,
   ) {
-    const served: string[] = []
-    const terminatedWorkerIndexes: number[] = []
+    const { pool, served, terminatedWorkerIndexes } = createMockPool(maxCount)
     const terminatedConnectionNames: string[] = []
-    let createdCount = 0
-    const pool = createWorkerConnectPool({
-      maxCount,
-      createWorker: () =>
-        new WorkerMock(createdCount++, served, terminatedWorkerIndexes),
-    })
     const connections = new Map<string, WorkerConnection>()
-    for (let i = 0; i < steps.length; i++) {
-      const step = steps[i]
+    for (const step of steps) {
       if (step === '*') {
         void pool.terminate()
       } else if (step.startsWith('-')) {
@@ -40,7 +46,7 @@ describe('createWorkerConnectPool', () => {
       } else {
         connections.set(
           step,
-          pool.connect(step, new MessageChannel().port1, () => {
+          connect(pool, step, () => {
             terminatedConnectionNames.push(step)
           }),
         )
@@ -48,6 +54,7 @@ describe('createWorkerConnectPool', () => {
     }
     // The pool sends a worker its connections, and ends it, once the worker is created,
     // so this happens after the steps
+    expect(terminatedConnectionNames).toEqual([])
     await waitMicrotasks()
     expect(served).toEqual(expectedServed)
     expect(terminatedWorkerIndexes).toEqual(
@@ -56,6 +63,40 @@ describe('createWorkerConnectPool', () => {
     expect(terminatedConnectionNames).toEqual(
       expectedTerminations?.connectionNames ?? [],
     )
+  }
+
+  /** Creates a pool of mock workers. A test can give one of them another start by its number in the order of creation */
+  function createMockPool(
+    maxCount: number,
+    start?:
+      null | ((createdCount: number) => PromiseOrValue<IWorker> | undefined),
+  ) {
+    const workers: WorkerMock[] = []
+    const createIndexes: number[] = []
+    const served: string[] = []
+    const terminatedWorkerIndexes: number[] = []
+    const pool = createWorkerConnectPool({
+      maxCount,
+      createWorker: index => {
+        createIndexes.push(index)
+        const worker = new WorkerMock(
+          createIndexes.length - 1,
+          served,
+          terminatedWorkerIndexes,
+        )
+        workers.push(worker)
+        return start?.(createIndexes.length) ?? worker
+      },
+    })
+    return { pool, workers, createIndexes, served, terminatedWorkerIndexes }
+  }
+
+  function connect(
+    pool: WorkerConnectPool,
+    connectionName: string,
+    onTerminate: (error?: unknown) => void = () => {},
+  ): WorkerConnection {
+    return pool.connect(connectionName, new MessageChannel().port1, onTerminate)
   }
 
   it('base', async () => {
@@ -126,144 +167,167 @@ describe('createWorkerConnectPool', () => {
     })
   })
 
+  it('a worker gets the port of the connection and the clock of this thread', async () => {
+    vi.spyOn(clockDateReal, 'offset', 'get').mockReturnValue(5)
+    vi.spyOn(clockDateReal, 'dateMinimum', 'get').mockReturnValue(6)
+    const { pool, workers } = createMockPool(1)
+    const { port1 } = new MessageChannel()
+    pool.connect('a', port1, () => {})
+    await waitMicrotasks()
+    expect(workers[0].messages).toEqual([
+      [
+        {
+          type: 'connect',
+          connectionName: 'a',
+          messagePort: port1,
+          clockDateRealOffset: 5,
+          clockDateRealDateMinimum: 6,
+        },
+        [port1],
+      ],
+    ])
+  })
+
   it('a worker created after the pool ended one gets the index of the ended one', async () => {
-    const createIndexes: number[] = []
-    const pool = createWorkerConnectPool({
-      maxCount: 3,
-      createWorker: index => {
-        createIndexes.push(index)
-        return new WorkerMock(index, [], [])
-      },
-    })
-    function connect(connectionName: string) {
-      return pool.connect(connectionName, new MessageChannel().port1, () => {})
-    }
-    const connectionA = connect('a')
-    connect('b')
-    connect('c')
+    const { pool, createIndexes } = createMockPool(3)
+    const connectionA = connect(pool, 'a')
+    connect(pool, 'b')
+    connect(pool, 'c')
     // Ends the worker of index 0, which holds exclusively this cancelled connection
     connectionA.abort()
-    connect('d')
+    connect(pool, 'd')
     expect(createIndexes).toEqual([0, 1, 2, 0])
     await pool.terminate()
   })
 
-  it('a worker that fails to start leaves the pool, and the connection that waits starts another one', async () => {
-    async function test(fail: () => Promise<IWorker>) {
-      const createIndexes: number[] = []
-      const served: string[] = []
-      const pool = createWorkerConnectPool({
-        maxCount: 1,
-        createWorker: index => {
-          createIndexes.push(index)
-          return createIndexes.length === 1
-            ? fail()
-            : new WorkerMock(index, served, [])
-        },
+  it.each([
+    [
+      'rejects',
+      () => Promise.reject<IWorker>(new Error('[test] start failed')),
+    ],
+    [
+      'throws',
+      () => {
+        throw new Error('[test] start failed')
+      },
+    ],
+  ])(
+    'if createWorker %s, the connection gets the error, and the connection that waits starts another worker',
+    async (_, fail) => {
+      const { pool, createIndexes, served, terminatedWorkerIndexes } =
+        createMockPool(1, createdCount =>
+          createdCount === 1 ? fail() : undefined,
+        )
+      const { port1, port2 } = new MessageChannel()
+      const messages: unknown[] = []
+      const closed = new Promise<void>(resolve => {
+        port2.addEventListener(
+          'message',
+          ({ data }: MessageEvent<{ type: string }>) => {
+            messages.push(data)
+            if (data.type === WorkerServerResponseType.close) {
+              resolve()
+            }
+          },
+        )
+        port2.start()
       })
-      pool.connect('a', new MessageChannel().port1, () => {})
-      pool.connect('b', new MessageChannel().port1, () => {})
+      const onTerminate = vi.fn()
+      const connectionFailed = pool.connect('a', port1, onTerminate)
+      connect(pool, 'b')
       await waitMicrotasks()
       expect(createIndexes).toEqual([0, 0])
-      expect(served).toEqual(['b0'])
+      expect(served).toEqual(['b1'])
+      await closed
+      expect(messages).toMatchObject([
+        {
+          type: WorkerServerResponseType.error,
+          error: { props: { message: '[test] start failed' } },
+        },
+        { type: WorkerServerResponseType.close },
+      ])
+
+      // The cancel of the connection ends no other worker
+      connectionFailed.abort()
+      await waitMicrotasks()
+      expect(onTerminate).not.toHaveBeenCalled()
+      expect(terminatedWorkerIndexes).toEqual([])
       await pool.terminate()
-    }
-
-    await test(async () => {
-      throw new Error('[test] start failed')
-    })
-    await test(() => {
-      throw new Error('[test] start failed')
-    })
-  })
-
-  it('the cancel of a connection of a worker that failed to start ends no other worker', async () => {
-    const terminatedWorkerIndexes: number[] = []
-    let createCount = 0
-    const pool = createWorkerConnectPool({
-      maxCount: 2,
-      createWorker: async index => {
-        createCount++
-        if (createCount === 1) {
-          throw new Error('[test] start failed')
-        }
-        return new WorkerMock(index, [], terminatedWorkerIndexes)
-      },
-    })
-    const connectionFailed = pool.connect(
-      'a',
-      new MessageChannel().port1,
-      () => {},
-    )
-    pool.connect('b', new MessageChannel().port1, () => {})
-    await waitMicrotasks()
-    connectionFailed.abort()
-    await pool.terminate()
-    expect(terminatedWorkerIndexes).toEqual([1])
-  })
+    },
+  )
 
   it('terminate resolves when a worker fails to start while the pool ends it', async () => {
     const start = new ManualPromise<IWorker>()
-    let terminateCount = 0
-    const pool = createWorkerConnectPool({
-      maxCount: 1,
-      createWorker: () => start.promise,
-    })
-    pool.connect('a', new MessageChannel().port1, () => {
-      terminateCount++
-    })
+    const { pool } = createMockPool(1, () => start.promise)
+    const onTerminate = vi.fn()
+    connect(pool, 'a', onTerminate)
     const terminated = pool.terminate()
     start.reject(new Error('[test] start failed'))
     await terminated
-    expect(terminateCount).toBe(1)
+    expect(onTerminate.mock.calls).toEqual([[undefined]])
+  })
+
+  it('terminate waits for the end of the workers, and tells the connections also if it fails', async () => {
+    const { pool, workers } = createMockPool(2)
+    const onTerminate = vi.fn()
+    connect(pool, 'a', onTerminate)
+    connect(pool, 'b', onTerminate)
+    const [ended, endedSecond] = [new ManualPromise(), new ManualPromise()]
+    vi.spyOn(workers[0], 'terminate').mockReturnValue(ended.promise)
+    vi.spyOn(workers[1], 'terminate').mockReturnValue(endedSecond.promise)
+    let isTerminated = false
+    const terminated = pool.terminate().finally(() => {
+      isTerminated = true
+    })
+    ended.resolve()
+    await waitMicrotasks()
+    expect(onTerminate).toHaveBeenCalledTimes(1)
+    expect(isTerminated).toBe(false)
+
+    const error = new Error('[test] terminate failed')
+    endedSecond.reject(error)
+    await expect(terminated).rejects.toBe(error)
+    expect(onTerminate).toHaveBeenCalledTimes(2)
   })
 
   it('a worker that reports an error is ended at once with that error, and the connection that waits gets another one', async () => {
-    const workers: WorkerMock[] = []
-    const terminatedWorkerIndexes: number[] = []
-    const terminateErrors: unknown[] = []
-    const pool = createWorkerConnectPool({
-      maxCount: 1,
-      createWorker: index => {
-        const worker = new WorkerMock(index, [], terminatedWorkerIndexes)
-        workers.push(worker)
-        return worker
-      },
-    })
-    function connect(connectionName: string) {
-      pool.connect(connectionName, new MessageChannel().port1, error => {
-        terminateErrors.push(error)
-      })
-    }
-    connect('a')
-    connect('b')
+    const { pool, workers, terminatedWorkerIndexes } = createMockPool(1)
+    const onTerminate = vi.fn()
+    connect(pool, 'a', onTerminate)
+    connect(pool, 'b', onTerminate)
     await waitMicrotasks()
-    expect(workers.length).toBe(1)
+    expect(workers).toHaveLength(1)
     const workerError = new Error('[test] worker error')
     workers[0].emitError(workerError)
+    // The worker has left the pool already, so this changes nothing
+    workers[0].emitError(new Error('[test] second error'))
     await waitMicrotasks()
     expect(terminatedWorkerIndexes).toEqual([0])
-    expect(terminateErrors).toStrictEqual([workerError])
-    expect(workers.length).toBe(2)
+    expect(onTerminate.mock.calls).toEqual([[workerError]])
+    expect(workers).toHaveLength(2)
     // The end of the pool is no error of the worker
     await pool.terminate()
-    expect(terminateErrors).toStrictEqual([workerError, undefined])
+    expect(onTerminate.mock.calls).toEqual([[workerError], [undefined]])
+  })
+
+  it('a free worker that reports an error leaves the pool', async () => {
+    const { pool, workers, served, terminatedWorkerIndexes } = createMockPool(1)
+    connect(pool, 'a').release()
+    await waitMicrotasks()
+    workers[0].emitError(new Error('[test] worker error'))
+    connect(pool, 'b')
+    await waitMicrotasks()
+    expect(terminatedWorkerIndexes).toEqual([0])
+    expect(served).toEqual(['a0', 'b1'])
+    await pool.terminate()
   })
 
   it('errors', () => {
-    function createPool(maxCount: number) {
-      return () =>
-        createWorkerConnectPool({
-          maxCount,
-          createWorker: index => new WorkerMock(index, [], []),
-        })
+    for (const maxCount of [0, 1.5, NaN, Infinity]) {
+      expect(() => createMockPool(maxCount)).toThrow(
+        `[createWorkerConnectPool] maxCount (${maxCount}) should be an integer >= 1`,
+      )
     }
-    expect(createPool(0)).toThrow(
-      '[createWorkerConnectPool] maxCount (0) should be an integer >= 1',
-    )
-    expect(createPool(1.5)).toThrow('maxCount (1.5)')
-    expect(createPool(NaN)).toThrow('maxCount (NaN)')
-    expect(createPool(Infinity)).toThrow('maxCount (Infinity)')
   })
 })
 
@@ -273,10 +337,11 @@ describe('createWorkerConnectPool', () => {
  * and reports an error when a test calls emitError
  */
 class WorkerMock implements IWorker {
+  readonly messages: unknown[] = []
   readonly #index: number
   readonly #served: string[]
   readonly #terminatedWorkerIndexes: number[]
-  readonly #errorListeners = new Set<(value: any) => void>()
+  readonly #errorListeners = new Set<(error: Error) => void>()
 
   constructor(
     index: number,
@@ -288,33 +353,35 @@ class WorkerMock implements IWorker {
     this.#terminatedWorkerIndexes = terminatedWorkerIndexes
   }
 
-  postMessage({ connectionName }: WorkerConnectRequest): void {
-    this.#served.push(`${connectionName}${this.#index}`)
+  postMessage(message: WorkerConnectRequest, transfer: unknown[]): void {
+    this.messages.push([message, transfer])
+    this.#served.push(`${message.connectionName}${this.#index}`)
   }
 
-  on(event: string, listener: (value: any) => void): this {
+  on(event: string, listener: (value: never) => void): this {
     if (event === 'error') {
-      this.#errorListeners.add(listener)
+      this.#errorListeners.add(listener as (error: Error) => void)
     }
     return this
   }
 
-  off(event: string, listener: (value: any) => void): this {
+  off(event: string, listener: (value: never) => void): this {
     if (event === 'error') {
-      this.#errorListeners.delete(listener)
+      this.#errorListeners.delete(listener as (error: Error) => void)
     }
     return this
   }
 
   /** Reports the error to the error listeners, as a real worker does at a failure */
   emitError(error: Error): void {
-    this.#errorListeners.forEach(listener => {
+    for (const listener of this.#errorListeners) {
       listener(error)
-    })
+    }
   }
 
-  async terminate(): Promise<void> {
+  terminate(): Promise<void> {
     this.#terminatedWorkerIndexes.push(this.#index)
+    return Promise.resolve()
   }
 }
 

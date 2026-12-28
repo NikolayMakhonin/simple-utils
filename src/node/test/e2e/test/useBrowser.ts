@@ -1,6 +1,6 @@
 import type { Browser, BrowserType, LaunchOptions } from 'playwright'
 import type { PromiseLikeOrValue } from 'src/common/types/common'
-import { delayOnErrorCall, delayOnErrorWait } from './delayOnError'
+import { delayOnErrorCall, delayOnErrorWait } from './delay-on-error'
 
 /**
  * Gives a function that launches a browser, calls func with it, and closes it when func has ended. If func fails while a

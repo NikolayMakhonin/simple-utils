@@ -1,5 +1,5 @@
 export * from './types'
-export * from './delayOnError'
+export * from './delay-on-error'
 export * from './initPage'
 export * from './testPage'
 export * from './useBrowser'

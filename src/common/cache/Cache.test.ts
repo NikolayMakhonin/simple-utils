@@ -1,3 +1,4 @@
+import { AbortError } from '@flemist/abort-controller-fast'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
 import { waitMicrotasks } from 'src/common/async/wait/waitMicrotasks'
@@ -78,6 +79,20 @@ describe('Cache', () => {
       size: 10,
       hasError: true,
     })
+  })
+
+  it.each([
+    ['the library', new AbortError('the caller has aborted the call')],
+    [
+      'the platform',
+      new DOMException('This operation was aborted', 'AbortError'),
+    ],
+  ])('does not keep an AbortError of %s', async (_, error) => {
+    const { cache, storages } = createCache()
+    await expect(cache.getOrCreate('a', fail(error))).rejects.toBe(error)
+    expect(storages.error.getKeys()).toEqual([])
+    expect(storages.stat.getKeys()).toEqual([])
+    expect(await cache.getOrCreate('a', () => 1)).toBe(1)
   })
 
   it('without a storage for errors, keeps nothing after an error of func', async () => {
@@ -232,6 +247,25 @@ describe('Cache', () => {
     storages.error.delete('b')
     expect(await cache.getOrCreate('a', () => 2)).toBe(2)
     expect(await cache.getOrCreate('b', () => 3)).toBe(3)
+  })
+
+  it('waits for a storage that gives the value by a promise', async () => {
+    const { value, stat } = createCache().storages
+    const valueAsync: IStorage<string, Value> = {
+      set: (key, o) => {
+        value.set(key, o)
+      },
+      get: key => Promise.resolve(value.get(key)),
+      delete: key => {
+        value.delete(key)
+      },
+      getKeys: () => value.getKeys(),
+    }
+    const { cache } = createCache({ storages: { value: valueAsync, stat } })
+    expect(await cache.getOrCreate('a', () => 1)).toBe(1)
+    expect(await cache.getOrCreate('a', () => 2)).toBe(1)
+    value.delete('a')
+    expect(await cache.getOrCreate('a', () => 3)).toBe(3)
   })
 
   it('runs func again if a converter cannot read the stored value or error, and gives a warning', async () => {
@@ -487,7 +521,7 @@ describe('Cache', () => {
     const calls = [
       cache.getOrCreate('a', () => result.promise),
       cache.getOrCreate('A', funcSecond),
-      cache.delete('a'),
+      cache.delete('A'),
       cache.getOrCreate('a', () => 3),
     ]
     expect(await cache.getOrCreate('b', () => 4)).toBe(4)
@@ -497,9 +531,7 @@ describe('Cache', () => {
   })
 
   it('delete removes the value or the error of an input, and its stat', async () => {
-    const { cache, storages } = createCache({
-      converterInput: input => `key ${input}`,
-    })
+    const { cache, storages } = createCache()
     const error = new Error('the failure of func')
     await cache.getOrCreate('a', () => 1)
     await expect(cache.getOrCreate('b', fail(error))).rejects.toBe(error)
@@ -507,9 +539,9 @@ describe('Cache', () => {
     await cache.delete('a')
     await cache.delete('b')
     await cache.delete('absent')
-    expect(storages.value.getKeys()).toEqual(['key c'])
+    expect(storages.value.getKeys()).toEqual(['c'])
     expect(storages.error.getKeys()).toEqual([])
-    expect(storages.stat.getKeys()).toEqual(['key c'])
+    expect(storages.stat.getKeys()).toEqual(['c'])
     expect(await cache.getOrCreate('a', () => 3)).toBe(3)
   })
 

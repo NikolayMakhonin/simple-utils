@@ -432,7 +432,7 @@ describe('Derived', () => {
     const unsubscribe = derived.subscribe(() => {})
 
     expect(() => source.emit(1)).toThrow(
-      '[Rx][Subject] Circular invalidate detected',
+      '[Subject] Circular invalidate detected',
     )
 
     unsubscribe()
@@ -449,7 +449,7 @@ describe('Derived', () => {
     const dependent = new Derived([derived], (values: number[]) => values[0])
     dependent.subscribe(() => {})
     expect(() => source.emit(1)).toThrow(
-      '[Rx][Subject] Circular invalidate detected',
+      '[Subject] Circular invalidate detected',
     )
   })
 
@@ -662,7 +662,7 @@ describe('Derived', () => {
         }
       }
       if (actionOnCircular === 'throw') {
-        expect(run).toThrow('[Rx][Subject] Circular subscription detected')
+        expect(run).toThrow('[Subject] Circular subscription detected')
         expect(source.hasListeners).toBe(false)
       } else {
         run()

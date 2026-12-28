@@ -6,7 +6,10 @@ import type { CacheStat, IStorage, IStorageDb } from './types'
 /** Where a cache keeps its data. For each key, it keeps a value or an error, never both, and a stat */
 export type CacheStorages<Key, ValueStored, ErrorStored, StatStored> = {
   value: IStorage<Key, ValueStored>
-  /** Without it, the cache keeps no errors, so the next call runs its func again */
+  /**
+   * For the errors that func throws. Later calls with the same key throw a kept error again and do not run their func.
+   * An AbortError is never kept, because an abort says nothing about the input. Default: the cache keeps no errors
+   */
   error?: null | IStorage<Key, ErrorStored>
   /**
    * It gets a stat only after the value or the error is stored. So it can keep the stat in the same place, for example in

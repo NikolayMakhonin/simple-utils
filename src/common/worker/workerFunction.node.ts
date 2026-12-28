@@ -6,7 +6,7 @@ import type {
 import { createWorkerConnectPool } from './connect/createWorkerConnectPool'
 import { createWorkerVite } from './create/createWorkerVite'
 import { createWorkerFunctionClient } from './function/createWorkerFunctionClient'
-import { WorkerError } from './types'
+import { WorkerError } from './WorkerError'
 
 describe('workerFunction', () => {
   it('a call ends with an error when its thread ends without a message, and the call that waits gets a new thread', async () => {

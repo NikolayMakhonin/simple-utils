@@ -87,7 +87,7 @@ describe('createTestE2e', () => {
   it('starts no delay on error when the signal of the call aborts', async () => {
     // A process has only one delay on error, so the test gets modules of its own
     vi.resetModules()
-    const delayOnError = await import('../e2e/test/delayOnError')
+    const delayOnError = await import('../e2e/test/delay-on-error')
     const createTest = await import('./createTestE2e')
     delayOnError.delayOnErrorSet(1)
     const abortController = new AbortControllerFast()

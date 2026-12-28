@@ -4,7 +4,7 @@ import {
   isGzipCompressed,
 } from 'src/common/gzip/decompressGzipSync'
 import { converterErrorToBuffer } from './converterErrorToBuffer'
-import { createConverterErrorToGzip } from './converterErrorToGzip'
+import { createConverterErrorToGzip } from './createConverterErrorToGzip'
 
 describe('createConverterErrorToGzip', () => {
   const ERROR = new Error('msg')

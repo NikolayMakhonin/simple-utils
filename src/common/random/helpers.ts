@@ -19,7 +19,7 @@ export function randomFloat(
   // The negated comparison also rejects NaN
   if (!(range > 0 && range < Infinity)) {
     throw new Error(
-      `[random][randomFloat] toExclusive (${end}) - from (${start}) must be a finite number > 0`,
+      `[randomFloat] toExclusive (${end}) - from (${start}) should be a finite number > 0`,
     )
   }
   const value = rnd.next() * range + start
@@ -47,7 +47,7 @@ export function randomInt(
     (toExclusive != null && !Number.isInteger(toExclusive))
   ) {
     throw new Error(
-      `[random][randomInt] from (${from}) and toExclusive (${toExclusive}) must be integers`,
+      `[randomInt] from (${from}) and toExclusive (${toExclusive}) should be integers`,
     )
   }
   return Math.floor(randomFloat(rnd, from, toExclusive))
@@ -64,7 +64,7 @@ export function randomBoolean(
   // The negated comparison also rejects NaN
   if (!(probability >= 0 && probability <= 1)) {
     throw new Error(
-      `[random][randomBoolean] trueProbability (${trueProbability}) must be from 0 to 1`,
+      `[randomBoolean] trueProbability (${trueProbability}) should be from 0 to 1`,
     )
   }
   return rnd.next() < probability
@@ -111,7 +111,7 @@ export function randomIndexWeighted(
     }
   }
   throw new Error(
-    '[random][randomIndexWeighted] getWeight must give the same weight for an index at every call',
+    '[randomIndexWeighted] getWeight should give the same weight for an index at every call',
   )
 }
 
@@ -122,7 +122,7 @@ function calcTotalWeight(
 ): number {
   if (!(Number.isInteger(length) && length >= 0)) {
     throw new Error(
-      `[random][randomIndexWeighted] length (${length}) must be an integer >= 0`,
+      `[randomIndexWeighted] length (${length}) should be an integer >= 0`,
     )
   }
   let totalWeight = 0
@@ -131,7 +131,7 @@ function calcTotalWeight(
     // The negated comparison also rejects NaN
     if (!(weight >= 0 && weight < Infinity)) {
       throw new Error(
-        `[random][randomIndexWeighted] weight (${weight}) of index ${i} must be a finite number >= 0`,
+        `[randomIndexWeighted] weight (${weight}) of index ${i} should be a finite number >= 0`,
       )
     }
     totalWeight += weight
@@ -161,7 +161,7 @@ export function randomItem<T>(
 ): T {
   const { length } = items
   if (length === 0) {
-    throw new Error('[random][randomItem] items is empty')
+    throw new Error('[randomItem] items should not be empty')
   }
   const index = randomInt(rnd, length)
   const item = items[index]
@@ -199,9 +199,7 @@ export function randomItems<T>(
   remove?: null | boolean,
 ): T[] {
   if (!(Number.isInteger(count) && count >= 0)) {
-    throw new Error(
-      `[random][randomItems] count (${count}) must be an integer >= 0`,
-    )
+    throw new Error(`[randomItems] count (${count}) should be an integer >= 0`)
   }
   const result: T[] = []
   for (let i = 0; i < count; i++) {

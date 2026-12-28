@@ -1,4 +1,4 @@
-import { convertTimeZone } from 'src/common/time/timeZone'
+import { convertTimeZone } from 'src/common/time/convertTimeZone'
 
 /**
  * Gives `date` as a text of the form `YYYY-MM-DD HH:mm:ss`, by the clocks of timeZone. Without timeZone, it takes the

@@ -206,7 +206,7 @@ export function getAllElements({
   const root = getElement(document.documentElement, '', true, shouldEqualResult)
   if (!root) {
     throw new Error(
-      '[getAllElements] The root element is left out by excludeSelectors, or has another tag than in shouldEqualResult',
+      '[test][getAllElements] The root element is left out by excludeSelectors, or has another tag than in shouldEqualResult',
     )
   }
   return root

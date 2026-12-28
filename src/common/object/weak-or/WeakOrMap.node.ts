@@ -5,6 +5,6 @@ describe('WeakOrMap', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./WeakOrMap.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(349)
+    ).toBeLessThanOrEqual(309)
   })
 })

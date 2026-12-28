@@ -141,7 +141,7 @@ describe('matchIn', () => {
 })
 
 // The objects that TypeScript emits for enums, where a numeric member also maps its value back to its name. The test
-// writes them out, because erasableSyntaxOnly of tsconfig.new.json rejects the syntax of enum
+// writes them out, because erasableSyntaxOnly of tsconfig.json rejects the syntax of enum
 const NumericEnum = { A: 0, '0': 'A', B: 1, '1': 'B' }
 const StringEnum = { A: 'a', B: 'b' }
 

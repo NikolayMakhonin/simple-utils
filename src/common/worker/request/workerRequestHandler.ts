@@ -1,67 +1,52 @@
-import {
-  type IWorkerEventBus,
-  type WorkerData,
-  type WorkerEvent,
-  type WorkerEventRequest,
-  type WorkerEventResponse,
-  type WorkerEventResponseError,
-} from '../types'
-import { serializeError } from '../helpers'
-import type { Unsubscribe, PromiseLikeOrValue } from 'src/common/types'
 import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
+import type { PromiseLikeOrValue, Unsubscribe } from 'src/common/types/common'
+import { serializeError } from '../serializeError'
+import type {
+  IWorkerEventBus,
+  WorkerData,
+  WorkerEvent,
+  WorkerEventRequest,
+} from '../types'
 
 /**
- * Answers the requests of workerRequest on the event bus of a worker call
- * with the result of handler, or with the error of handler.
- * The abortSignal that handler gets aborts when the call ends,
- * never when a requester stops waiting for its response
+ * Answers every request that workerRequest sends from the other side of a running call, with the result or with the error
+ * of handler. So a call needs only one handler on each side.
+ * The abortSignal of handler aborts when the call ends, but not when a requester no longer waits for its answer
  */
 export function workerRequestHandler<RequestData, ResponseData>(
-  eventBus: IWorkerEventBus<WorkerEvent<any>, WorkerEvent<any>>,
+  eventBus: IWorkerEventBus<WorkerEvent<unknown>, WorkerEvent<unknown>>,
   handler: (
     data: WorkerData<RequestData>,
     abortSignal: IAbortSignalFast,
   ) => PromiseLikeOrValue<WorkerData<ResponseData>>,
 ): Unsubscribe {
-  async function respond(
-    request: WorkerEventRequest<RequestData>,
-  ): Promise<void> {
-    let response: WorkerEventResponse<ResponseData> | WorkerEventResponseError
+  const { abortSignal } = eventBus
+
+  async function answer({
+    requestId,
+    data,
+  }: WorkerEventRequest<RequestData>): Promise<void> {
     try {
-      const result = await handler(request.data, eventBus.abortSignal)
-      response = {
-        type: 'response',
-        requestId: request.requestId,
-        data: result,
+      const result = await handler(data, abortSignal)
+      if (!abortSignal.aborted) {
+        await eventBus.emit({ type: 'response', requestId, data: result })
       }
     } catch (error) {
-      response = {
-        type: 'responseError',
-        requestId: request.requestId,
-        error: serializeError(error),
+      // The result can also be one that cannot be sent, such as a function. Without an answer, the requester would wait
+      // until the call ends
+      if (!abortSignal.aborted) {
+        await eventBus.emit({
+          type: 'responseError',
+          requestId,
+          error: serializeError(error),
+        })
       }
-    }
-    if (eventBus.abortSignal.aborted) {
-      return
-    }
-    try {
-      eventBus.emit(response)
-    } catch (error) {
-      // A response that cannot be sent, such as one with data that cannot be cloned,
-      // is replaced by the error of the send.
-      // The requester gets that error instead of waiting for a response that never comes
-      eventBus.emit({
-        type: 'responseError',
-        requestId: request.requestId,
-        error: serializeError(error),
-      })
     }
   }
 
-  return eventBus.subscribe(event => {
-    if (event.type !== 'request') {
-      return
-    }
-    void respond(event)
-  })
+  return eventBus.subscribe(event =>
+    event.type === 'request'
+      ? answer(event as WorkerEventRequest<RequestData>)
+      : undefined,
+  )
 }

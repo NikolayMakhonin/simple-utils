@@ -1,6 +1,9 @@
 import type { Converter } from './types'
-import { deserializeError, serializeError } from 'src/common/worker/helpers'
-import type { ErrorSerialized } from 'src/common/worker/types'
+import {
+  deserializeError,
+  type ErrorSerialized,
+  serializeError,
+} from 'src/common/worker/serializeError'
 import { converterJsonBuffer } from './converterJsonBuffer'
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-return -- Code can throw any value, and

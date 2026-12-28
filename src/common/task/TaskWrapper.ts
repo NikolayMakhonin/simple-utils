@@ -100,8 +100,12 @@ export class TaskWrapper<
   abort(reason?: unknown): void {
     // The calls of run() before the abort get no execution any more, so their options must not reach a later one
     this.#runOptions = null
-    this._task.abort(reason)
-    this.#statusController.abort(reason)
+    try {
+      this._task.abort(reason)
+    } finally {
+      // Also if a callback of the signal of the wrapped task throws. Otherwise, this run would go on
+      this.#statusController.abort(reason)
+    }
   }
 
   get abortSignal(): IAbortSignalFast {

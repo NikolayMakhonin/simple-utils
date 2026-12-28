@@ -1,3 +1,13 @@
+import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
+import { EMPTY_FUNC } from 'src/common/constants'
+import {
+  type ISubject,
+  type Listener,
+  Subject,
+  waitObservable,
+} from 'src/common/rx'
+import type { Unsubscribe } from 'src/common/types/common'
+import { deserializeError } from './serializeError'
 import {
   type IMessagePort,
   type WorkerClientRequest,
@@ -7,40 +17,16 @@ import {
   WorkerClientStatus,
   type WorkerConnect,
   type WorkerConnection,
-  WorkerError,
-  WorkerErrorType,
   type WorkerServerResponse,
   WorkerServerResponseType,
 } from './types'
-import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
-import {
-  type ISubject,
-  type Listener,
-  Subject,
-  waitObservable,
-} from 'src/common/rx'
-import { EMPTY_FUNC } from 'src/common/constants'
-import type { PromiseOrValue, Unsubscribe } from 'src/common/types'
-
-import { deserializeError } from './helpers'
+import { WorkerError, WorkerErrorType } from './WorkerError'
 
 /**
- * Creates a new WorkerServer instance in the worker and connects to it.
- * WorkerServer instance will be disposed when the connection is closed.
- * One WorkerClient binds with only one WorkerServer,
- * and one WorkerServer can only be connected by one WorkerClient.
- *
- * The goal is to create a single communication channel between
- * only one instance of a class or function call in the worker
- * and one instance in the current thread.
- * So it will virtually seem like
- * it's one instance of a class with asynchronous methods,
- * or one call of an asynchronous function in the current thread.
- * And all the work with the worker is hidden inside.
- *
- * This also allows adding a parallelizer across multiple workers,
- * or not using workers at all. All this is separated
- * from the application code and managed separately.
+ * One connection to a worker. Behind it stands one object, or one call of a function, that serves this connection alone.
+ * So code can use it like an object with asynchronous methods, or like a call of an asynchronous function, in its own
+ * thread. The code need not know where the work runs: in which of several workers, or even without a worker.
+ * Emits messages to the worker. Its listeners get what the worker sends, the errors, and each new status
  */
 export interface IWorkerClient<RequestData, ResponseData> extends ISubject<
   WorkerClientResponse<ResponseData>,
@@ -48,16 +34,21 @@ export interface IWorkerClient<RequestData, ResponseData> extends ISubject<
 > {
   readonly status: WorkerClientStatus
 
-  /** Connect to the worker only once */
+  /**
+   * Opens the connection. Rejects if the connection closes before it is open. A client connects only once, so each
+   * further call gives the same promise
+   */
   connect(): Promise<void>
 
-  /** Close the connection forever and dispose worker resources */
+  /** Closes the connection for ever. Resolves when the worker has closed it too */
   close(): Promise<void>
 }
 
 export type WorkerClientOptions = {
+  /** Tells the worker which of its handlers has to serve the connection */
   connectionName: string
   connect: WorkerConnect
+  /** Its abort closes the connection. The connector can then end the worker at once, in the middle of its work */
   abortSignal?: null | IAbortSignalFast
 }
 
@@ -66,22 +57,22 @@ export class WorkerClient<RequestData, ResponseData> implements IWorkerClient<
   ResponseData
 > {
   readonly #options: WorkerClientOptions
-  readonly #events: ISubject<WorkerClientResponse<ResponseData>>
-  #messageChannel: MessageChannel = null!
-  #connection: WorkerConnection | null = null
+  readonly #events = new Subject<WorkerClientResponse<ResponseData>>()
+  readonly #unsubscribeAbort: Unsubscribe | null
   #status: WorkerClientStatus = WorkerClientStatus.disconnected
-  #unsubscribeAbort: Unsubscribe | null
+  // The port of this side. connect() creates it together with the port of the worker
+  #messagePort!: IMessagePort
+  // Null before connect() and after the release
+  #connection: WorkerConnection | null = null
+  #connectPromise: Promise<void> | null = null
+  #closePromise: Promise<void> | null = null
 
   constructor(options: WorkerClientOptions) {
     this.#options = options
-
-    this.#events = new Subject<WorkerClientResponse<ResponseData>>()
-
     this.#unsubscribeAbort =
       options.abortSignal?.subscribe(() => {
-        // The worker can still run the aborted operation, so the connector learns of the abort,
-        // which lets it end the worker, and the worker is released when the connection closes,
-        // not at once as by close()
+        // The worker can still run the cancelled work. So it is not released at once as by close(), but only when the
+        // connection has closed, and the connector learns that it can end the worker
         this.#connection?.abort()
         void this.#closeConnection()
       }) ?? null
@@ -91,138 +82,23 @@ export class WorkerClient<RequestData, ResponseData> implements IWorkerClient<
     return this.#status
   }
 
-  private set status(value: WorkerClientStatus) {
-    if (this.#status !== value) {
-      this.#status = value
-      // A connection that ends without close(), closed by the worker,
-      // by the port, by the connector that ended the worker, or after an abort,
-      // releases the worker here,
-      // before the listeners can open another connection
-      if (value === WorkerClientStatus.closed) {
-        this.#releaseWorker()
-      }
-      this.#events.emit({
-        type: WorkerClientResponseType.status,
-        status: this.#status,
-      })
-    }
+  connect(): Promise<void> {
+    this.#connectPromise ??= this.#connect()
+    return this.#connectPromise
   }
 
-  private async _connect(): Promise<void> {
-    // Checked without waiting, so that the connection opens within connect(),
-    // and a cancel right after connect() reaches the connector through abort()
+  async #connect(): Promise<void> {
     if (this.#closePromise != null) {
       throw new WorkerError(
         WorkerErrorType.closed,
         '[WorkerClient] cannot connect after close',
       )
     }
-
-    this.status = WorkerClientStatus.connecting
-
-    const connectPromise = waitObservable(this.#events, event => {
-      return (
-        event.type === WorkerClientResponseType.status &&
-        event.status !== WorkerClientStatus.connecting
-      )
-    }).then(EMPTY_FUNC)
-
-    const onMessage = (event: MessageEvent) => {
-      const data = event.data as WorkerServerResponse<ResponseData>
-      switch (data.type) {
-        case WorkerServerResponseType.connected:
-          this.status = WorkerClientStatus.connected
-          break
-        case WorkerServerResponseType.close:
-          this.status = WorkerClientStatus.closed
-          break
-        case WorkerServerResponseType.error: {
-          const error = deserializeError(data.error)
-          // A listener can close the connection at the error, which releases the worker.
-          // So the connector learns first that the worker is lost
-          if (
-            error instanceof WorkerError &&
-            error.type === WorkerErrorType.fatalError
-          ) {
-            this.#connection?.abort()
-          }
-          this.#events.emit({ type: WorkerClientResponseType.error, error })
-          break
-        }
-        case WorkerServerResponseType.data:
-          this.#events.emit({
-            type: WorkerClientResponseType.data,
-            data: data.data,
-          })
-          break
-        default:
-          this.#events.emit({
-            type: WorkerClientResponseType.error,
-            error: new WorkerError(
-              WorkerErrorType.messageError,
-              `[WorkerClient] unexpected message: ${JSON.stringify(data)}`,
-            ),
-          })
-      }
-    }
-
-    const onMessageError = () => {
-      this.#events.emit({
-        type: WorkerClientResponseType.error,
-        error: new WorkerError(
-          WorkerErrorType.messageError,
-          '[WorkerClient] message error',
-        ),
-      })
-    }
-
-    const onClose = () => {
-      // A server announces the close before it closes its port, and the announcement
-      // releases the connection. So a connection still held here has lost its worker,
-      // such as a thread that ran out of memory
-      this.#connection?.abort()
-      this.status = WorkerClientStatus.closed
-    }
-
-    this.#messageChannel = new MessageChannel()
-    this.#messageChannel.port2.addEventListener('message', onMessage)
-    this.#messageChannel.port2.addEventListener('messageerror', onMessageError)
-    // Fires only in Node.js; in browsers the listener is registered but never invoked
-    this.#messageChannel.port2.addEventListener('close', onClose)
-    this.#messageChannel.port2.start()
-
-    try {
-      this.#connection = this.#options.connect(
-        this.#options.connectionName,
-        this.#messageChannel.port1,
-        error => {
-          // The connection can have closed already, by its worker or by its port,
-          // before the connector told it that the worker ended
-          if (this.#status === WorkerClientStatus.closed) {
-            return
-          }
-          // The listeners get the error before the close, as a server sends them
-          if (error != null) {
-            this.#events.emit({ type: WorkerClientResponseType.error, error })
-          }
-          // A worker that the connector ended sends no close,
-          // and in browsers its port gives no close event
-          this.#messageChannel.port2.close()
-          this.status = WorkerClientStatus.closed
-        },
-      )
-    } catch (error) {
-      // Nothing will answer the port, so the connection ends here.
-      // The listeners get the error before the close, as a server sends them,
-      // because a listener that ends at the close would miss the error
-      this.#events.emit({ type: WorkerClientResponseType.error, error })
-      this.#messageChannel.port2.close()
-      this.status = WorkerClientStatus.closed
-      throw error
-    }
-
-    await connectPromise
-
+    this.#setStatus(WorkerClientStatus.connecting)
+    const statusNextPromise = this.#waitStatusNext()
+    // Nothing is awaited before this call. So an abort right after connect() already finds the connection
+    this.#openConnection()
+    await statusNextPromise
     if (this.#status !== WorkerClientStatus.connected) {
       throw new WorkerError(
         WorkerErrorType.closed,
@@ -231,74 +107,142 @@ export class WorkerClient<RequestData, ResponseData> implements IWorkerClient<
     }
   }
 
-  #connectPromise: Promise<void> | null = null
-
-  connect(): Promise<void> {
-    if (this.#connectPromise == null) {
-      this.#connectPromise = this._connect()
-    }
-    return this.#connectPromise
-  }
-
-  private async _close(): Promise<void> {
-    await this.#connectPromise?.catch(EMPTY_FUNC)
-
-    if (this.#status === WorkerClientStatus.disconnected) {
-      this.status = WorkerClientStatus.closed
-      return
-    }
-    if (this.#status === WorkerClientStatus.closed) {
-      return
-    }
-
-    this.status = WorkerClientStatus.closing
-
-    const closePromise = waitObservable(
-      this.#events,
-      event =>
-        event.type === WorkerClientResponseType.status &&
-        event.status === WorkerClientStatus.closed,
-    ).then(EMPTY_FUNC)
-
-    this.#messageChannel.port2.postMessage({
-      type: WorkerClientRequestType.close,
+  #openConnection(): void {
+    const { port1, port2 } = new MessageChannel()
+    const messagePort: IMessagePort = port2
+    this.#messagePort = messagePort
+    messagePort.addEventListener('message', ({ data }) => {
+      this.#onMessage(data as WorkerServerResponse<ResponseData>)
     })
+    messagePort.addEventListener('messageerror', () => {
+      this.#emitError(
+        new WorkerError(
+          WorkerErrorType.messageError,
+          '[WorkerClient] message error',
+        ),
+      )
+    })
+    // Only Node.js has this event. A worker tells about the close before it closes its port, and that ends the connection.
+    // So if this event ends it, the worker is lost, for example because its thread ran out of memory
+    messagePort.addEventListener('close', () => {
+      this.#connection?.abort()
+      this.#end()
+    })
+    messagePort.start()
 
-    await closePromise
-
-    this.#messageChannel.port2.close()
-  }
-
-  #closePromise: Promise<void> | null = null
-
-  close(): Promise<void> {
-    // Releases the worker at once: the worker confirms the close in a later message event,
-    // and a caller that closes after the result of its operation can open its next
-    // connection before that event, which must find the worker free
-    this.#releaseWorker()
-    return this.#closeConnection()
-  }
-
-  /** Closes the connection once; the worker is released when the connection is closed */
-  #closeConnection(): Promise<void> {
-    if (this.#closePromise == null) {
-      this.#closePromise = this._close()
+    const { connectionName, connect } = this.#options
+    try {
+      this.#connection = connect(connectionName, port1, error => {
+        this.#end(error)
+      })
+    } catch (error) {
+      this.#end(error)
+      throw error
     }
-    return this.#closePromise
+  }
+
+  #onMessage(message: WorkerServerResponse<ResponseData>): void {
+    switch (message.type) {
+      case WorkerServerResponseType.connected:
+        this.#setStatus(WorkerClientStatus.connected)
+        break
+      case WorkerServerResponseType.data:
+        void this.#events.emit({
+          type: WorkerClientResponseType.data,
+          data: message.data,
+        })
+        break
+      case WorkerServerResponseType.error: {
+        const error: unknown = deserializeError(message.error)
+        // The connector has to learn first that the worker is lost. A listener can close the connection at the error, and
+        // the connector could give the released worker to another connection
+        if (
+          error instanceof WorkerError &&
+          error.type === WorkerErrorType.fatalError
+        ) {
+          this.#connection?.abort()
+        }
+        this.#emitError(error)
+        break
+      }
+      case WorkerServerResponseType.close:
+        this.#end()
+        break
+      default:
+        this.#emitError(
+          new WorkerError(
+            WorkerErrorType.messageError,
+            `[WorkerClient] unexpected message: ${JSON.stringify(message)}`,
+          ),
+        )
+    }
   }
 
   /**
-   * Tells the connector once that this connection no longer needs the worker,
-   * and stops listening for the cancel, which has nothing to cancel then;
-   * a client closed before it connected holds nothing to release
+   * Ends the connection once. The worker, its port, and the connector can each tell about the end, and the worker cannot
+   * do it if the connector has ended it
    */
-  #releaseWorker(): void {
-    const unsubscribeAbort = this.#unsubscribeAbort
-    this.#unsubscribeAbort = null
-    unsubscribeAbort?.()
-    const connection = this.#connection
+  #end(error?: unknown): void {
+    if (this.#status === WorkerClientStatus.closed) {
+      return
+    }
+    if (error != null) {
+      // Comes before the status, because a listener can stop listening when the connection has closed
+      this.#emitError(error)
+    }
+    this.#messagePort.close()
+    // Comes before the status, because a listener can open the next connection then, which has to find the worker free
+    this.#release()
+    this.#setStatus(WorkerClientStatus.closed)
+  }
+
+  #emitError(error: unknown): void {
+    void this.#events.emit({ type: WorkerClientResponseType.error, error })
+  }
+
+  #setStatus(status: WorkerClientStatus): void {
+    this.#status = status
+    void this.#events.emit({ type: WorkerClientResponseType.status, status })
+  }
+
+  #waitStatusNext(): Promise<unknown> {
+    return waitObservable(
+      this.#events,
+      event => event.type === WorkerClientResponseType.status,
+    )
+  }
+
+  close(): Promise<void> {
+    // The worker confirms the close in a later message. But the caller can open its next connection before that, for
+    // example after the result of a call, and this one has to find the worker free
+    this.#release()
+    return this.#closeConnection()
+  }
+
+  /** Unlike close(), it leaves the release of the worker to the end of the connection */
+  #closeConnection(): Promise<void> {
+    this.#closePromise ??= this.#close()
+    return this.#closePromise
+  }
+
+  async #close(): Promise<void> {
+    // Only the end counts here. The error of a failed connection goes to the caller of connect()
+    await this.#connectPromise?.catch(EMPTY_FUNC)
+    if (this.#status === WorkerClientStatus.disconnected) {
+      this.#setStatus(WorkerClientStatus.closed)
+    } else if (this.#status === WorkerClientStatus.connected) {
+      this.#setStatus(WorkerClientStatus.closing)
+      const statusNextPromise = this.#waitStatusNext()
+      this.#messagePort.postMessage({ type: WorkerClientRequestType.close })
+      await statusNextPromise
+    }
+  }
+
+  /** Tells the connector once that the connection no longer needs the worker. An abort has nothing to end after that */
+  #release(): void {
+    this.#unsubscribeAbort?.()
+    this.#connection?.release()
     this.#connection = null
-    connection?.release()
   }
 
   subscribe(
@@ -307,18 +251,18 @@ export class WorkerClient<RequestData, ResponseData> implements IWorkerClient<
     return this.#events.subscribe(listener)
   }
 
-  emit(event: WorkerClientRequest<RequestData>): PromiseOrValue<void> {
+  emit(event: WorkerClientRequest<RequestData>): void {
     if (this.#status !== WorkerClientStatus.connected) {
       throw new WorkerError(
         WorkerErrorType.closed,
         `[WorkerClient] cannot emit when status is ${this.#status}`,
       )
     }
-    const transferList =
+    this.#messagePort.postMessage(
+      event,
       event.type === WorkerClientRequestType.data
         ? event.data.transferList
-        : undefined
-    const messagePort = this.#messageChannel.port2 as IMessagePort
-    messagePort.postMessage(event, transferList ?? undefined)
+        : null,
+    )
   }
 }

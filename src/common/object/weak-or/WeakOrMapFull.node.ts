@@ -8,7 +8,7 @@ describe('WeakOrMapFull', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./WeakOrMapFull.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(811)
+    ).toBeLessThanOrEqual(723)
   })
 
   // Sets a value created here, so that no variable of a test keeps the garbage collector from collecting it

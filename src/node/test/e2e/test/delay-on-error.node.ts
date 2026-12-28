@@ -4,11 +4,11 @@ import { TIMEOUT_MAXIMUM } from 'src/common/time/clock-time'
 describe('delayOnErrorCall', () => {
   // The module keeps the time and the promise of its delay for its whole life.
   // Each test imports it anew, so that no test sees the state of another
-  let delayOnError: typeof import('./delayOnError')
+  let delayOnError: typeof import('./delay-on-error')
 
   beforeEach(async () => {
     vi.resetModules()
-    delayOnError = await import('./delayOnError')
+    delayOnError = await import('./delay-on-error')
   })
 
   afterEach(() => {

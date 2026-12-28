@@ -1107,6 +1107,32 @@ describe('TaskRepeated', () => {
     expect(executions).toBe(1)
   })
 
+  it('abort() during an execution ends the run also if a callback of the signal throws', async () => {
+    const errorCallback = new Error('the error of the callback')
+    let executions = 0
+    const { repeated } = createTaskRepeated(
+      async (_, { abortSignal }) => {
+        executions++
+        abortSignal.subscribe(() => {
+          throw errorCallback
+        })
+        await waitMicrotasks()
+      },
+      null,
+      {
+        repeatStrategy: () => (executions < 3 ? { delay: -1 } : null),
+        logLevel: LogLevel.none,
+      },
+    )
+    const run = repeated.run()
+    const reason = new Error('the abort reason')
+    expect(() => {
+      repeated.abort(reason)
+    }).toThrow(errorCallback)
+    await expect(run).rejects.toBe(reason)
+    expect(executions).toBe(1)
+  })
+
   it('a stop before the first execution rejects the run with its stopReason', async () => {
     const stopReason = new Error('the stop reason')
     async function test(decision: TaskRepeatStrategyBefore<number>) {

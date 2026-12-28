@@ -1,5 +1,10 @@
-import { describe, it, expect } from 'vitest'
-import { errorEventToWorkerError, isWebWorker } from './helpers'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  errorEventToWorkerError,
+  getWorkerFatalErrors,
+  isWebWorker,
+} from './helpers'
+import { WorkerError, WorkerErrorType } from './WorkerError'
 
 const MODULE_URL = new URL('./helpers.ts', import.meta.url).href
 
@@ -28,6 +33,44 @@ describe('isWebWorker', () => {
     })
     worker.terminate()
     expect(result).toBe(true)
+  })
+})
+
+// The tests of a web worker are in workerFunction.test.ts
+describe('getWorkerFatalErrors', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('gives the uncaught errors and the unhandled rejections of a page as long as it has listeners', () => {
+    // Calls the listeners itself, because these events in the page would fail the run of the tests
+    const added = vi.spyOn(self, 'addEventListener').mockReturnValue()
+    const removed = vi.spyOn(self, 'removeEventListener').mockReturnValue()
+    const listener = vi.fn()
+    const unsubscribe = getWorkerFatalErrors().subscribe(listener)
+    const listeners = Object.fromEntries(added.mock.calls) as Record<
+      string,
+      (event: Event) => void
+    >
+    listeners.error(new ErrorEvent('error', { message: 'msg' }))
+    listeners.unhandledrejection(
+      new PromiseRejectionEvent('unhandledrejection', {
+        promise: Promise.resolve(),
+        reason: new Error('the reason'),
+      }),
+    )
+    expect(listener.mock.calls).toEqual([
+      [new WorkerError(WorkerErrorType.fatalError, 'msg')],
+      [
+        new WorkerError(
+          WorkerErrorType.fatalError,
+          '[getWorkerFatalErrors] error: Error: the reason',
+        ),
+      ],
+    ])
+    expect(removed).not.toHaveBeenCalled()
+    unsubscribe()
+    expect(removed.mock.calls).toEqual(added.mock.calls)
   })
 })
 

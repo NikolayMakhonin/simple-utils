@@ -11,7 +11,7 @@ const execFileAsync = promisify(execFile)
 const OUT_DIR = path.resolve('-tmp/-test/build')
 const VITE_CLI = path.resolve('node_modules/vite/bin/vite.js')
 const WORKER_SCRIPT = path.resolve(
-  'src/common/worker/-test/workerMessageLate.ts',
+  'src/common/worker/-test/worker-message-late.ts',
 )
 const ENTRIES = ['common', 'node', 'browser']
 
@@ -49,20 +49,22 @@ describe('build', { timeout: 2 * 60 * 1000 }, () => {
     const require = createRequire(import.meta.url)
     for (let i = 0; i < ENTRIES.length; i++) {
       const entry = path.join(OUT_DIR, ENTRIES[i])
-      const namesCjs = Object.keys(require(path.join(entry, 'index.cjs')))
+      const namesCjs = Object.keys(
+        require(path.join(entry, 'index.cjs')) as object,
+      )
       const { stdout } = await execFileAsync(process.execPath, [
         '-e',
         `import(${JSON.stringify(pathToFileURL(path.join(entry, 'index.mjs')).href)})
           .then(o => console.log(JSON.stringify(Object.keys(o))))`,
       ])
       expect(namesCjs.length).toBeGreaterThan(0)
-      expect(namesCjs.sort()).toEqual(JSON.parse(stdout).sort())
+      expect(new Set(namesCjs)).toEqual(new Set(JSON.parse(stdout) as string[]))
     }
   })
 
   it('every cjs file runs in strict mode, as the ES modules of its source do', async () => {
     const files = await fs.promises.readdir(OUT_DIR, { recursive: true })
-    const cjsFiles = files.filter(o => /\.c?js$/.test(o))
+    const cjsFiles = files.filter(o => /\.c?js$/u.test(o))
     expect(cjsFiles.length).toBeGreaterThanOrEqual(ENTRIES.length)
     const sloppyFiles: string[] = []
     for (let i = 0; i < cjsFiles.length; i++) {
@@ -92,7 +94,7 @@ describe('build', { timeout: 2 * 60 * 1000 }, () => {
   it('contains no test files', async () => {
     const files = await fs.promises.readdir(OUT_DIR, { recursive: true })
     const testFiles = files.filter(o =>
-      /\.(test|node|browser|chrome)\.|\.e2e\.(slow|long|manual)\.|[\\/]-test[\\/]/.test(
+      /\.(?:test|node|browser|chrome)\.|\.e2e\.(?:slow|long|manual)\.|[\\/]-test[\\/]/u.test(
         o,
       ),
     )

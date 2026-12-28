@@ -88,22 +88,22 @@ describe('createUniquePseudoRandom', () => {
 
   it('errors', () => {
     expect(() => createUniquePseudoRandom(NaN)).toThrow(
-      '[random][createUniquePseudoRandom] count (NaN) must be an integer > 0',
+      '[createUniquePseudoRandom] count (NaN) should be an integer > 0',
     )
     expect(() => createUniquePseudoRandom(2.5)).toThrow('count (2.5)')
     expect(() => createUniquePseudoRandom(0)).toThrow(
-      '[random][createUniquePseudoRandom] count (0) must be an integer > 0',
+      '[createUniquePseudoRandom] count (0) should be an integer > 0',
     )
     expect(() => createUniquePseudoRandom(-1)).toThrow(
-      '[random][createUniquePseudoRandom] count (-1) must be an integer > 0',
+      '[createUniquePseudoRandom] count (-1) should be an integer > 0',
     )
     expect(() =>
       createUniquePseudoRandom(UNIQUE_PSEUDO_RANDOM_MAX_COUNT + 1),
     ).toThrow(
-      `[random][createUniquePseudoRandom] count (${UNIQUE_PSEUDO_RANDOM_MAX_COUNT + 1}) must be <= ${UNIQUE_PSEUDO_RANDOM_MAX_COUNT}`,
+      `[createUniquePseudoRandom] count (${UNIQUE_PSEUDO_RANDOM_MAX_COUNT + 1}) should be <= ${UNIQUE_PSEUDO_RANDOM_MAX_COUNT}`,
     )
     expect(() => createUniquePseudoRandom(3, 3)).toThrow(
-      '[random][createUniquePseudoRandom] startFrom (3) must be an integer from 0 to count (3) - 1',
+      '[createUniquePseudoRandom] startFrom (3) should be an integer from 0 to count (3) - 1',
     )
     expect(() => createUniquePseudoRandom(3, 4)).toThrow('startFrom (4)')
     expect(() => createUniquePseudoRandom(3, -1)).toThrow('startFrom (-1)')

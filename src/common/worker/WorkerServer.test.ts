@@ -1,17 +1,122 @@
 import { describe, expect, it } from 'vitest'
-import { WorkerServer } from './WorkerServer'
-import { WorkerServerResponseType } from './types'
+import { ManualPromise } from 'src/common/async/promise/ManualPromise'
+import { waitObservable } from 'src/common/rx'
+import { type WorkerServerResponse, WorkerServerResponseType } from './types'
+import { WorkerError, WorkerErrorType } from './WorkerError'
+import { WorkerServer, WorkerServerStatus } from './WorkerServer'
+
+const MESSAGE_CONNECTED = { type: WorkerServerResponseType.connected }
+const MESSAGE_CLOSE = { type: WorkerServerResponseType.close }
 
 describe('WorkerServer', () => {
-  it('close before connect sends the close message', async () => {
+  function createServer() {
     const { port1, port2 } = new MessageChannel()
-    const message = new Promise(resolve => {
-      port2.addEventListener('message', event => {
-        resolve(event.data)
-      })
-      port2.start()
+    const messages: unknown[] = []
+    const closed = new ManualPromise()
+    port2.addEventListener(
+      'message',
+      ({ data }: MessageEvent<WorkerServerResponse<unknown>>) => {
+        messages.push(data)
+        if (data.type === WorkerServerResponseType.close) {
+          closed.resolve()
+        }
+      },
+    )
+    port2.start()
+    const server = new WorkerServer<unknown, unknown>({ messagePort: port1 })
+    return {
+      server,
+      portServer: port1,
+      portClient: port2,
+      /** Closes the server and gives all the messages that the client has got */
+      close: async (): Promise<unknown[]> => {
+        server.close()
+        await closed.promise
+        return messages
+      },
+    }
+  }
+
+  it('close() before connect() sends the close message', async () => {
+    const { server, close } = createServer()
+    expect(await close()).toEqual([MESSAGE_CLOSE])
+    expect(server.status).toBe(WorkerServerStatus.closed)
+    server.close()
+    expect(server.status).toBe(WorkerServerStatus.closed)
+  })
+
+  it('connect() tells the client, and throws after the first call', async () => {
+    const { server, close } = createServer()
+    expect(server.status).toBe(WorkerServerStatus.disconnected)
+    server.connect()
+    expect(server.status).toBe(WorkerServerStatus.connected)
+    expect(() => {
+      server.connect()
+    }).toThrow('[WorkerServer] cannot connect when status is connected')
+    expect(await close()).toEqual([MESSAGE_CONNECTED, MESSAGE_CLOSE])
+    expect(() => {
+      server.connect()
+    }).toThrow('[WorkerServer] cannot connect when status is closed')
+  })
+
+  it('emit() throws without an open connection, and subscribe() after the close', () => {
+    const { server } = createServer()
+    function checkEmit(status: WorkerServerStatus): void {
+      expect(server.status).toBe(status)
+      expect(() => {
+        server.emit(MESSAGE_CONNECTED)
+      }).toThrow(
+        new WorkerError(
+          WorkerErrorType.closed,
+          `[WorkerServer] cannot emit when status is ${status}`,
+        ),
+      )
+    }
+    checkEmit(WorkerServerStatus.disconnected)
+    server.close()
+    checkEmit(WorkerServerStatus.closed)
+    expect(() => server.subscribe(() => {})).toThrow(
+      new WorkerError(
+        WorkerErrorType.closed,
+        '[WorkerServer] cannot subscribe after close',
+      ),
+    )
+  })
+
+  it('gives the messages of the client to the listeners until they unsubscribe', async () => {
+    const { server, portClient, close } = createServer()
+    const requests: unknown[] = []
+    const unsubscribe = server.subscribe(request => {
+      requests.push(request)
     })
-    new WorkerServer<unknown, unknown>({ messagePort: port1 }).close()
-    expect(await message).toEqual({ type: WorkerServerResponseType.close })
+    server.connect()
+    for (const data of [1, 2]) {
+      const received = waitObservable(server)
+      portClient.postMessage(data)
+      expect(await received).toBe(data)
+      unsubscribe()
+    }
+    expect(requests).toEqual([1])
+    await close()
+  })
+
+  it('tells the client about a message that cannot be read', async () => {
+    const { server, portServer, close } = createServer()
+    server.connect()
+    portServer.dispatchEvent(new MessageEvent('messageerror'))
+    expect(await close()).toMatchObject([
+      MESSAGE_CONNECTED,
+      {
+        type: WorkerServerResponseType.error,
+        error: {
+          type: 'worker',
+          props: {
+            type: WorkerErrorType.messageError,
+            message: '[WorkerServer] message error',
+          },
+        },
+      },
+      MESSAGE_CLOSE,
+    ])
   })
 })

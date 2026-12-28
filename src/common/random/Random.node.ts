@@ -5,6 +5,6 @@ describe('Random', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./Random.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(688)
+    ).toBeLessThanOrEqual(695)
   })
 })

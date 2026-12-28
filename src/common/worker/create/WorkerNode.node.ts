@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Worker } from 'worker_threads'
+import { calcMinifiedSize } from 'src/node/test/size/calcMinifiedSize'
+import { WorkerError, WorkerErrorType } from '../WorkerError'
 import { WorkerNode } from './WorkerNode'
-import { WorkerError, WorkerErrorType } from '../types'
 
 const CODE_KEEP_ALIVE = `
   require('worker_threads').parentPort.postMessage('started')
@@ -30,10 +31,36 @@ describe('WorkerNode', () => {
     return { worker, errors, listener, exited, started }
   }
 
-  it('terminate emits no error', async () => {
-    const { worker, errors, started } = create(CODE_KEEP_ALIVE)
+  it('messages go in both directions, and their listeners learn nothing about the exit', async () => {
+    const { worker, exited } = create(`
+      const { parentPort } = require('worker_threads')
+      parentPort.once('message', message => {
+        parentPort.postMessage(message)
+      })
+    `)
+    const listener = vi.fn()
+    const listenerRemoved = vi.fn()
+    worker.on('message', listener)
+    worker.on('message', listenerRemoved)
+    worker.off('message', listenerRemoved)
+    const bytes = new Uint8Array([1, 2])
+    worker.postMessage(bytes, [bytes.buffer])
+    // The transfer list has moved it
+    expect(bytes).toHaveLength(0)
+    await exited
+    expect(listener.mock.calls).toEqual([[new Uint8Array([1, 2])]])
+    expect(listenerRemoved).not.toHaveBeenCalled()
+  })
+
+  it('terminate waits for the end of the thread and emits no error', async () => {
+    const { worker, errors, started, exited } = create(CODE_KEEP_ALIVE)
     await started
+    let isExited = false
+    void exited.then(() => {
+      isExited = true
+    })
     await worker.terminate()
+    expect(isExited).toBe(true)
     expect(errors).toEqual([])
   })
 
@@ -62,7 +89,7 @@ describe('WorkerNode', () => {
   it('uncaught error emits it and then fatalError', async () => {
     const { errors, exited } = create(`throw new Error('test error')`)
     await exited
-    expect(errors.length).toBe(2)
+    expect(errors).toHaveLength(2)
     expect(errors[0].message).toBe('test error')
     expect(errors[1]).toStrictEqual(
       new WorkerError(
@@ -74,8 +101,35 @@ describe('WorkerNode', () => {
 
   it('off removes the listener', async () => {
     const { worker, errors, listener, exited } = create('process.exit(3)')
-    worker.off('error', listener)
+    expect(worker.off('error', listener)).toBe(worker)
     await exited
     expect(errors).toEqual([])
+  })
+
+  it('off of another event or of another listener keeps the listener', async () => {
+    const { worker, errors, listener, exited } = create('process.exit(3)')
+    worker.on('message', listener)
+    worker.off('message', listener)
+    worker.off('error', () => {})
+    await exited
+    expect(errors).toHaveLength(1)
+  })
+
+  it('calls a listener once that is added twice, and one call of off removes it', async () => {
+    const { worker, errors, listener, exited } = create('process.exit(3)')
+    const listenerRemoved = vi.fn()
+    expect(worker.on('error', listener)).toBe(worker)
+    expect(worker.on('error', listenerRemoved)).toBe(worker)
+    worker.on('error', listenerRemoved)
+    worker.off('error', listenerRemoved)
+    await exited
+    expect(errors).toHaveLength(1)
+    expect(listenerRemoved).not.toHaveBeenCalled()
+  })
+
+  it('size', async () => {
+    expect(
+      await calcMinifiedSize([new URL('./WorkerNode.ts', import.meta.url)]),
+    ).toBeLessThanOrEqual(598)
   })
 })

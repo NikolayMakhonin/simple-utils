@@ -1,196 +1,443 @@
-import { describe, it, expect } from 'vitest'
 import {
   AbortControllerFast,
   type IAbortSignalFast,
 } from '@flemist/abort-controller-fast'
-import { WorkerClient } from './WorkerClient'
-import { WorkerServer } from './WorkerServer'
-import { serializeError } from './helpers'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { waitObservable } from 'src/common/rx'
+import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
+import { refuseWorkerConnection } from './helpers'
+import { serializeError } from './serializeError'
 import {
+  type IMessagePort,
+  WorkerClientRequestType,
+  type WorkerClientResponse,
   WorkerClientResponseType,
   WorkerClientStatus,
-  WorkerError,
-  WorkerErrorType,
+  type WorkerConnect,
+  type WorkerServerRequest,
   WorkerServerRequestType,
   WorkerServerResponseType,
 } from './types'
-import { ManualPromise } from 'src/common/async/promise/ManualPromise'
-import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
+import { WorkerClient } from './WorkerClient'
+import { WorkerError, WorkerErrorType } from './WorkerError'
+import { WorkerServer } from './WorkerServer'
 
 describe('WorkerClient', () => {
-  /**
-   * Connects a client to a WorkerServer in this thread and counts the releases
-   * and the cancels of the connection; the server closes the connection exclusively
-   * when the test closes it, and terminate plays the connector that ends the worker
-   */
-  function createClient(abortSignal?: null | IAbortSignalFast) {
-    let releaseCount = 0
-    let abortCount = 0
-    let server: WorkerServer<unknown, unknown> = null!
-    let onTerminateConnection: (error?: unknown) => void = null!
+  const servers: WorkerServer<unknown, unknown>[] = []
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    // A connected server listens to the errors of the page, and the other test files run in the same page
+    for (const server of servers.splice(0)) {
+      server.close()
+    }
+  })
+
+  /** Creates a client whose connector gives the port of the worker to `serve` */
+  function createClientOf(
+    serve: (messagePort: IMessagePort) => void,
+    abortSignal?: null | IAbortSignalFast,
+  ) {
+    const release = vi.fn()
+    const abort = vi.fn()
+    const connect = vi.fn<WorkerConnect>((_connectionName, messagePort) => {
+      serve(messagePort)
+      return { release, abort }
+    })
     const client = new WorkerClient<unknown, unknown>({
       connectionName: 'test',
-      connect: (connectionName, messagePort, onTerminate) => {
-        server = new WorkerServer({ messagePort })
-        server.connect()
-        onTerminateConnection = onTerminate
-        return {
-          release() {
-            releaseCount++
-          },
-          abort() {
-            abortCount++
-          },
-        }
-      },
+      connect,
       abortSignal,
+    })
+    const events: WorkerClientResponse<unknown>[] = []
+    client.subscribe(event => {
+      events.push(event)
     })
     return {
       client,
-      getServer: () => server,
-      getReleaseCount: () => releaseCount,
-      getAbortCount: () => abortCount,
+      connect,
+      release,
+      abort,
+      events,
+      /** Does what a connector does after it has ended the worker */
       terminate: (error?: unknown) => {
-        onTerminateConnection(error)
+        connect.mock.calls[0][2](error)
       },
     }
   }
 
-  it('base', async () => {
-    const { client, getServer, getReleaseCount } = createClient()
+  /**
+   * Creates a client whose connection a WorkerServer of this thread serves. The server closes the connection only when a
+   * test tells it to do so
+   */
+  function createClient(abortSignal?: null | IAbortSignalFast) {
+    let server!: WorkerServer<unknown, unknown>
+    const requests: WorkerServerRequest<unknown>[] = []
+    const result = createClientOf(messagePort => {
+      server = new WorkerServer<unknown, unknown>({ messagePort })
+      servers.push(server)
+      server.subscribe(request => {
+        requests.push(request)
+      })
+      server.connect()
+    }, abortSignal)
+    return { ...result, requests, getServer: () => server }
+  }
+
+  function status(value: WorkerClientStatus): WorkerClientResponse<unknown> {
+    return { type: WorkerClientResponseType.status, status: value }
+  }
+
+  function errorEvent(error: unknown): WorkerClientResponse<unknown> {
+    return { type: WorkerClientResponseType.error, error }
+  }
+
+  async function waitClosed(
+    client: WorkerClient<unknown, unknown>,
+  ): Promise<void> {
+    await waitObservable(
+      client,
+      event =>
+        event.type === WorkerClientResponseType.status &&
+        event.status === WorkerClientStatus.closed,
+    )
+  }
+
+  it('connects once, and close() releases the worker at once and waits for its answer', async () => {
+    const { client, connect, release, abort, events, requests, getServer } =
+      createClient()
+    expect(client.status).toBe(WorkerClientStatus.disconnected)
+    const connectPromise = client.connect()
+    expect(client.status).toBe(WorkerClientStatus.connecting)
     await client.connect()
+    await connectPromise
     expect(client.status).toBe(WorkerClientStatus.connected)
-    getServer().subscribe(event => {
-      if (event.type === WorkerServerRequestType.close) {
-        getServer().close()
-      }
-    })
+    expect(connect).toHaveBeenCalledTimes(1)
+    expect(connect.mock.calls[0][0]).toBe('test')
+
+    void client.close()
+    expect(release).toHaveBeenCalledTimes(1)
+    await waitObservable(getServer())
+    expect(client.status).toBe(WorkerClientStatus.closing)
+    // Also waits for the answer
     const closePromise = client.close()
-    expect(getReleaseCount()).toBe(1)
+    expect(requests).toEqual([{ type: WorkerServerRequestType.close }])
+    getServer().close()
     await closePromise
     expect(client.status).toBe(WorkerClientStatus.closed)
-    expect(getReleaseCount()).toBe(1)
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(abort).not.toHaveBeenCalled()
+    expect(events).toEqual([
+      status(WorkerClientStatus.connecting),
+      status(WorkerClientStatus.connected),
+      status(WorkerClientStatus.closing),
+      status(WorkerClientStatus.closed),
+    ])
+  })
+
+  it('data goes in both directions, and the objects of the transfer list are moved', async () => {
+    const { client, getServer } = createClient()
+    await client.connect()
+    const requestPromise = waitObservable(getServer())
+    const request = new Uint8Array([1, 2])
+    client.emit({
+      type: WorkerClientRequestType.data,
+      data: { data: request, transferList: [request.buffer] },
+    })
+    expect(request).toHaveLength(0)
+    expect(await requestPromise).toMatchObject({
+      type: WorkerServerRequestType.data,
+      data: { data: new Uint8Array([1, 2]) },
+    })
+
+    const responsePromise = waitObservable(client)
+    const response = new Uint8Array([3, 4])
+    getServer().emit({
+      type: WorkerServerResponseType.data,
+      data: { data: response, transferList: [response.buffer] },
+    })
+    expect(response).toHaveLength(0)
+    expect(await responsePromise).toMatchObject({
+      type: WorkerClientResponseType.data,
+      data: { data: new Uint8Array([3, 4]) },
+    })
+  })
+
+  it('emit sends a request without data too', async () => {
+    const { client, getServer } = createClient()
+    await client.connect()
+    const requestPromise = waitObservable(getServer())
+    client.emit({ type: WorkerClientRequestType.close })
+    expect(await requestPromise).toEqual({
+      type: WorkerServerRequestType.close,
+    })
+  })
+
+  it('emit throws if the connection is not open', async () => {
+    const { client, getServer } = createClient()
+    function check(value: WorkerClientStatus): void {
+      expect(client.status).toBe(value)
+      expect(() => {
+        client.emit({
+          type: WorkerClientRequestType.data,
+          data: { data: 'request' },
+        })
+      }).toThrow(
+        new WorkerError(
+          WorkerErrorType.closed,
+          `[WorkerClient] cannot emit when status is ${value}`,
+        ),
+      )
+    }
+
+    check(WorkerClientStatus.disconnected)
+    const connectPromise = client.connect()
+    check(WorkerClientStatus.connecting)
+    await connectPromise
+    const closePromise = client.close()
+    await waitObservable(getServer())
+    check(WorkerClientStatus.closing)
+    getServer().close()
+    await closePromise
+    check(WorkerClientStatus.closed)
+  })
+
+  it('a client that is closed or cancelled before connect() opens no connection', async () => {
+    async function check({
+      client,
+      connect,
+      events,
+    }: ReturnType<typeof createClient>): Promise<void> {
+      await expect(client.connect()).rejects.toThrow(
+        new WorkerError(
+          WorkerErrorType.closed,
+          '[WorkerClient] cannot connect after close',
+        ),
+      )
+      expect(client.status).toBe(WorkerClientStatus.closed)
+      expect(events).toEqual([status(WorkerClientStatus.closed)])
+      expect(connect).not.toHaveBeenCalled()
+    }
+
+    const clientClosed = createClient()
+    void clientClosed.client.close()
+    await check(clientClosed)
+
+    const abortController = new AbortControllerFast()
+    abortController.abort()
+    await check(createClient(abortController.signal))
   })
 
   it('an abort releases the worker when the worker closes the connection', async () => {
     const abortController = new AbortControllerFast()
-    const { client, getServer, getReleaseCount, getAbortCount } = createClient(
+    const { client, release, abort, getServer } = createClient(
       abortController.signal,
     )
     await client.connect()
-    const closeRequest = new ManualPromise()
-    getServer().subscribe(event => {
-      if (event.type === WorkerServerRequestType.close) {
-        closeRequest.resolve()
-      }
-    })
-    const closed = new ManualPromise()
-    client.subscribe(event => {
-      if (
-        event.type === WorkerClientResponseType.status &&
-        event.status === WorkerClientStatus.closed
-      ) {
-        closed.resolve()
-      }
-    })
-
+    const closeRequest = waitObservable(getServer())
+    const closed = waitClosed(client)
     abortController.abort()
-    await closeRequest.promise
-    expect(getAbortCount()).toBe(1)
-    expect(getReleaseCount()).toBe(0)
+    expect(await closeRequest).toEqual({ type: WorkerServerRequestType.close })
+    expect(abort).toHaveBeenCalledTimes(1)
+    expect(release).not.toHaveBeenCalled()
 
     getServer().close()
-    await closed.promise
-    expect(getReleaseCount()).toBe(1)
+    await closed
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
+  it('an abort right after connect() reaches the connector', async () => {
+    const abortController = new AbortControllerFast()
+    const { client, abort } = createClient(abortController.signal)
+    const connected = client.connect()
+    abortController.abort()
+    expect(abort).toHaveBeenCalledTimes(1)
+    await connected
+  })
+
+  it('close() ends the subscription to the abort signal', async () => {
+    const abortSignal = new AbortSignalMock()
+    const { client } = createClient(abortSignal)
+    await client.connect()
+    expect(abortSignal.subscriptionCount).toBe(1)
+    void client.close()
+    expect(abortSignal.subscriptionCount).toBe(0)
+  })
+
+  it('the listeners learn about the close after the release of the worker', async () => {
+    const { client, release, abort, events, getServer } = createClient()
+    await client.connect()
+    const releaseCounts: number[] = []
+    client.subscribe(() => {
+      releaseCounts.push(release.mock.calls.length)
+    })
+    const closed = waitClosed(client)
+    getServer().close()
+    await closed
+    expect(releaseCounts).toEqual([1])
+    expect(abort).not.toHaveBeenCalled()
+    await client.close()
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(events).toEqual([
+      status(WorkerClientStatus.connecting),
+      status(WorkerClientStatus.connected),
+      status(WorkerClientStatus.closed),
+    ])
   })
 
   it('a connector that ends the worker closes the connection', async () => {
     const abortController = new AbortControllerFast()
-    const { client, getReleaseCount, terminate } = createClient(
+    const { client, release, events, terminate } = createClient(
       abortController.signal,
     )
     await client.connect()
+    events.length = 0
     abortController.abort()
     terminate()
     expect(client.status).toBe(WorkerClientStatus.closed)
-    expect(getReleaseCount()).toBe(1)
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(events).toEqual([status(WorkerClientStatus.closed)])
   })
 
   it('a connector that ends the worker with an error gives the error before the close', async () => {
-    const { client, terminate } = createClient()
+    const { client, events, terminate } = createClient()
     await client.connect()
-    const events: unknown[] = []
-    client.subscribe(event => {
-      events.push(
-        event.type === WorkerClientResponseType.error ? event.error : event,
-      )
-    })
+    events.length = 0
     const error = new Error('[test] worker failed')
     terminate(error)
     // A notice after the close changes nothing
     terminate(new Error('[test] notice after the close'))
     expect(events).toEqual([
-      error,
-      {
-        type: WorkerClientResponseType.status,
-        status: WorkerClientStatus.closed,
-      },
+      errorEvent(error),
+      status(WorkerClientStatus.closed),
     ])
   })
 
-  it('a fatal error of the worker reaches the connector before the listeners', async () => {
-    const { client, getServer, getAbortCount } = createClient()
-    await client.connect()
-    const abortCounts: number[] = []
-    const errorsReceived = new ManualPromise()
-    client.subscribe(event => {
-      if (event.type === WorkerClientResponseType.error) {
-        abortCounts.push(getAbortCount())
-        if (abortCounts.length === 2) {
-          errorsReceived.resolve()
-        }
-      }
+  it('connect() rejects if the worker refuses the connection', async () => {
+    const error = new Error('[test] refused')
+    const { client, release, events } = createClientOf(messagePort => {
+      refuseWorkerConnection(messagePort, error)
     })
-    for (const error of [
-      new Error('[test] error of a function'),
-      new WorkerError(WorkerErrorType.fatalError, '[test] error of the worker'),
-    ]) {
-      getServer().emit({
-        type: WorkerServerResponseType.error,
-        error: serializeError(error),
-      })
-    }
-    await errorsReceived.promise
-    expect(abortCounts).toEqual([0, 1])
-  })
-
-  it('a cancel right after connect reaches the connector', async () => {
-    const abortController = new AbortControllerFast()
-    const { client, getAbortCount } = createClient(abortController.signal)
-    const connected = client.connect()
-    abortController.abort()
-    expect(getAbortCount()).toBe(1)
-    await connected
+    await expect(client.connect()).rejects.toThrow(
+      new WorkerError(
+        WorkerErrorType.closed,
+        '[WorkerClient] connection failed; status: closed',
+      ),
+    )
+    expect(events).toEqual([
+      status(WorkerClientStatus.connecting),
+      errorEvent(error),
+      status(WorkerClientStatus.closed),
+    ])
+    expect(release).toHaveBeenCalledTimes(1)
   })
 
   it('a connector that throws ends the connection with its error', async () => {
     const abortSignal = new AbortSignalMock()
-    const client = new WorkerClient<unknown, unknown>({
-      connectionName: 'test',
-      connect: () => {
-        throw new Error('[test] connect failed')
-      },
-      abortSignal,
-    })
-    const errors: unknown[] = []
-    client.subscribe(event => {
-      if (event.type === WorkerClientResponseType.error) {
-        errors.push(event.error)
-      }
-    })
-    await expect(client.connect()).rejects.toThrow('[test] connect failed')
-    expect(errors).toEqual([new Error('[test] connect failed')])
-    expect(client.status).toBe(WorkerClientStatus.closed)
+    const error = new Error('[test] connect failed')
+    const { client, events } = createClientOf(() => {
+      throw error
+    }, abortSignal)
+    await expect(client.connect()).rejects.toBe(error)
+    expect(events).toEqual([
+      status(WorkerClientStatus.connecting),
+      errorEvent(error),
+      status(WorkerClientStatus.closed),
+    ])
     expect(abortSignal.subscriptionCount).toBe(0)
+  })
+
+  it('a fatal error of the worker reaches the connector before the listeners', async () => {
+    const { client, abort, getServer } = createClient()
+    await client.connect()
+    const abortCounts: number[] = []
+    client.subscribe(() => {
+      abortCounts.push(abort.mock.calls.length)
+    })
+    for (const error of [
+      new Error('[test] error of a function'),
+      new WorkerError(WorkerErrorType.closed, '[test] error of a connection'),
+      new WorkerError(WorkerErrorType.fatalError, '[test] error of the worker'),
+    ]) {
+      const received = waitObservable(client)
+      getServer().emit({
+        type: WorkerServerResponseType.error,
+        error: serializeError(error),
+      })
+      expect(await received).toMatchObject({
+        type: WorkerClientResponseType.error,
+        error: { message: error.message },
+      })
+    }
+    expect(abortCounts).toEqual([0, 0, 1])
+  })
+
+  it('a fatal error after close() only reaches the listeners', async () => {
+    const { client, abort, events, getServer } = createClient()
+    await client.connect()
+    events.length = 0
+    const closePromise = client.close()
+    const error = new WorkerError(
+      WorkerErrorType.fatalError,
+      '[test] error of the worker',
+    )
+    getServer().emit({
+      type: WorkerServerResponseType.error,
+      error: serializeError(error),
+    })
+    getServer().close()
+    await closePromise
+    expect(events).toMatchObject([
+      status(WorkerClientStatus.closing),
+      {
+        type: WorkerClientResponseType.error,
+        error: { message: error.message },
+      },
+      status(WorkerClientStatus.closed),
+    ])
+    expect(abort).not.toHaveBeenCalled()
+  })
+
+  it('gives an error for a message that it does not know or cannot read', async () => {
+    // Gives the test the port of the client
+    const ports: MessagePort[] = []
+    vi.stubGlobal(
+      'MessageChannel',
+      class extends MessageChannel {
+        constructor() {
+          super()
+          ports.push(this.port2)
+        }
+      },
+    )
+    const { client, terminate } = createClientOf(messagePort => {
+      messagePort.postMessage({ type: 'other' })
+    })
+    const receivedOther = waitObservable(
+      client,
+      event => event.type === WorkerClientResponseType.error,
+    )
+    const connectPromise = client.connect()
+    expect(await receivedOther).toEqual(
+      errorEvent(
+        new WorkerError(
+          WorkerErrorType.messageError,
+          '[WorkerClient] unexpected message: {"type":"other"}',
+        ),
+      ),
+    )
+
+    const receivedUnreadable = waitObservable(client)
+    ports[0].dispatchEvent(new MessageEvent('messageerror'))
+    expect(await receivedUnreadable).toEqual(
+      errorEvent(
+        new WorkerError(
+          WorkerErrorType.messageError,
+          '[WorkerClient] message error',
+        ),
+      ),
+    )
+    terminate()
+    await expect(connectPromise).rejects.toThrow('connection failed')
   })
 })

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { urlGetParams } from './urlGet'
+import { urlGetParams } from './params'
 
 describe('urlGetParams', () => {
   it('reads the url of the page by default', () => {

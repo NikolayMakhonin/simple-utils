@@ -7,9 +7,9 @@ import {
   urlGetParams,
   urlGetString,
   type UrlGetOptions,
-} from './urlGet'
+} from './params'
 
-describe('urlGet perf', () => {
+describe('url params perf', () => {
   // The time is measured in steps of a counter. Each measured function makes many calls, so that it lasts many steps
   const CALLS_COUNT = 100
   const URL_TEXT =

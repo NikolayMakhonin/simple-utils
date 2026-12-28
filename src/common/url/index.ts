@@ -1,1 +1,1 @@
-export * from './urlGet'
+export * from './params'

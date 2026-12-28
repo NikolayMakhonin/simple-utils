@@ -4,7 +4,7 @@ import { clockReal, type IClock } from 'src/common/time/clock'
 import type { NumberRange, PromiseLikeOrValue } from 'src/common/types/common'
 import type { CacheOptions } from './CacheOptions'
 import { CacheStats } from './CacheStats'
-import { type Kept, readStored, warnNotStored } from './helpers'
+import { isAbortError, type Kept, readStored, warnNotStored } from './helpers'
 import type { CacheStat, ICache, ICacheStats } from './types'
 
 /**
@@ -169,14 +169,15 @@ export class Cache<
     await this.#keepStat(key, size)
   }
 
-  /** Like #keepValue, but for an error of func. If the cache has no storage for errors, it keeps nothing for the key */
+  /** Like #keepValue, but for an error of func. Without a storage for errors, it only removes what is kept for the key */
   async #keepError(
     key: Key,
     error: FuncError,
     statOld: CacheStat | null,
   ): Promise<void> {
     const { storages, converterError, getSize } = this.#options
-    if (storages.error == null) {
+    // An abort tells nothing about the input. If its error were kept, later calls would throw it without a run of func
+    if (storages.error == null || isAbortError(error)) {
       await this.#remove(key)
       return
     }

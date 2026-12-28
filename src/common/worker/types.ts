@@ -1,38 +1,45 @@
-import type { TransferListItem as TransferableNode } from 'worker_threads'
-import type { ISubject } from '../rx'
 import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
+import type { TransferListItem as TransferableNode } from 'worker_threads'
+import type { ISubject } from 'src/common/rx'
 import type { EnumOf } from 'src/common/types/common'
+import type { ErrorSerialized } from './serializeError'
 
-/** The list of transferable types for any environment. */
+/* eslint-disable @typescript-eslint/no-explicit-any -- Data that comes from another thread can have any type, as the data
+   of a MessageEvent. With unknown, a listener that names the type of its data would not fit. An error can be any value
+   too, as the reason of PromiseRejectedResult */
+
+/** An object that postMessage can move to another thread, in a browser or in Node.js */
 export type TransferableAny = Transferable | TransferableNode
 
 export type WorkerData<Data> = {
   readonly data: Data
   /**
-   * The transfer list of postMessage for the data.
-   * The receiving thread gets these objects without a copy,
-   * and the sending thread can no longer use them
+   * The transfer list of postMessage for the data. The receiving thread gets these objects without a copy, and the
+   * sending thread can no longer use them
    */
   readonly transferList?: null | readonly TransferableAny[]
 }
 
 // region IWorker
 
+/** A Worker of a browser and a Worker of Node.js in one form */
 export interface IWorker {
   postMessage(message: any, transfer: TransferableAny[]): void
 
+  /**
+   * An `error` tells that something in the worker has failed and nothing has caught it, that its script could not be
+   * loaded, or in Node.js also that the worker has ended by itself. An end by terminate() is no error.
+   * A `messageerror` tells that a message could not be read
+   */
   on(event: 'error', listener: (err: Error) => void): this
-
   on(event: 'message', listener: (value: any) => void): this
-
   on(event: 'messageerror', listener: (error: Error) => void): this
 
   off(event: 'error', listener: (err: Error) => void): this
-
   off(event: 'message', listener: (value: any) => void): this
-
   off(event: 'messageerror', listener: (error: Error) => void): this
 
+  /** Ends the worker at once, also in the middle of its work */
   terminate(): Promise<void>
 }
 
@@ -43,18 +50,15 @@ export interface IWorker {
 export interface IMessagePortEventMap {
   message: MessageEvent
   messageerror: MessageEvent
+  /** One of the two sides has closed its port, or the thread of the other side has ended. Only Node.js has this event */
   close: Event
 }
 
 /**
- * Cross-platform MessagePort contract.
- * Browser and Node.js MessagePort have incompatible TypeScript type definitions
- * but identical runtime behavior for the methods described here.
- * Both platform MessagePort types can be safely cast via `as IMessagePort`.
- * The only real platform difference is the set of transferable types:
- * Node.js allows Blob, FileHandle, X509Certificate in transferList,
- * browsers do not. The close event exists only in Node.js -
- * in browsers addEventListener('close', ...) is a harmless no-op.
+ * A MessagePort of a browser and a MessagePort of Node.js in one form. For these methods, both work in the same way, but
+ * the types of TypeScript for them do not fit each other. So cast a port of either kind by `as IMessagePort`.
+ * They differ in the objects that they can move to another thread: only Node.js can move a Blob, a FileHandle, and an
+ * X509Certificate. In a browser, a listener of `close` is never called
  */
 export interface IMessagePort {
   addEventListener<Type extends keyof IMessagePortEventMap>(
@@ -79,57 +83,17 @@ export interface IMessagePort {
 
 // endregion
 
-// region WorkerError
-
-export type WorkerErrorType = EnumOf<typeof WorkerErrorType>
-export const WorkerErrorType = {
-  messageError: 'messageError',
-  /** Errors after which the worker cannot continue to work and will be closed. */
-  fatalError: 'fatalError',
-  closed: 'closed',
-} as const
-
-export class WorkerError extends Error {
-  readonly type: WorkerErrorType
-
-  constructor(type: WorkerErrorType, message?: null | string) {
-    super(message ?? undefined)
-    // see: https://github.com/Microsoft/TypeScript/wiki/Breaking-Changes#extending-built-ins-like-error-array-and-map-may-no-longer-work
-    Object.setPrototypeOf(this, WorkerError.prototype)
-    this.name = 'WorkerError'
-    this.type = type
-  }
-}
-
-export type ErrorSerializedType = EnumOf<typeof ErrorSerializedType>
-export const ErrorSerializedType = {
-  abort: 'abort',
-  timeout: 'timeout',
-  worker: 'worker',
-  aggregate: 'aggregate',
-  generic: 'generic',
-} as const
-
-export type ErrorSerialized = {
-  type: ErrorSerializedType
-  error: any
-  props: any
-  /** The cause of the error, in the same form as the error */
-  cause?: null | ErrorSerialized
-  /** The errors of an AggregateError, in the same form as the error */
-  errors?: null | ErrorSerialized[]
-}
-
-// endregion
-
 // region WorkerClient
 
 export type WorkerClientStatus = EnumOf<typeof WorkerClientStatus>
 export const WorkerClientStatus = {
+  /** Before connect() */
   disconnected: 'disconnected',
   connecting: 'connecting',
   connected: 'connected',
+  /** After close(), as long as the worker has not confirmed it */
   closing: 'closing',
+  /** The end. A client connects only once */
   closed: 'closed',
 } as const
 
@@ -146,6 +110,7 @@ export type WorkerClientRequestData<Data> = {
 export type WorkerClientRequestClose = {
   type: typeof WorkerClientRequestType.close
 }
+/** What a client sends to the worker */
 export type WorkerClientRequest<Data> =
   WorkerClientRequestData<Data> | WorkerClientRequestClose
 
@@ -168,6 +133,7 @@ export type WorkerClientResponseError = {
   type: typeof WorkerClientResponseType.error
   error: any
 }
+/** What a client gives to its listeners: the data and the errors of the worker, and each new status of the client */
 export type WorkerClientResponse<Data> =
   | WorkerClientResponseStatus
   | WorkerClientResponseData<Data>
@@ -195,6 +161,10 @@ export type WorkerServerRequestError = {
 export type WorkerServerRequestClose = {
   type: typeof WorkerServerRequestType.close
 }
+/**
+ * What a server gives to its listeners: the data of the client, its wish to close the connection, and an error of the
+ * worker that nothing has caught, whatever code of the worker it comes from
+ */
 export type WorkerServerRequest<Data> =
   | WorkerServerRequestData<Data>
   | WorkerServerRequestError
@@ -222,6 +192,7 @@ export type WorkerServerResponseError = {
 export type WorkerServerResponseClose = {
   type: typeof WorkerServerResponseType.close
 }
+/** What a server sends to its client */
 export type WorkerServerResponse<Data> =
   | WorkerServerResponseConnected
   | WorkerServerResponseData<Data>
@@ -230,15 +201,15 @@ export type WorkerServerResponse<Data> =
 
 // endregion
 
+// region WorkerConnect
+
 /**
- * Opens a connection to a worker through the port. When the connector ends the worker
- * of a connection, or drops a connection that has no worker yet, it calls onTerminate,
- * because no worker can close the connection then.
- * It passes the error of the worker when an error ended it,
- * so that the operation of the connection ends with the cause of the failure.
- * It must not call onTerminate inside connect, abort, or release, because the caller
- * can call them inside the handling of an event of the connection, and onTerminate
- * emits such an event
+ * Opens a connection to a worker through the port. The function that does this is called a connector.
+ * If the connector ends the worker of a connection, or drops a connection that has no worker yet, it calls onTerminate,
+ * because no worker can close the connection then. If an error of the worker is the reason, it passes this error, so
+ * that the operation of the connection ends with it.
+ * It must not call onTerminate inside connect, abort, or release, because the caller can call them while it handles an
+ * event of the connection, and onTerminate leads to such an event
  */
 export type WorkerConnect = (
   connectionName: string,
@@ -246,42 +217,37 @@ export type WorkerConnect = (
   onTerminate: (error?: unknown) => void,
 ) => WorkerConnection
 
-/** A connection that a connector opened to a worker */
+/** An open connection from the view of the connector */
 export type WorkerConnection = {
-  /**
-   * Tells the connector once that the connection no longer needs the worker,
-   * so that the connector can reuse or free the worker
-   */
+  /** Tells once that the connection no longer needs the worker, so that the connector can use it again or end it */
   release(): void
   /**
-   * Tells the connector, before the release, that the worker must serve no other
-   * connection: it may still run the cancelled operation of this one, or it has failed.
-   * So the connector can end the worker instead of waiting for the end of the operation.
-   * A repeated call changes nothing
+   * Tells before the release that the worker must serve no other connection, because it can still run the cancelled
+   * operation of this one, or because it has failed. So the connector can end the worker at once. A repeated call changes
+   * nothing
    */
   abort(): void
 }
 
+/** The message by which a connector asks the thread of the worker for a connection */
 export type WorkerConnectRequest = {
   type: 'connect'
   connectionName: string
   messagePort: IMessagePort
-  /**
-   * How far the connecting thread corrects the device clock,
-   * so that the worker gives the same dates
-   */
+  /** How far the connecting thread corrects the clock of the device, so that the worker gives the same dates */
   clockDateRealOffset: number | null
-  /**
-   * The lower bound of real time known to the connecting thread,
-   * so that the worker gives no earlier date
-   */
+  /** The earliest real date that the connecting thread holds for possible, so that the worker gives no earlier one */
   clockDateRealDateMinimum: number | null
 }
 
+/** Serves the connections of one name in the worker. It gets the port of each new connection */
 export type WorkerServerHandler = (messagePort: IMessagePort) => void
+
+// endregion
 
 // region WorkerEvent
 
+/** A question to the other side of a call, which answers it by a response or by an error with the same requestId */
 export type WorkerEventRequest<Data> = {
   type: 'request'
   requestId: number
@@ -300,21 +266,25 @@ export type WorkerEventResponseError = {
   error: ErrorSerialized
 }
 
+/** A message to the other side of a call that needs no answer */
 export type WorkerEventFire<Data> = {
   type: 'event'
   data: WorkerData<Data>
 }
 
+/** What the two sides of a running call can send each other besides the input and the output, in both directions */
 export type WorkerEvent<Data> =
   | WorkerEventRequest<Data>
   | WorkerEventResponse<Data>
   | WorkerEventResponseError
   | WorkerEventFire<Data>
 
+/** One side of a running call: emits events to the other side, and gives the events of the other side to its listeners */
 export interface IWorkerEventBus<
-  EventInput extends WorkerEvent<any> = never,
-  EventOutput extends WorkerEvent<any> = never,
+  EventInput extends WorkerEvent<unknown> = never,
+  EventOutput extends WorkerEvent<unknown> = never,
 > extends ISubject<EventOutput, EventInput> {
+  /** Aborts when the call ends, whatever the reason is */
   readonly abortSignal: IAbortSignalFast
 }
 

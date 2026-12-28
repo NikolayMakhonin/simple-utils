@@ -28,10 +28,9 @@ import {
   WorkerClientResponseType,
   WorkerClientStatus,
   type WorkerConnect,
-  type WorkerError,
-  WorkerErrorType,
   type WorkerEventFire,
 } from './types'
+import { type WorkerError, WorkerErrorType } from './WorkerError'
 import { WorkerClient } from './WorkerClient'
 import { createConnectDirect } from './-test/createConnectDirect'
 import {
@@ -148,7 +147,11 @@ const sum = createWorkerFunctionClient<
 /** The ids of the workers that run a call of sum at this moment */
 const sumWorkerIds = new Set<string>()
 
-async function test(a: number, b: number, useAbort: boolean): Promise<string> {
+async function testSum(
+  a: number,
+  b: number,
+  useAbort: boolean,
+): Promise<string> {
   const abortController = useAbort ? new AbortControllerFast() : null
   const progressValues: number[] = []
   let workerId: string | null = null
@@ -206,7 +209,7 @@ async function test(a: number, b: number, useAbort: boolean): Promise<string> {
     expect(result.data.workerId).toBe(workerId)
     expect(result.data.completedSteps).toBe(TOTAL_STEPS)
     expect(result.data.product).toBe(a * b * 10)
-    expect(progressValues.length).toBe(TOTAL_STEPS)
+    expect(progressValues).toHaveLength(TOTAL_STEPS)
     expect(progressValues[0]).toBe(1 / TOTAL_STEPS)
     expect(progressValues[progressValues.length - 1]).toBe(1)
     for (let i = 1; i < progressValues.length; i++) {
@@ -214,7 +217,7 @@ async function test(a: number, b: number, useAbort: boolean): Promise<string> {
     }
   }
 
-  expect(workerId).not.toBe(null)
+  expect(workerId).not.toBeNull()
   sumWorkerIds.delete(workerId!)
   return workerId!
 }
@@ -223,7 +226,7 @@ async function testParallel(useAbort: boolean) {
   const taskCount = WORKER_COUNT * TASKS_PER_WORKER
   const promises: Promise<string>[] = []
   for (let i = 0; i < taskCount; i++) {
-    promises.push(test(i, i + 1, useAbort))
+    promises.push(testSum(i, i + 1, useAbort))
   }
   const workerIds = await Promise.all(promises)
   // A cancelled call ends its worker, so each of these calls gets a worker of its own
@@ -240,8 +243,8 @@ describe('workerFunction', () => {
   })
 
   it('calls that follow one another run in one worker', async () => {
-    const workerId = await test(1, 2, false)
-    expect(await test(3, 4, false)).toBe(workerId)
+    const workerId = await testSum(1, 2, false)
+    expect(await testSum(3, 4, false)).toBe(workerId)
   })
 
   it('a call of a name that the worker lacks ends with the error of the worker', async () => {
@@ -267,9 +270,7 @@ describe('workerFunction', () => {
       }
     }
 
-    await test(async () => {
-      throw new Error('[test] start failed')
-    })
+    await test(() => Promise.reject(new Error('[test] start failed')))
     await test(() => {
       throw new Error('[test] start failed')
     })
@@ -372,7 +373,7 @@ describe('workerFunction', () => {
           workerError.resolve(error)
         })
         const errors = await sendInputsDirect(worker, connectionName, [null])
-        expect(errors.length).toBe(1)
+        expect(errors).toHaveLength(1)
         expect((errors[0] as WorkerError).type).toBe(WorkerErrorType.fatalError)
         // The client also learns where in the script of the worker the error was created
         expect((errors[0] as WorkerError).message).toContain('worker.ts:')
@@ -396,7 +397,7 @@ describe('workerFunction', () => {
     const worker = await createTestWorker()
     try {
       const errors = await sendInputsDirect(worker, 'sum', [input, input])
-      expect(errors.length).toBe(1)
+      expect(errors).toHaveLength(1)
       expect((errors[0] as Error).message).toBe(
         '[createWorkerFunctionServer] already running',
       )
@@ -459,7 +460,7 @@ describe('workerFunction', () => {
       abortControllerWaiting.abort()
       abortControllerRunning.abort()
       await expect(waitingCancelledEnd).rejects.toThrow(AbortError)
-      // busy ignores the cancel, so exclusively the end of its worker stops it before its output
+      // The function busy ignores the cancel, so exclusively the end of its worker stops it before its output
       await expect(callRunning.end()).rejects.toThrow(AbortError)
       expect((await waitingEnd).data.startCount).toBe(1)
     } finally {
@@ -484,13 +485,12 @@ describe('workerFunction', () => {
       const listenerThrows = createWorkerFunctionClient<
         null,
         null,
-        WorkerEventFire<null>,
-        never
+        WorkerEventFire<null>
       >({ connect: poolSingle.connect, connectionName: 'listenerThrows' })
       const resultBefore = await busy({ data: { data: { holdTime: 0 } } }).end()
       const call = listenerThrows({ data: { data: null } })
       await call.start()
-      call.emit({ type: 'event', data: { data: null } })
+      void call.emit({ type: 'event', data: { data: null } })
       await expect(call.end()).rejects.toThrow('[test] listener')
       const resultAfter = await busy({ data: { data: { holdTime: 0 } } }).end()
       expect(resultAfter.data.workerId).toBe(resultBefore.data.workerId)

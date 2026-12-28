@@ -11,25 +11,25 @@ export interface IWeakOrSet<T> {
 }
 
 export class WeakOrSet<T> implements IWeakOrSet<T> {
-  private readonly _strong = new Set<T>()
-  private readonly _weak = new WeakSet<T & object>()
+  readonly #strong = new Set<T>()
+  readonly #weak = new WeakSet<T & object>()
 
   has(value: T): boolean {
-    return isWeakKey(value) ? this._weak.has(value) : this._strong.has(value)
+    return isWeakKey(value) ? this.#weak.has(value) : this.#strong.has(value)
   }
 
   add(value: T): this {
     if (isWeakKey(value)) {
-      this._weak.add(value)
+      this.#weak.add(value)
     } else {
-      this._strong.add(value)
+      this.#strong.add(value)
     }
     return this
   }
 
   delete(value: T): boolean {
     return isWeakKey(value)
-      ? this._weak.delete(value)
-      : this._strong.delete(value)
+      ? this.#weak.delete(value)
+      : this.#strong.delete(value)
   }
 }

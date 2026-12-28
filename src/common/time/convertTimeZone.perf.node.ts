@@ -1,7 +1,7 @@
 import { inspect } from 'util'
 import { describe, it } from 'vitest'
 import { calcPerformance } from 'rdtsc/node'
-import { convertTimeZone } from './timeZone'
+import { convertTimeZone } from './convertTimeZone'
 
 describe('convertTimeZone perf', () => {
   // The time is measured in steps of a counter. Each measured function makes many calls, so that it lasts many steps

@@ -74,7 +74,7 @@ export function createPagesElementsChangesTest(
     if (!initial) {
       // Without this error, end would take the expected result for missing, and overwrite its file
       throw new Error(
-        '[createPagesElementsChangesTest] init should be called before handlePage and end',
+        '[test][createPagesElementsChangesTest] init should be called before handlePage and end',
       )
     }
     return initial

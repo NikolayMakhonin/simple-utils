@@ -21,7 +21,7 @@ const URL_PAGE = new URL('http://localhost/page')
 const ERROR_DIFF =
   '[test][createPagesElementsChangesTest][end] the pages differ from the expected result'
 const ERROR_INIT =
-  '[createPagesElementsChangesTest] init should be called before handlePage and end'
+  '[test][createPagesElementsChangesTest] init should be called before handlePage and end'
 
 function usePage(func: (page: Page) => Promise<void>): Promise<void> {
   return useBrowser({ browserType: chromium })(async browser => {

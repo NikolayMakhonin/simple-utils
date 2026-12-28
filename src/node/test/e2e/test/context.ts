@@ -1,6 +1,6 @@
 import type { Browser, BrowserContext, BrowserContextOptions } from 'playwright'
 import { setPlaywrightPriorityLow } from '../setPlaywrightPriorityLow'
-import { delayOnErrorCall } from './delayOnError'
+import { delayOnErrorCall } from './delay-on-error'
 
 /**
  * Creates a context of the browser. In Windows, it also gives all running browsers of Playwright the low priority by

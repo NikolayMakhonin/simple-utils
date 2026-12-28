@@ -3,37 +3,47 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { fileURLToPath } from 'url'
 import ts from 'typescript'
+import { pathNormalize } from 'src/node/fs/pathNormalize'
 
 const SRC_DIR = path.dirname(fileURLToPath(import.meta.url))
 
 /**
- * Module paths that the file imports and re-exports, except type-only ones.
- * TypeScript removes type-only imports from the output, so they form no cycle
+ * Gives the paths of the modules that the file loads. An import or an export of types alone loads nothing, because it is
+ * not in the JavaScript, so it forms no cycle
  */
 function getRuntimeImports(file: string, text: string): string[] {
-  const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest)
+  const { statements } = ts.createSourceFile(file, text, ts.ScriptTarget.Latest)
   const result: string[] = []
-  for (const statement of sourceFile.statements) {
-    let specifier: ts.Expression | undefined
-    let isTypeOnly = false
-    if (ts.isImportDeclaration(statement)) {
-      const clause = statement.importClause
-      specifier = statement.moduleSpecifier
-      isTypeOnly =
-        clause != null &&
-        (clause.isTypeOnly ||
-          (clause.name == null &&
-            isEverySpecifierTypeOnly(clause.namedBindings)))
-    } else if (ts.isExportDeclaration(statement)) {
-      specifier = statement.moduleSpecifier
-      isTypeOnly =
-        statement.isTypeOnly || isEverySpecifierTypeOnly(statement.exportClause)
-    }
-    if (specifier != null && ts.isStringLiteral(specifier) && !isTypeOnly) {
-      result.push(specifier.text)
+  for (const statement of statements) {
+    if (
+      (ts.isImportDeclaration(statement) ||
+        ts.isExportDeclaration(statement)) &&
+      !hasOnlyTypes(statement) &&
+      statement.moduleSpecifier != null &&
+      ts.isStringLiteral(statement.moduleSpecifier)
+    ) {
+      result.push(statement.moduleSpecifier.text)
     }
   }
   return result
+}
+
+function hasOnlyTypes(
+  declaration: ts.ExportDeclaration | ts.ImportDeclaration,
+): boolean {
+  if (ts.isExportDeclaration(declaration)) {
+    return (
+      declaration.isTypeOnly ||
+      isEverySpecifierTypeOnly(declaration.exportClause)
+    )
+  }
+  const { importClause } = declaration
+  return (
+    importClause != null &&
+    (importClause.phaseModifier === ts.SyntaxKind.TypeKeyword ||
+      (importClause.name == null &&
+        isEverySpecifierTypeOnly(importClause.namedBindings)))
+  )
 }
 
 function isEverySpecifierTypeOnly(
@@ -59,7 +69,7 @@ function resolveImport(
   } else {
     return null
   }
-  for (const candidate of [base + '.ts', path.join(base, 'index.ts')]) {
+  for (const candidate of [`${base}.ts`, path.join(base, 'index.ts')]) {
     if (files.has(candidate)) {
       return candidate
     }
@@ -98,7 +108,7 @@ async function findImportCycles(): Promise<string[]> {
           stack
             .slice(stack.indexOf(target))
             .concat(target)
-            .map(o => path.relative(SRC_DIR, o).replace(/\\/g, '/'))
+            .map(o => pathNormalize(path.relative(SRC_DIR, o)))
             .join(' -> '),
         )
       } else if (state == null) {

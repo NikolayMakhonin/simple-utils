@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { isGzipCompressed } from 'src/common/gzip/decompressGzipSync'
-import { createConverterBufferToGzip } from './converterBufferToGzip'
+import { createConverterBufferToGzip } from './createConverterBufferToGzip'
 
 describe('createConverterBufferToGzip', () => {
   const BYTES = new TextEncoder().encode('text '.repeat(100))

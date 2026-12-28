@@ -40,7 +40,9 @@ export class Random {
 
   constructor(seed?: null | number) {
     if (seed != null && !Number.isInteger(seed)) {
-      throw new Error(`[random][Random] seed (${seed}) must be an integer`)
+      throw new Error(
+        `[Random][constructor] seed (${seed}) should be an integer`,
+      )
     }
     this.#seed = seed
     // Without a seed, the method next does not use the state. The state is 0 then and not null, because with null here,

@@ -90,7 +90,7 @@ describe('useBrowser', () => {
       const delayTime = 1000
       // A process has only one delay on error, so each test gets modules of its own
       vi.resetModules()
-      const { delayOnErrorSet } = await import('./delayOnError')
+      const { delayOnErrorSet } = await import('./delay-on-error')
       const { useBrowser: useBrowserWithDelay } = await import('./useBrowser')
       const { useBrowserContext } = await import('./useBrowserContext')
       delayOnErrorSet(delayTime)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { convertTimeZone } from './timeZone'
+import { convertTimeZone } from './convertTimeZone'
 
 type TimeZone = null | undefined | string
 

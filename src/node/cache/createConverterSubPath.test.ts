@@ -68,7 +68,7 @@ describe('createConverterSubPath', () => {
     testRoundTrip(
       { splitKeyLetters: 2, prefix: '/p/p/', suffix: '/s/s/' },
       'abc',
-      '/p/p/a/b/c/s/s/',
+      'p/p/a/b/c/s/s/',
     )
     testRoundTrip(
       { splitKeyLetters: 2, prefix: 'p\\p', suffix: 's\\s' },
@@ -78,7 +78,7 @@ describe('createConverterSubPath', () => {
     testRoundTrip(
       { splitKeyLetters: 2, prefix: '\\p\\p\\', suffix: '\\s\\s\\' },
       'abc',
-      '/p/p/a/b/c/s/s/',
+      'p/p/a/b/c/s/s/',
     )
     testRoundTrip(
       {
@@ -87,7 +87,7 @@ describe('createConverterSubPath', () => {
         suffix: '/\\/\\s/\\/\\s/\\/\\',
       },
       'abc',
-      '/p/p/a/b/c/s/s/',
+      'p/p/a/b/c/s/s/',
     )
     testRoundTrip(
       {
@@ -96,7 +96,7 @@ describe('createConverterSubPath', () => {
         suffix: '/\\/\\s/\\/\\s/\\/\\',
       },
       '',
-      '/p/p/s/s/',
+      'p/p/s/s/',
     )
     testRoundTrip(
       {
@@ -105,7 +105,7 @@ describe('createConverterSubPath', () => {
         suffix: '/\\/\\s/\\/\\s/\\/\\',
       },
       '',
-      '/p/p/s/s/',
+      'p/p/s/s/',
     )
   })
 
@@ -124,7 +124,7 @@ describe('createConverterSubPath', () => {
 
   it('splitKeyLetters non-positive behaves as no split', () => {
     testRoundTrip({ splitKeyLetters: 0 }, 'abcdef', 'abcdef')
-    testRoundTrip({ splitKeyLetters: -1 }, 'abcdef', 'abcdef')
+    testRoundTrip({ splitKeyLetters: -1 }, 'abc/def', 'abc/def')
     testRoundTrip(
       { prefix: 'p', suffix: 's', splitKeyLetters: 0 },
       'abcdef',
@@ -138,6 +138,12 @@ describe('createConverterSubPath', () => {
     testFrom({ prefix: 'p', suffix: 's' }, '', null)
     testFrom({ prefix: 'p' }, 'xabc', null)
     testFrom({ suffix: 's' }, 'abcx', null)
+    // Too short for both, although it begins with the one and ends with the other
+    testFrom({ prefix: 'ab', suffix: 'bc' }, 'abc', null)
+  })
+
+  it('splitKeyLetters keeps a character of two UTF-16 units together', () => {
+    testRoundTrip({ splitKeyLetters: 1 }, '\u{1F600}a', '\u{1F600}/a')
   })
 
   it('from returns null in split mode when suffix missing', () => {

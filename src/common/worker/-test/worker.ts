@@ -1,6 +1,9 @@
+import { delay } from 'src/common/async/wait/delay'
 import { createWorkerFunctionServer } from '../function/createWorkerFunctionServer'
-import { workerRequestHandler } from '../request/workerRequestHandler'
 import { workerRequest } from '../request/workerRequest'
+import { workerRequestHandler } from '../request/workerRequestHandler'
+import type { WorkerEventFire } from '../types'
+import { workerServerRegister, workerServerStart } from '../workerServerStart'
 import type {
   WorkerFunctionTestBusyEvent,
   WorkerFunctionTestBusyInput,
@@ -11,9 +14,6 @@ import type {
   WorkerFunctionTestMultiplyResponse,
   WorkerFunctionTestOutput,
 } from './types'
-import { workerServerRegister, workerServerStart } from '../workerServerStart'
-import type { WorkerEventFire } from '../types'
-import { delay } from 'src/common/async/wait/delay'
 
 const workerId = Math.random().toString(36).substring(2)
 
@@ -40,7 +40,7 @@ const sum = createWorkerFunctionServer<
     for (let i = 0; i < steps; i++) {
       await delay(stepTime, abortSignal)
       completedSteps++
-      eventBus.emit({
+      void eventBus.emit({
         type: 'event',
         data: { data: { progress: completedSteps / steps, workerId } },
       })
@@ -76,7 +76,7 @@ const busy = createWorkerFunctionServer<
 >({
   func({ data, eventBus }) {
     busyStartCount++
-    eventBus.emit({ type: 'event', data: { data: null } })
+    void eventBus.emit({ type: 'event', data: { data: null } })
     const timeEnd = performance.now() + data.data.holdTime
     while (performance.now() < timeEnd) {
       // Returns to the event loop exclusively at the end
@@ -107,8 +107,7 @@ const fatal = createWorkerFunctionServer<null, null>({
 const listenerThrows = createWorkerFunctionServer<
   null,
   null,
-  WorkerEventFire<null>,
-  never
+  WorkerEventFire<null>
 >({
   func({ eventBus, abortSignal }) {
     eventBus.subscribe(() => {

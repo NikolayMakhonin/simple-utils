@@ -24,12 +24,34 @@
     // The code types an absent value as null | T, as ai/project/base/docs/rules/code/TypeScript/rules/lib.md requires.
     // Without strictNullChecks, such a type means T
     "strict": true,
-    // 28 parameters and values of 10 files have no type yet, 17 of them in the code of the library
-    "noImplicitAny": false,
     // With noEmit, tsc then reports the errors of declaration emit, which the build of vite-plugin-dts would hit
     "declaration": true,
-    // 5 catch blocks read err.code of a Node.js file system error, which a catch variable of type unknown forbids
-    "useUnknownInCatchVariables": false,
+
+    // Code that never runs, or a name that nothing uses, is mostly the rest of a change that was not finished
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    // Without a break, a case also runs the code of the next one. Without a return, a function gives undefined
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitReturns": true,
+    // If a method of a base class gets another name, a method of a subclass that should replace it no longer does so
+    "noImplicitOverride": true,
+    // Rejects enum and parameter properties, which ai/project/base/docs/rules/code/TypeScript/rules/lib.md forbids
+    "erasableSyntaxOnly": true,
+    // Left off, because Vite reads this config too: verbatimModuleSyntax. With it, the JavaScript keeps an empty import
+    // of playwright for import { type Page } from 'playwright', although not every user of the library has playwright.
+    // The ESLint rule consistent-type-imports checks instead that an import of types is marked by the word type.
+    // Left off, each because it prevents no error of this project:
+    // - noUncheckedIndexedAccess makes every arr[i] of an index loop possibly undefined, so the code gets a ! there,
+    //   which defeats the check, or a check in hot code
+    // - exactOptionalPropertyTypes forbids an explicit undefined in an optional property, while the project treats a
+    //   missing value, undefined, and null alike through != null
+    // - isolatedDeclarations requires a written type on every export, so that tools without the type checker can write
+    //   .d.ts files, while vite-plugin-dts writes them with the type checker, and the JavaScript stays the same
+    // - noPropertyAccessFromIndexSignature forces o['x'] in place of o.x on a type with an index signature, which
+    //   accepts every key in both forms
+
     // The alias src of vite.config.ts, through which the code imports modules of other folders
     "paths": {
       "src/*": ["./src/*"]
