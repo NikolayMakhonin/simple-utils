@@ -6,14 +6,14 @@ import { Matcher, type MatcherArgs } from '../Matcher'
 import { matchPlainValue } from '../matchPlainValue'
 import type { MatcherResultObject } from '../types'
 
-export type MatchIsArgs<T> = MatcherArgs<T> & {
+export type MatcherIsArgs<T> = MatcherArgs<T> & {
   expected: T
   /** Accepts also every value for which `actual == expected` is true, such as undefined for null, or `"1"` for 1 */
   nonStrict?: null | boolean
 }
 
 /** Matches one value. Without nonStrict, it gives the same results as the plain value in place of this matcher */
-export class MatcherIs<T> extends Matcher<T, MatchIsArgs<T>> {
+export class MatcherIs<T> extends Matcher<T, MatcherIsArgs<T>> {
   override match(actual: T): MatcherResultObject {
     const { expected, nonStrict } = this._args
     // eslint-disable-next-line eqeqeq -- The option nonStrict is made for this comparison

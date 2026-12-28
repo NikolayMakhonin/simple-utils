@@ -2,7 +2,7 @@ import { match } from '../match'
 import { Matcher, type MatcherArgs } from '../Matcher'
 import type { Expected, MatcherResult } from '../types'
 
-export type MatchConvertArgs<Actual, Converted> = MatcherArgs<Actual> & {
+export type MatcherConvertArgs<Actual, Converted> = MatcherArgs<Actual> & {
   convert: (actual: Actual) => Converted
   /** What the converted value has to match */
   expected: Expected<Converted>
@@ -11,7 +11,7 @@ export type MatchConvertArgs<Actual, Converted> = MatcherArgs<Actual> & {
 /** Matches what a function makes of the value, for example the length of an array */
 export class MatcherConvert<Actual, Converted> extends Matcher<
   Actual,
-  MatchConvertArgs<Actual, Converted>
+  MatcherConvertArgs<Actual, Converted>
 > {
   override match(actual: Actual): MatcherResult {
     const { convert, expected } = this._args

@@ -6,6 +6,7 @@ import {
   matchConvert,
   matchCustom,
   matchInt,
+  matchIs,
   matchNot,
   matchObject,
   matchObjectEntry,
@@ -24,7 +25,12 @@ describe('matchResultToString', () => {
     test(1, 2, ['', 'expected: 2', 'actual: 1'])
     test('5', 5, ['', 'expected: 5', 'actual: "5"'])
     test('a', 'b', ['', 'expected: "b"', 'actual: "a"'])
-    test('a', matchString(/b/u), ['', 'expected: string(/b/u)', 'actual: "a"'])
+    test('a', matchIs('b'), ['', 'expected: is("b")', 'actual: "a"'])
+    test('a', matchString(/b/u), [
+      'Expected string to match /b/u',
+      'expected: string(/b/u)',
+      'actual: "a"',
+    ])
     test(1, matchString(), [
       'Expected string, got number',
       'expected: string',

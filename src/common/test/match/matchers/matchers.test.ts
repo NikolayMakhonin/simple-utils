@@ -58,7 +58,7 @@ import {
 } from './matchers'
 import { MatcherArray } from './MatcherArray'
 import { MatcherFew } from './MatcherFew'
-import type { MatchNumberArgs } from './MatcherNumber'
+import type { MatcherNumberArgs } from './MatcherNumber'
 import { MatcherObjectEntry } from './MatcherObjectEntry'
 import type { MatchStringPattern } from './MatcherString'
 
@@ -312,7 +312,7 @@ describe('matchArrayBuffer', () => {
 describe('matchNumber', () => {
   function test(
     actual: unknown,
-    args: MatchNumberArgs | null,
+    args: MatcherNumberArgs | null,
     result: boolean,
   ) {
     expect(match(actual, matchNumber(args)).result).toBe(result)
@@ -356,7 +356,7 @@ describe('matchNumber', () => {
   it('the reasons', () => {
     function testCause(
       actual: number,
-      args: null | MatchNumberArgs,
+      args: null | MatcherNumberArgs,
       cause: string,
     ) {
       expect(match(actual, matchNumber(args)).cause).toBe(cause)
@@ -466,6 +466,11 @@ describe('matchString', () => {
     }
     test('ab', isAb, true)
     test('abc', isAb, false)
+  })
+
+  it('the reason names the pattern, which the name of the matcher can hide', () => {
+    const matcher = matchString(/c/u).name('Id')
+    expect(match('ab', matcher).cause).toBe('Expected string to match /c/u')
   })
 
   it('flags g and y do not change the result of the next call', () => {
@@ -728,6 +733,12 @@ describe('matchConstructor', () => {
     test({}, false)
     test(null, false)
     test(undefined, false)
+  })
+
+  it('the reason names the class', () => {
+    expect(match<unknown>({}, matchConstructor(Date)).cause).toBe(
+      'Expected constructor Date',
+    )
   })
 
   it('only matchInstanceOf matches an object of a subclass', () => {

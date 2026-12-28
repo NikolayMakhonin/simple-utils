@@ -5,7 +5,7 @@ import { getTypeMismatch } from './getTypeMismatch'
 
 export type MatchStringPattern = RegExp | ((actual: string) => MatcherResult)
 
-export type MatchStringArgs = MatcherArgs<string> & {
+export type MatcherStringArgs = MatcherArgs<string> & {
   /** Narrows the texts to those in which the regular expression finds something, or which the function accepts */
   pattern?: null | MatchStringPattern
 }
@@ -13,7 +13,7 @@ export type MatchStringArgs = MatcherArgs<string> & {
 /** Matches every text, or only those that match a pattern */
 export class MatcherString extends Matcher<
   string,
-  null | undefined | MatchStringArgs
+  null | undefined | MatcherStringArgs
 > {
   override match(actual: string): MatcherResult {
     return (
@@ -36,5 +36,7 @@ function matchPattern(
   // y begins where its last call has ended, so it can miss a match
   return typeof pattern === 'function'
     ? pattern(actual)
-    : pattern == null || actual.search(pattern) >= 0
+    : pattern == null ||
+        actual.search(pattern) >= 0 ||
+        `Expected string to match ${String(pattern)}`
 }

@@ -20,8 +20,8 @@ import { MatcherNever } from './MatcherNever'
 import { MatcherNot } from './MatcherNot'
 import {
   MatcherNumber,
-  type MatchNumberArgs,
-  type MatchNumberArgsRange,
+  type MatcherNumberArgs,
+  type MatcherNumberArgsRange,
 } from './MatcherNumber'
 import { MatcherObject, type MatchObject } from './MatcherObject'
 import { MatcherObjectEntry } from './MatcherObjectEntry'
@@ -114,18 +114,18 @@ export function matchIs<T>(expected: T) {
  * Matches an integer, and with the option float also a number with a fraction. The number must not be less than min or
  * greater than max. NaN matches only with allowNaN, and an infinite number only with allowInfinity
  */
-export function matchNumber(args?: null | MatchNumberArgs) {
+export function matchNumber(args?: null | MatcherNumberArgs) {
   return new MatcherNumber(args)
 }
 
-export type MatchIntArgs = MatchNumberArgsRange
+export type MatchIntArgs = MatcherNumberArgsRange
 
 /** Like matchNumber without the option float, so a number with a fraction never matches */
 export function matchInt(args?: null | MatchIntArgs) {
   return matchNumber({ ...args, float: false })
 }
 
-export type MatchFloatArgs = MatchNumberArgsRange
+export type MatchFloatArgs = MatcherNumberArgsRange
 
 /** Like matchNumber with the option float, so a number with a fraction matches too */
 export function matchFloat(args?: null | MatchFloatArgs) {
@@ -224,7 +224,9 @@ export function matchConstructor<T>(
 ) {
   return matchCustom<T>(
     `constructor(${expected.name})`,
-    actual => actual?.constructor === expected,
+    actual =>
+      actual?.constructor === expected ||
+      `Expected constructor ${expected.name}`,
   )
 }
 

@@ -3,7 +3,7 @@ import { match } from '../match'
 import { Matcher, type MatcherArgs } from '../Matcher'
 import type { Expected, MatcherResult, MatchResultNested } from '../types'
 
-export type MatchFewArgs<T> = MatcherArgs<T> & {
+export type MatcherFewArgs<T> = MatcherArgs<T> & {
   /** With `and`, the value has to match all expected values, and with `or`, at least one of them */
   type: 'or' | 'and'
   /** If the list is empty, `and` matches every value, and `or` matches none */
@@ -17,7 +17,7 @@ export type MatchFewArgs<T> = MatcherArgs<T> & {
 }
 
 /** Matches a value with several expected values */
-export class MatcherFew<T> extends Matcher<T, MatchFewArgs<T>> {
+export class MatcherFew<T> extends Matcher<T, MatcherFewArgs<T>> {
   override match(actual: T): MatcherResult {
     const { type, expecteds, pipe } = this._args
     const emptyResult = getEmptyResult(type)

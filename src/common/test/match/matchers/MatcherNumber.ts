@@ -3,7 +3,7 @@ import { Matcher, type MatcherArgs } from '../Matcher'
 import type { MatcherResult } from '../types'
 import { getTypeMismatch } from './getTypeMismatch'
 
-export type MatchNumberArgsRange = MatcherArgs<number> & {
+export type MatcherNumberArgsRange = MatcherArgs<number> & {
   /** The smallest number that matches */
   min?: null | number
   /** The greatest number that matches */
@@ -14,7 +14,7 @@ export type MatchNumberArgsRange = MatcherArgs<number> & {
   allowNaN?: null | boolean
 }
 
-export type MatchNumberArgs = MatchNumberArgsRange & {
+export type MatcherNumberArgs = MatcherNumberArgsRange & {
   /** Accepts numbers with a fraction too, such as 1.5 */
   float?: null | boolean
 }
@@ -22,7 +22,7 @@ export type MatchNumberArgs = MatchNumberArgsRange & {
 /** Matches every integer. The options can narrow it to a range, or let other numbers match too */
 export class MatcherNumber extends Matcher<
   number,
-  null | undefined | MatchNumberArgs
+  null | undefined | MatcherNumberArgs
 > {
   override match(actual: number): MatcherResult {
     return (
@@ -40,7 +40,7 @@ export class MatcherNumber extends Matcher<
 /** Gives the reason why the number does not match, or null if it matches */
 function getNumberMismatch(
   actual: number,
-  { min, max, float, allowInfinity, allowNaN }: MatchNumberArgs,
+  { min, max, float, allowInfinity, allowNaN }: MatcherNumberArgs,
 ): string | null {
   if (Number.isNaN(actual)) {
     return allowNaN ? null : 'Expected number, got NaN'
