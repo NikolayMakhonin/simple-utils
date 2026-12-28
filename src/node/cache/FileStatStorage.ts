@@ -3,7 +3,7 @@ import type { IPool } from 'src/common/async/pool/Pool'
 import { poolRunWait } from 'src/common/async/pool/poolRunWait'
 import type { CacheStat, IStorageDb } from 'src/common/cache/types'
 import { poolFs } from 'src/node/fs/poolFs'
-import { getFileStoragePath, type IFileStorage } from './FileStorage'
+import type { IFileStorage } from './FileStorage'
 import { ignoreMissing } from './helpers'
 
 export type FileStatStorageOptions = {
@@ -41,7 +41,7 @@ export class FileStatStorage implements IStorageDb<string, CacheStat> {
         `[FileStatStorage][set] the stat of key (${key}) has an error, while no error storage is set`,
       )
     }
-    const filePath = getFileStoragePath(storage.options, key)
+    const filePath = storage.getPath(key)
     await this.#run(() =>
       fs.promises.utimes(filePath, new Date(dateUsed), new Date(dateModified)),
     )
@@ -49,8 +49,8 @@ export class FileStatStorage implements IStorageDb<string, CacheStat> {
 
   async get(key: string): Promise<CacheStat | undefined> {
     const { value, error } = this.#options.storages
-    const filePathValue = getFileStoragePath(value.options, key)
-    const filePathError = error && getFileStoragePath(error.options, key)
+    const filePathValue = value.getPath(key)
+    const filePathError = error?.getPath(key)
     const [statValue, statError] = await this.#run(() =>
       Promise.all([getFileStat(filePathValue), getFileStat(filePathError)]),
     )
@@ -105,7 +105,7 @@ export class FileStatStorage implements IStorageDb<string, CacheStat> {
 
 /** Gives undefined without a path, or if the file does not exist */
 async function getFileStat(
-  filePath: null | undefined | string,
+  filePath: undefined | string,
 ): Promise<fs.Stats | undefined> {
   return filePath == null
     ? undefined

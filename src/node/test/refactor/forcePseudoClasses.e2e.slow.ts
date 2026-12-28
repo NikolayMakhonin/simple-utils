@@ -1,7 +1,7 @@
 import { chromium, type Page } from 'playwright'
 import { describe, expect, it } from 'vitest'
 import { useBrowser } from '../e2e/test/useBrowser'
-import { forcePseudoClasses, usingCDPSession } from './forcePseudoClasses'
+import { forcePseudoClasses, useCDPSession } from './forcePseudoClasses'
 
 const BLACK = 'rgb(0, 0, 0)'
 const RED = 'rgb(255, 0, 0)'
@@ -36,7 +36,7 @@ describe('forcePseudoClasses', () => {
       await page.setContent(HTML_PAGE)
       expect(await getColors(page)).toEqual([BLACK, BLACK, BLACK])
 
-      await usingCDPSession(page, async cdp => {
+      await useCDPSession(page, async cdp => {
         await forcePseudoClasses(cdp, ['hover'])
         expect(await getColors(page)).toEqual([RED, RED, RED])
         await forcePseudoClasses(cdp, ['focus'])

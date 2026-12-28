@@ -11,7 +11,7 @@ import { generateTempFileName } from './generateTempFileName'
 import { ignoreMissing } from './helpers'
 import { writeFileThroughTmp } from './writeFileThroughTmp'
 
-export type FileStorageOptionsBase = {
+export type FileStorageOptions = {
   /** The folder of the files. The storage creates it if it is missing */
   dir: string
   /**
@@ -19,9 +19,6 @@ export type FileStorageOptionsBase = {
    * slashes. For a path that belongs to no key, `from` gives null
    */
   converterSubPath: Converter<string, string, string, string | null>
-}
-
-export type FileStorageOptions = FileStorageOptionsBase & {
   /**
    * The folder of the temporary files. The storage writes each file there first and then moves it into dir, so both
    * folders must be on the same device. Otherwise, each write fails with EXDEV. Several storages can share one tmpDir
@@ -38,7 +35,8 @@ export type FileStorageOptions = FileStorageOptionsBase & {
 
 /** A storage that keeps each value in a file of its own */
 export interface IFileStorage extends IStorage<string, Uint8Array> {
-  readonly options: FileStorageOptionsBase
+  /** Gives the path of the file for a key. The file exists only while the storage has a value for the key */
+  getPath(key: string): string
 }
 
 /**
@@ -56,13 +54,24 @@ export class FileStorage implements IFileStorage {
     this.#options = options
   }
 
-  get options(): FileStorageOptionsBase {
-    return this.#options
+  getPath(key: string): string {
+    const { dir, converterSubPath } = this.#options
+    const filePath = path.join(dir, converterSubPath.to(key))
+    // The path in the form in which readDirRecursive gives it to getKeys
+    const subPath = path.relative(dir, filePath).replaceAll(path.sep, '/')
+    const isOutside = subPath === '..' || subPath.startsWith('../')
+    const keyOfFile = isOutside ? null : converterSubPath.from(subPath)
+    if (keyOfFile !== key) {
+      throw new Error(
+        `[FileStorage][getPath] the key (${key}) has no file of its own in dir (${dir}); filePath: ${filePath}; key of this file by converterSubPath: ${keyOfFile}`,
+      )
+    }
+    return filePath
   }
 
   async set(key: string, value: Uint8Array): Promise<void> {
     const { tmpDir, getTempFileName, pool } = this.#options
-    const filePath = getFileStoragePath(this.#options, key)
+    const filePath = this.getPath(key)
     const tmpFileName = getTempFileName
       ? getTempFileName(key)
       : generateTempFileName()
@@ -71,7 +80,7 @@ export class FileStorage implements IFileStorage {
   }
 
   async get(key: string): Promise<Uint8Array | undefined> {
-    const filePath = getFileStoragePath(this.#options, key)
+    const filePath = this.getPath(key)
     const data = await this.#run(() => fs.promises.readFile(filePath))
     // A Buffer is a Uint8Array too, but its method slice makes no copy. So the caller gets a real Uint8Array over the same
     // memory. With a copy of the bytes, a read of 10 MB took 1.4 to 1.7 times as long
@@ -79,7 +88,7 @@ export class FileStorage implements IFileStorage {
   }
 
   async delete(key: string): Promise<void> {
-    const filePath = getFileStoragePath(this.#options, key)
+    const filePath = this.getPath(key)
     await this.#run(() => fs.promises.unlink(filePath))
   }
 
@@ -106,25 +115,4 @@ export class FileStorage implements IFileStorage {
     const pool = this.#options.pool ?? poolFs
     return poolRunWait({ pool, count: 1, func }).catch(ignoreMissing)
   }
-}
-
-/**
- * Gives the path of the file that keeps the value of a key. Throws if the key has no file of its own, because its path
- * leads out of dir, or because the key does not come back from its path
- */
-export function getFileStoragePath(
-  { dir, converterSubPath }: FileStorageOptionsBase,
-  key: string,
-): string {
-  const filePath = path.join(dir, converterSubPath.to(key))
-  // The path in the form in which readDirRecursive gives it to getKeys
-  const subPath = path.relative(dir, filePath).replaceAll(path.sep, '/')
-  const isOutside = subPath === '..' || subPath.startsWith('../')
-  const keyOfFile = isOutside ? null : converterSubPath.from(subPath)
-  if (keyOfFile !== key) {
-    throw new Error(
-      `[getFileStoragePath] the key (${key}) has no file of its own in dir (${dir}); filePath: ${filePath}; key of this file by converterSubPath: ${keyOfFile}`,
-    )
-  }
-  return filePath
 }

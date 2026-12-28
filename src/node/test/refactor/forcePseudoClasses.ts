@@ -21,7 +21,7 @@ export async function destroyCDPSession(cdp: CDPSession): Promise<void> {
 }
 
 /** Calls func with a new session of createCDPSession, and ends the session when func ends */
-export async function usingCDPSession<Result>(
+export async function useCDPSession<Result>(
   page: Page,
   func: (cdp: CDPSession) => PromiseLikeOrValue<Result>,
 ): Promise<Result> {

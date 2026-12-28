@@ -1,15 +1,15 @@
 import { inspect } from 'util'
 import { describe, it } from 'vitest'
 import { calcPerformance } from 'rdtsc/node'
-import { mapObjectConverter } from './mapObjectConverter'
+import { converterMapToObject } from './converterMapToObject'
 
-describe('mapObjectConverter perf', () => {
+describe('converterMapToObject perf', () => {
   // The time is measured in steps of a counter. Each measured function makes many calls, so that it lasts many steps
   const CALLS_COUNT = 100
 
   it('to and from with 10 keys', () => {
     // Vitest turns an import into a getter that every call reads, while the bundle calls the functions directly
-    const { to, from } = mapObjectConverter
+    const { to, from } = converterMapToObject
     const map = new Map<string, unknown>()
     for (let i = 0; i < 10; i++) {
       map.set(`key${i}`, i)
@@ -35,7 +35,7 @@ describe('mapObjectConverter perf', () => {
       ],
     })
     console.log(
-      '[test][mapObjectConverter] measured to and from with 10 keys' +
+      '[test][converterMapToObject] measured to and from with 10 keys' +
         `\nresult:\n${inspect(result, { depth: null })}\noutput: ${typeof output}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:

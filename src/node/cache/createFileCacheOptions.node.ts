@@ -185,7 +185,7 @@ describe('createFileCacheOptions', () => {
   it('throws for a key that shares its file with another key', async () => {
     await expect(
       createCache(INPUT_AS_KEY).getOrCreate('a//b', () => 1),
-    ).rejects.toThrow('[getFileStoragePath] the key (a//b) has no file')
+    ).rejects.toThrow('[FileStorage][getPath] the key (a//b) has no file')
   })
 
   it('size', async () => {

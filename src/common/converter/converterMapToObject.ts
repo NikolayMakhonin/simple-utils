@@ -5,7 +5,7 @@ import { setOwnProperty } from 'src/common/object/setOwnProperty'
    of the type Converter<Map<string, number>, Record<string, number>> */
 
 /** Converts a Map with text keys into an object with the same keys and values, and an object back into a Map */
-export const mapObjectConverter: Converter<
+export const converterMapToObject: Converter<
   ReadonlyMap<string, unknown>,
   Record<string, any>,
   Record<string, any>,

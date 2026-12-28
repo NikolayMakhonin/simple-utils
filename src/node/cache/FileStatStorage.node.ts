@@ -1,5 +1,4 @@
 import * as fs from 'fs'
-import * as path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Pool } from 'src/common/async/pool/Pool'
 import { delay } from 'src/common/async/wait/delay'
@@ -16,8 +15,7 @@ function createFileStorage(suffix: string): FileStorage {
   return new FileStorage({
     dir: DIR_STORAGE,
     tmpDir: `${DIR_TMP}/tmp`,
-    // The slash at the start must not lead the file of a value and its stat to different folders
-    converterSubPath: createConverterSubPath({ prefix: '/p/', suffix }),
+    converterSubPath: createConverterSubPath({ suffix }),
   })
 }
 
@@ -85,8 +83,7 @@ describe('FileStatStorage', () => {
     await value.set('a', new Uint8Array(3))
     // Linux gives such a date after utimes with DATE + 5
     const seconds = (DATE + 4.999) / 1000
-    const filePath = path.join(DIR_STORAGE, 'p/a.value')
-    await fs.promises.utimes(filePath, seconds, seconds)
+    await fs.promises.utimes(value.getPath('a'), seconds, seconds)
     expect(await stat.get('a')).toMatchObject({
       dateModified: DATE + 5,
       dateUsed: DATE + 5,
@@ -186,6 +183,6 @@ describe('FileStatStorage', () => {
       await calcMinifiedSize([
         new URL('./FileStatStorage.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(1237)
+    ).toBeLessThanOrEqual(1190)
   })
 })

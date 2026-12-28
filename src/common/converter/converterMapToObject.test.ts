@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { mapObjectConverter } from './mapObjectConverter'
+import { converterMapToObject } from './converterMapToObject'
 
-describe('mapObjectConverter', () => {
+describe('converterMapToObject', () => {
   it('base', () => {
-    expect(JSON.stringify(mapObjectConverter.to(new Map()))).toBe('{}')
+    expect(JSON.stringify(converterMapToObject.to(new Map()))).toBe('{}')
     expect(
       JSON.stringify(
-        mapObjectConverter.to(
+        converterMapToObject.to(
           new Map<string, unknown>([
             ['b', 1],
             ['a', null],
@@ -15,8 +15,8 @@ describe('mapObjectConverter', () => {
       ),
     ).toBe('{"b":1,"a":null}')
 
-    expect(mapObjectConverter.from({})).toEqual(new Map())
-    const map = mapObjectConverter.from({ b: 1, a: null })
+    expect(converterMapToObject.from({})).toEqual(new Map())
+    const map = converterMapToObject.from({ b: 1, a: null })
     expect(Array.from(map.entries())).toEqual([
       ['b', 1],
       ['a', null],
@@ -24,7 +24,7 @@ describe('mapObjectConverter', () => {
   })
 
   it('special keys', () => {
-    const obj = mapObjectConverter.to(
+    const obj = converterMapToObject.to(
       new Map<string, unknown>([
         ['__proto__', { isAdmin: true }],
         ['constructor', 2],
@@ -37,7 +37,7 @@ describe('mapObjectConverter', () => {
     )
     expect(({} as Record<string, unknown>).isAdmin).toBeUndefined()
 
-    const map = mapObjectConverter.from(
+    const map = converterMapToObject.from(
       JSON.parse('{"__proto__": {"a": 1}}') as Record<string, unknown>,
     )
     expect(Array.from(map.entries())).toEqual([['__proto__', { a: 1 }]])
@@ -46,7 +46,7 @@ describe('mapObjectConverter', () => {
   it('inherited properties', () => {
     const obj = Object.create({ inherited: 1 }) as Record<string, unknown>
     obj.own = 2
-    expect(Array.from(mapObjectConverter.from(obj).entries())).toEqual([
+    expect(Array.from(converterMapToObject.from(obj).entries())).toEqual([
       ['own', 2],
     ])
   })

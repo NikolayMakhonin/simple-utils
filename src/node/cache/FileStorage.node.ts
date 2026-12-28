@@ -8,11 +8,7 @@ import {
   type CacheConverterSubPathOptions,
   createConverterSubPath,
 } from './createConverterSubPath'
-import {
-  FileStorage,
-  type FileStorageOptions,
-  getFileStoragePath,
-} from './FileStorage'
+import { FileStorage, type FileStorageOptions } from './FileStorage'
 
 const DIR_TMP = `-tmp/-test/FileStorage/${process.pid}`
 const DIR_STORAGE = `${DIR_TMP}/storage`
@@ -34,8 +30,8 @@ async function testKeyWithoutFile(
   storage: FileStorage,
   key: string,
 ): Promise<void> {
-  const message = `[getFileStoragePath] the key (${key}) has no file of its own`
-  expect(() => getFileStoragePath(storage.options, key)).toThrow(message)
+  const message = `[FileStorage][getPath] the key (${key}) has no file of its own`
+  expect(() => storage.getPath(key)).toThrow(message)
   await expect(storage.get(key)).rejects.toThrow(message)
   await expect(storage.set(key, new Uint8Array([1]))).rejects.toThrow(message)
   await expect(storage.delete(key)).rejects.toThrow(message)
@@ -50,7 +46,7 @@ afterEach(async () => {
   await fs.promises.rm(DIR_TMP, { recursive: true, force: true })
 })
 
-describe('getFileStoragePath', () => {
+describe('FileStorage', () => {
   it('a key cannot reach a file outside of dir', async () => {
     const storage = createStorage()
     const fileOutside = path.join(DIR_TMP, 'outside.value')
@@ -83,28 +79,24 @@ describe('getFileStoragePath', () => {
   })
 
   it('the error names the key that converterSubPath gives for the file', () => {
-    const { options } = createStorage()
-    expect(() => getFileStoragePath(options, 'a//b')).toThrow(
+    expect(() => createStorage().getPath('a//b')).toThrow(
       '; key of this file by converterSubPath: a/b',
     )
     // This converter is wrong, because it never gives the key back
     const converterSubPath = { to: (key: string) => key, from: () => null }
-    expect(() =>
-      getFileStoragePath({ dir: DIR_STORAGE, converterSubPath }, 'a'),
-    ).toThrow('; key of this file by converterSubPath: null')
+    const storage = createStorage(null, { converterSubPath })
+    expect(() => storage.getPath('a')).toThrow(
+      '; key of this file by converterSubPath: null',
+    )
   })
 
-  it('gives each other key its own file inside dir', () => {
-    const { options } = createStorage()
+  it('getPath gives each other key its own file inside dir', () => {
+    const storage = createStorage()
     for (const key of ['', 'a', 'a/b', 'a/', '..b', 'a..', 'a b']) {
-      expect(getFileStoragePath(options, key)).toBe(
-        path.join(DIR_STORAGE, `${key}.value`),
-      )
+      expect(storage.getPath(key)).toBe(path.join(DIR_STORAGE, `${key}.value`))
     }
   })
-})
 
-describe('FileStorage', () => {
   it('works like a Map', async () => {
     const storage = createStorage()
     expect(await storage.getKeys()).toEqual([])
@@ -201,6 +193,6 @@ describe('FileStorage', () => {
         new URL('./FileStorage.ts', import.meta.url),
         new URL('./helpers.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(1427)
+    ).toBeLessThanOrEqual(1389)
   })
 })

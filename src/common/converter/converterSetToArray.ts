@@ -4,7 +4,7 @@ import type { Converter } from './types'
    of the type Converter<Set<string>, string[]> */
 
 /** Converts a Set into an array of its values, and an array back into a Set */
-export const setArrayConverter: Converter<
+export const converterSetToArray: Converter<
   ReadonlySet<unknown>,
   any[],
   readonly unknown[],
