@@ -101,6 +101,14 @@ const FILES = [
   'src/common/task/mergeRepeatStrategies.*',
   'src/common/task/repeatStrategy*',
   'src/common/task/task.*',
+  'src/common/task/taskSuccessPredicateDefault.*',
+  'src/common/task/TaskBase.*',
+  'src/common/task/TaskStatusControllerBase.*',
+  'src/common/task/TaskWithRerun.*',
+  'src/common/task/TaskWrapper.*',
+  'src/common/task/-test/checkAbortDuringRun.*',
+  'src/common/task/-test/checkRunAtEveryMoment.*',
+  'src/common/task/-test/checkWaitIdle.*',
 ]
 // The tests, and the data and helpers of tests in -test folders
 const TEST_FILES = [

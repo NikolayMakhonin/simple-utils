@@ -1,121 +1,92 @@
-import { type Listener } from 'src/common/rx'
-import type { IClock } from 'src/common/time/clock'
-import { EMPTY_FUNC } from 'src/common/constants'
-import type { Unsubscribe } from 'src/common/types'
-import { LogLevel } from 'src/common/debug'
-import {
-  type ArgsDefault,
-  type ITaskBaseWithArgs,
-  type TaskFunc,
-  type TaskRunOptionsBase,
-  type TaskStatusBase,
-  type TaskSuccessPredicate,
-} from './types'
-import { type AbortControllerReusableOptions } from 'src/common/async/abort/AbortControllerReusable'
-import { TaskStatusControllerBase } from './TaskStatusControllerBase'
+import type { LogLevel } from 'src/common/debug'
+import type { Invalidate, Listener } from 'src/common/rx'
+import type { Unsubscribe } from 'src/common/types/common'
 import { logTaskError } from './logTaskError'
+import { TaskStatusControllerBase } from './TaskStatusControllerBase'
+import type {
+  ArgsDefault,
+  ITaskBaseWithArgs,
+  TaskFunc,
+  TaskRunOptionsBase,
+  TaskStatusBase,
+  TaskStatusControllerBaseOptions,
+} from './types'
 
-export type TaskOptionsBase<Result = void> = AbortControllerReusableOptions & {
-  readonly clock?: null | IClock
-  readonly logLevel?: null | LogLevel
-  /**
-   * Log error manually or skip it and return false
-   * or return error level to log it automatically if error level <= logLevel
-   * or return null to determine error level automatically
-   */
-  readonly logFuncError?:
-    | null
-    | ((error: any) => Exclude<LogLevel, typeof LogLevel.none> | null | false)
-  readonly successPredicate?: null | TaskSuccessPredicate<
-    Result,
-    TaskStatusBase<Result>
-  >
-}
+export type TaskOptionsBase<Result = void> =
+  TaskStatusControllerBaseOptions<Result> & {
+    /** The limit for the levels of the errors that are logged. By default, the errors of all levels are logged */
+    readonly logLevel?: null | LogLevel
+    /**
+     * Gives the level of an error of the task. With false, the error is not logged, for example because this function has
+     * logged it itself. With null, the level is debug for an AbortError, and error for every other error
+     */
+    readonly logFuncError?:
+      | null
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- An error can be any value, as the reason of PromiseRejectedResult, and code reads its message without a cast
+      | ((error: any) => Exclude<LogLevel, typeof LogLevel.none> | null | false)
+  }
 
+/** A task that calls a function once in each run */
 export class TaskBase<
   Args = ArgsDefault,
   Result = void,
   RunOptions extends TaskRunOptionsBase = TaskRunOptionsBase,
-> implements ITaskBaseWithArgs<
-  Args,
-  Result,
-  RunOptions,
-  TaskStatusBase<Result>
-> {
-  readonly #options: null | TaskOptionsBase<Result>
+> implements ITaskBaseWithArgs<Args, Result, RunOptions> {
+  args: Args
   readonly #func: TaskFunc<Args, Result>
-  readonly #wait: () => Promise<void>
-  readonly #statusController: TaskStatusControllerBase<
-    Result,
-    TaskStatusBase<Result>
-  >
-  readonly #execute: (isFirst: boolean) => Promise<Result>
-  #args: Args
+  readonly #options: undefined | null | TaskOptionsBase<Result>
+  readonly #statusController: TaskStatusControllerBase<Result>
 
   constructor(
     func: TaskFunc<Args, Result>,
     args: Args,
     options?: null | TaskOptionsBase<Result>,
   ) {
-    this.#options = options ?? null
+    this.args = args
     this.#func = func
-    this.#args = args
-    this.#wait = () => this.wait()
-    this.#execute = isFirst => this.execute(isFirst)
-    this.#statusController = new TaskStatusControllerBase<
-      Result,
-      TaskStatusBase<Result>
-    >({}, this.#options)
-  }
-
-  get args(): Args {
-    return this.#args
-  }
-
-  set args(value: Args) {
-    this.#args = value
+    this.#options = options
+    this.#statusController = new TaskStatusControllerBase<Result>({}, options)
   }
 
   get status(): TaskStatusBase<Result> {
     return this.#statusController.status
   }
 
-  abort(reason?: any): void {
+  subscribe(
+    listener: Listener<TaskStatusBase<Result>>,
+    invalidate?: null | Invalidate,
+  ): Unsubscribe {
+    return this.#statusController.subscribe(listener, invalidate)
+  }
+
+  abort(reason?: unknown): void {
     this.#statusController.abort(reason)
   }
 
-  subscribe(listener: Listener<TaskStatusBase<Result>>): Unsubscribe {
-    return this.#statusController.subscribe(listener)
+  run(): Promise<Result> {
+    return this.#statusController.run(isFirst => this.#execute(isFirst))
   }
 
-  private async execute(isFirst: boolean): Promise<Result> {
+  async #execute(isFirst: boolean): Promise<Result> {
+    const { abortSignal, clock } = this.status
     try {
-      return await this.#func(this.#args, {
-        abortSignal: this.#statusController.abortSignal,
-        clock: this.#statusController.clock,
-        isFirst,
-      })
+      return await this.#func(this.args, { abortSignal, clock, isFirst })
     } catch (error) {
       logTaskError('[TaskBase] the task function failed', error, this.#options)
       throw error
     }
   }
 
-  run(): Promise<Result> {
-    if (this.#statusController.abortSignal.aborted) {
-      const rejected = Promise.reject(this.#statusController.abortSignal.reason)
-      rejected.catch(EMPTY_FUNC)
-      return rejected
-    }
-    return this.#statusController.run(this.#execute)
-  }
-
   wait(): Promise<void> {
     return this.#statusController.wait()
   }
 
-  waitIdle(): Promise<void> {
-    return this.#statusController.wait().then(this.#wait)
+  async waitIdle(): Promise<void> {
+    // A listener can start a new run when it gets the end of a run
+    while (this.status.isRunning) {
+      // eslint-disable-next-line no-await-in-loop -- The next run starts only after the end of this one
+      await this.wait()
+    }
   }
 }
 

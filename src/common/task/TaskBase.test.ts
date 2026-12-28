@@ -3,6 +3,7 @@ import { AbortError } from '@flemist/abort-controller-fast'
 import { LogLevel } from 'src/common/debug'
 import { createTask } from './TaskBase'
 import { checkRunAtEveryMoment } from './-test/checkRunAtEveryMoment'
+import { checkWaitIdle } from './-test/checkWaitIdle'
 
 describe('TaskBase', () => {
   afterEach(() => {
@@ -58,19 +59,22 @@ describe('TaskBase', () => {
       executions++
     }, null)
     const reports: boolean[] = []
-    let runInListener: null | Promise<void> = null
-    task.subscribe(status => {
-      reports.push(status.isRunning)
-      if (status.timeLastEnd != null && runInListener == null) {
-        runInListener = task.run()
+    task.subscribe(({ isRunning, totalStarts }) => {
+      reports.push(isRunning)
+      if (!isRunning && totalStarts === 1) {
+        void task.run()
       }
     })
     await task.run()
-    await runInListener
+    await task.waitIdle()
     expect(executions).toBe(2)
     // The status at the subscription, the start and the end of the first run,
     // then the start of the run of the listener, which comes after the report of that end, and its end
     expect(reports).toEqual([false, true, false, true, false])
+  })
+
+  it('waitIdle() waits also for the runs that a listener starts at the end of other runs', async () => {
+    await checkWaitIdle(execute => createTask(execute, null))
   })
 
   it('isAborted is true after abort() during a run', async () => {

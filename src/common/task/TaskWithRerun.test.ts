@@ -4,6 +4,7 @@ import { createTaskRerun, TaskWithRerun } from './TaskWithRerun'
 import { checkRunAtEveryMoment } from './-test/checkRunAtEveryMoment'
 import { checkSkipDelayInner } from './-test/checkSkipDelayInner'
 import { checkAbortDuringRun } from './-test/checkAbortDuringRun'
+import { checkWaitIdle } from './-test/checkWaitIdle'
 
 describe('TaskWithRerun', () => {
   it('a run() at any moment of a run gets an execution that starts after it', async () => {
@@ -40,6 +41,23 @@ describe('TaskWithRerun', () => {
     rerun.skipRerun()
     await run
     expect(executions).toBe(1)
+  })
+
+  it('skipRerun() also cancels a rerun that other code has planned on the task that it wraps', async () => {
+    let executions = 0
+    const { rerun: wrapped } = createTaskRerun(() => {
+      executions++
+    }, null)
+    const rerun = new TaskWithRerun(wrapped)
+    const run = rerun.run()
+    void wrapped.run()
+    rerun.skipRerun()
+    await run
+    expect(executions).toBe(1)
+  })
+
+  it('waitIdle() waits also for the runs that a listener starts at the end of other runs', async () => {
+    await checkWaitIdle(execute => createTaskRerun(execute, null).rerun)
   })
 
   it('skipDelay() and a run() with immediate remove the wait of the task that it wraps, during that wait and during the execution before it', async () => {

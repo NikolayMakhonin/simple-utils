@@ -26,9 +26,7 @@ export class AbortControllerReusable
   implements IAbortControllerFast, IObservable<Reason>
 {
   readonly #outerSignal: IAbortSignalFast | null | undefined
-  // A callback of subscribe can call abort again. With `false`, no callback is called for this inner abort. By default, the
-  // inner call of abort would throw
-  readonly #aborts = new Subject<Reason>({ actionOnCircular: false })
+  readonly #aborts: Subject<Reason>
   // One function for all signals, so that an abort does not have to create one
   readonly #onAbort = (reason: Reason): void => {
     void this.#aborts.emit(reason)
@@ -37,7 +35,17 @@ export class AbortControllerReusable
   #signal!: IAbortSignalFast
 
   constructor(options?: null | AbortControllerReusableOptions) {
-    this.#outerSignal = options?.abortSignal
+    const outerSignal = options?.abortSignal
+    this.#outerSignal = outerSignal
+    this.#aborts = new Subject<Reason>({
+      // A callback of subscribe can call abort again. With `false`, no callback is called for this inner abort. By
+      // default, the inner call of abort would throw
+      actionOnCircular: false,
+      // The outer signal can live as long as the program. So a subscription to it that lasts longer than the callbacks
+      // would keep each controller in memory
+      startStopNotifier:
+        outerSignal && (() => outerSignal.subscribe(this.#onAbort)),
+    })
     this.#renew()
   }
 
@@ -45,11 +53,13 @@ export class AbortControllerReusable
   #renew(): void {
     this.#abortController = new AbortControllerFast()
     const { signal } = this.#abortController
+    // It has to be the first callback of the signal. If a later one aborts again, the callbacks of subscribe have already
+    // got the first reason
+    signal.subscribe(this.#onAbort)
     // The function combineAbortSignals also accepts a missing signal, but then an abort took 4 times as long in Node.js 22
     this.#signal = this.#outerSignal
       ? combineAbortSignals(signal, this.#outerSignal)
       : signal
-    this.#signal.subscribe(this.#onAbort)
   }
 
   abort(reason?: Reason): void {

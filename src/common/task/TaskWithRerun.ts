@@ -1,14 +1,15 @@
-import {
-  type ArgsDefault,
-  type ITaskBaseWithArgs,
-  type ITaskRerun,
-  type TaskFunc,
-  type TaskRunOptionsBase,
-  type TaskStatusBase,
-} from './types'
 import { TaskBase, type TaskOptionsBase } from './TaskBase'
-import { type ITaskWrapperSource, TaskWrapper } from './TaskWrapper'
 import { TaskStatusControllerBase } from './TaskStatusControllerBase'
+import { type ITaskWrapperSource, TaskWrapper } from './TaskWrapper'
+import type {
+  ArgsDefault,
+  ITaskBaseWithArgs,
+  ITaskRerun,
+  TaskFunc,
+  TaskRunOptionsBase,
+  TaskStatusBase,
+  TaskStatusControllerBaseOptions,
+} from './types'
 
 export interface ITaskWithRerun<
   Args = ArgsDefault,
@@ -18,6 +19,7 @@ export interface ITaskWithRerun<
 >
   extends ITaskBaseWithArgs<Args, Result, RunOptions, Status>, ITaskRerun {}
 
+/** Wraps a task, so that a call of run() during an execution leads to one more execution, as ITaskRerun describes it */
 export class TaskWithRerun<
   Args = ArgsDefault,
   Result = void,
@@ -27,42 +29,36 @@ export class TaskWithRerun<
   extends TaskWrapper<Args, Result, RunOptions>
   implements ITaskWithRerun<Args, Result, RunOptions>
 {
-  /** Whether the run owes the calls of run() so far an execution of the wrapped task that starts after them */
-  #isRunRequested: boolean = false
+  // Whether a call of run() still waits for an execution that starts after this call
+  #isRunRequested = false
 
   constructor(
     task: ITaskWrapperSource<Args, Result, RunOptions, Status>,
-    options?: null | TaskOptionsBase<Result>,
+    options?: null | TaskStatusControllerBaseOptions<Result>,
   ) {
     super(task, {
       statusController: new TaskStatusControllerBase({}, options),
     })
   }
 
+  override run(options?: null | RunOptions): Promise<Result> {
+    this.#isRunRequested = true
+    return super.run(options)
+  }
+
   protected override runInternal(): Promise<Result> {
-    // While the wrapped task runs an execution that another caller started,
-    // the calls of run() so far get another execution after it, also when it fails.
-    // Otherwise the execution that starts here serves them
+    // The execution that starts here serves all calls of run() before it. But if other code is already running the wrapped
+    // task, no execution starts here. The one in progress has started before the calls, so they need another one after it
     this.#isRunRequested = this.statusInner.isRunning
     return super.runInternal()
   }
 
-  override run(options?: null | RunOptions): Promise<Result> {
-    if (this.status.isRunning) {
-      // The run owes this call an execution of the wrapped task that starts after it
-      this.#isRunRequested = true
-    }
-    return super.run(options)
-  }
-
   override skipRerun(): void {
-    // The run no longer owes an execution to the calls of run() before this one
     this.#isRunRequested = false
     super.skipRerun()
   }
 
-  override abort(reason?: any): void {
-    // The abort cancels the execution that the calls of run() before it wait for
+  override abort(reason?: unknown): void {
     this.#isRunRequested = false
     super.abort(reason)
   }
@@ -73,10 +69,13 @@ export class TaskWithRerun<
 }
 
 export type CreateTaskRerunResult<Args = ArgsDefault, Result = void> = {
+  /** Calls the function. Its status tells about each single execution */
   base: ITaskBaseWithArgs<Args, Result>
+  /** Wraps `base`. Its status tells about whole runs, and a run can hold several executions */
   rerun: ITaskWithRerun<Args, Result>
 }
 
+/** Creates a task that calls func, and a TaskWithRerun around it */
 export function createTaskRerun<Args = ArgsDefault, Result = void>(
   func: TaskFunc<Args, Result>,
   args: Args,

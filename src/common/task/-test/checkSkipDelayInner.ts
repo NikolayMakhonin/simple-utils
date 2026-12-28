@@ -41,7 +41,7 @@ export async function checkSkipDelayInner(
     const timeStart = clock.time.value()
     const executionTimes: number[] = []
     const { repeated } = createTaskRepeated(
-      async (args, { abortSignal }) => {
+      async (_args, { abortSignal }) => {
         executionTimes.push(clock.time.value() - timeStart)
         await delay(1000, abortSignal, clock)
       },

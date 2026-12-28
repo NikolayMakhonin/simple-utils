@@ -7,6 +7,6 @@ describe('AbortControllerReusable', () => {
       await calcMinifiedSize([
         new URL('./AbortControllerReusable.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(580)
+    ).toBeLessThanOrEqual(638)
   })
 })

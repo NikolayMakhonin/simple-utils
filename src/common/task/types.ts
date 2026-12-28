@@ -218,3 +218,48 @@ export type TaskFunc<Args = ArgsDefault, Result = void> = (
   args: Args,
   options: TaskFuncOptions,
 ) => PromiseLikeOrValue<Result>
+
+export type TaskStatusControllerBaseOptions<Result = void> = {
+  /**
+   * When it aborts, the run in progress is aborted with the same reason, and no new run can start. Each call of run() then
+   * rejects with this reason
+   */
+  readonly abortSignal?: null | IAbortSignalFast
+  /** The default is clockReal */
+  readonly clock?: null | IClock
+  /**
+   * Decides which runs are successful. By default, these are the runs that end without an error. If this function throws,
+   * its error becomes the error of the run
+   */
+  readonly successPredicate?: null | TaskSuccessPredicate<Result>
+}
+
+/** The part of a task that makes its runs and keeps its status. What a run does is up to the function that run() gets */
+export interface ITaskStatusControllerBase<
+  Result = void,
+  Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
+> extends ITaskStatus<Result, Status> {
+  /**
+   * The signal of the run in progress. If no run is in progress, or if the signal of this run is aborted already, it is
+   * the signal that an execution would get if it started now
+   */
+  readonly abortSignal: IAbortSignalFast
+  readonly clock: IClock
+  /**
+   * Starts a run, which executes func, and gives the result or the error of func. While a run is in progress, run() starts
+   * no other one, but gives the result of the one in progress.
+   * If hasPendingRun gives true when func has ended, the same run executes func once more. So a task can serve a run()
+   * that has come in the meantime. The outcome of the last execution is the outcome of the run.
+   * An abort() also cancels the planned executions. So after it, hasPendingRun has to give false until the next run() of
+   * the task
+   * @param func Its argument tells whether this is the first execution by this controller
+   */
+  run(
+    func: (isFirst: boolean) => PromiseLikeOrValue<Result>,
+    hasPendingRun?: null | (() => boolean),
+  ): Promise<Result>
+  /** Waits for the end of the run in progress, whatever its result */
+  wait(): Promise<void>
+  /** Aborts the signal of the run in progress. The next run gets a new signal */
+  abort(reason?: unknown): void
+}

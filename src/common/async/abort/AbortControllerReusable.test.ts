@@ -5,7 +5,10 @@ import {
 } from '@flemist/abort-controller-fast'
 import { describe, expect, it } from 'vitest'
 import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
-import { AbortControllerReusable } from './AbortControllerReusable'
+import {
+  AbortControllerReusable,
+  type AbortControllerReusableOptions,
+} from './AbortControllerReusable'
 
 describe('AbortControllerReusable', () => {
   it('abort aborts the present signal and puts a new one in its place', () => {
@@ -59,13 +62,38 @@ describe('AbortControllerReusable', () => {
     expect(new AbortControllerReusable(options).signal.reason).toBe('outer')
   })
 
-  it('holds one subscription on the option abortSignal, also after many aborts', () => {
+  it('holds one subscription on the option abortSignal while somebody listens, also after many aborts, and none otherwise', () => {
     const abortSignal = new AbortSignalMock()
     const abortController = new AbortControllerReusable({ abortSignal })
-    for (let i = 0; i < 3; i++) {
-      abortController.abort()
+    function abortMany() {
+      for (let i = 0; i < 3; i++) {
+        abortController.abort()
+      }
     }
+    abortMany()
+    expect(abortSignal.subscriptionCount).toBe(0)
+    const unsubscribe = abortController.subscribe(() => {})
+    abortMany()
     expect(abortSignal.subscriptionCount).toBe(1)
+    unsubscribe()
+    expect(abortSignal.subscriptionCount).toBe(0)
+  })
+
+  it('a listener gets the reasons in their order, also if a callback of the signal aborts again', () => {
+    function test(options?: AbortControllerReusableOptions) {
+      const abortController = new AbortControllerReusable(options)
+      const reasons: unknown[] = []
+      abortController.signal.subscribe(() => {
+        abortController.abort('second')
+      })
+      abortController.subscribe(reason => {
+        reasons.push(reason)
+      })
+      abortController.abort('first')
+      expect(reasons).toEqual(['first', 'second'])
+    }
+    test()
+    test({ abortSignal: new AbortControllerFast().signal })
   })
 
   it('a listener that aborts during the notification of an abort aborts the next signal without an error', () => {
