@@ -39,7 +39,7 @@ describe('formatAny perf', () => {
     }
   }
 
-  it('each kind of value, and the options of a log, of a matcher, and of an own formatter', () => {
+  it('each kind of value, the options of a log, a filter, and an own formatter', () => {
     const optionsConsole = { maxDepth: 5, maxItems: 10 }
     const optionsLog = {
       pretty: true,
@@ -63,7 +63,7 @@ describe('formatAny perf', () => {
         // The args of a test in a log, and without options
         createRepeatedCall(createArgs, optionsLog),
         createRepeatedCall(createArgs),
-        // The args of a matcher
+        // A filter that leaves out two of the three properties
         createRepeatedCall(i => ({ name: 'a', expected: i, min: i }), {
           maxDepth: 1,
           maxItems: 5,

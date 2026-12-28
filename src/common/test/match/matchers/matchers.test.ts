@@ -295,9 +295,7 @@ describe('matchArray', () => {
       expected: [1],
       matchType: 'other' as any,
     })
-    expect(match([1], matcher).error?.message).toMatch(
-      /Unknown matchType "other"/,
-    )
+    expect(() => match([1], matcher)).toThrow(/Unknown matchType "other"/)
   })
 })
 
@@ -312,9 +310,7 @@ describe('matchRef', () => {
   })
 
   it('errors', () => {
-    expect(match(undefined, matchRef()).error?.message).toMatch(
-      /expected is not set/,
-    )
+    expect(() => match(undefined, matchRef())).toThrow(/expected is not set/)
   })
 })
 

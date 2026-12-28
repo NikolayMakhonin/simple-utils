@@ -1,4 +1,4 @@
-import type { MatchResult3 } from '../types'
+import type { MatcherResult } from '../types'
 import { Matcher, type MatcherArgs } from '../Matcher'
 import { expectedToString } from '../helpers'
 
@@ -18,7 +18,7 @@ export class MatcherIn<T> extends Matcher<T, MatchInArgs<T>> {
         args.expected instanceof Set ? args.expected : new Set(args.expected),
     })
   }
-  match(actual: T): MatchResult3 {
+  match(actual: T): MatcherResult {
     const expected = this._args.expected
     if (!expected.has(actual)) {
       return false

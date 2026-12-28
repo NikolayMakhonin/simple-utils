@@ -1,6 +1,6 @@
 import { type MatchArray, MatcherArray } from './MatcherArray'
 import { MatcherAny } from './MatcherAny'
-import type { Expected, MatchResult3 } from '../types'
+import type { Expected, MatcherResult } from '../types'
 import { MatcherArrayItem } from './MatcherArrayItem'
 import { MatcherConvert } from './MatcherConvert'
 import { MatcherIs } from './MatcherIs'
@@ -119,7 +119,7 @@ export function matchDeep<T>(
   toExpected?:
     null | (<T>(value: T, key: string | number | null) => Expected<T> | null),
   key: string | number | null = null,
-) {
+): Matcher<any> {
   if (expected instanceof Matcher) {
     return expected
   }
@@ -357,7 +357,7 @@ export function matchObjectKeysNotNull<T extends object>(
     matchObject(),
     matchConvert<T, Array<keyof T>>(
       'keys not null',
-      o => Object.keys(o).filter(key => o[key] != null) as any,
+      o => (Object.keys(o) as Array<keyof T>).filter(key => o[key] != null),
       expected,
     ),
   )
@@ -373,7 +373,7 @@ export function matchEnum<T>(enumObject: { [key: string]: T }) {
 
 export function matchCustom<T>(
   name: MatcherArgsName<T>,
-  matcher: Matcher<T> | ((actual: T) => MatchResult3),
+  matcher: Matcher<T> | ((actual: T) => MatcherResult),
 ): MatcherCustom<T> {
   return new MatcherCustom({ matcher, name })
 }

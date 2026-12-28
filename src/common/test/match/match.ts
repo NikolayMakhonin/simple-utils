@@ -1,152 +1,62 @@
-import {
-  type Expected,
-  MatchInternalError,
-  type MatchResult,
-  type MatchResult3,
-} from './types'
-import { isMatcher } from './helpers'
+import { expectedToString, isMatcher } from './helpers'
+import type { Matcher } from './Matcher'
+import type { Expected, MatcherResultObject, MatchResult } from './types'
 
-export function validateMatchResult<T>(
-  _result: MatchResult<T>,
-): MatchResult<T> {
-  const { result, cause, nested, error } = _result
-
-  if (error) {
-    if (!(error instanceof Error)) {
-      throw new MatchInternalError(
-        `[test][validateMatchResult] error must be an instance of Error, but it is: ${error}`,
-      )
-    }
-    if (result != null) {
-      throw new MatchInternalError(
-        `[test][validateMatchResult] result must be null if error is set, but it is: ${result}`,
-      )
-    }
-    if (cause != null) {
-      throw new MatchInternalError(
-        `[test][validateMatchResult] cause must be null if error is set, but it is: ${cause}`,
-      )
-    }
-    if (nested != null) {
-      throw new MatchInternalError(
-        `[test][validateMatchResult] nested must be null if error is set, but it is: ${nested}`,
-      )
-    }
-    return _result
-  }
-
-  if (typeof result !== 'boolean') {
-    throw new MatchInternalError(
-      `[test][validateMatchResult] result must be a boolean, but it is: ${result}`,
-    )
-  }
-  if (typeof cause !== 'string' && cause != null) {
-    throw new MatchInternalError(
-      `[test][validateMatchResult] cause must be a string or null, but it is: ${cause}`,
-    )
-  }
-  if (nested != null && !(nested instanceof Array)) {
-    throw new MatchInternalError(
-      `[test][validateMatchResult] nested must be an array or null, but it is: ${nested}`,
-    )
-  }
-
-  return _result
-}
-
-export function createMatchResultError<T>(
-  actual: T,
-  expected: Expected<T>,
-  error: Error,
-): MatchResult<T> {
-  return validateMatchResult({
-    actual,
-    expected,
-    result: null as any,
-    cause: null,
-    nested: null,
-    error,
-  })
-}
-
-export function createMatchResultBoolean<T>(
-  actual: T,
-  expected: Expected<T>,
-  result: boolean,
-): MatchResult<T> {
-  return validateMatchResult({
-    actual,
-    expected,
-    result,
-    cause: null,
-    nested: null,
-    error: null,
-  })
-}
-
-export function createMatchResult<T>(
-  actual: T,
-  expected: Expected<T>,
-  result: MatchResult3,
-): MatchResult<T> {
-  if (typeof result === 'boolean') {
-    return createMatchResultBoolean(actual, expected, result)
-  }
-  if (typeof result === 'string') {
-    return validateMatchResult({
-      actual,
-      expected,
-      result: false,
-      cause: result,
-      nested: null,
-      error: null,
-    })
-  }
-  return validateMatchResult({
-    actual,
-    expected,
-    result: result.result,
-    cause: result.cause ?? null,
-    nested: result.nested ?? null,
-    error: null,
-  })
-}
-
-/** Never throws: the error of a matcher becomes the error of the result */
-export function match<T>(actual: T, expected: Expected<T>): MatchResult<T> {
-  try {
-    return matchNested(actual, expected)
-  } catch (error) {
-    // validateMatchResult rejects an error of a result that is not an Error.
-    // Another thrown value goes into an Error as its cause
-    return createMatchResultError(
-      actual,
-      expected,
-      error instanceof Error
-        ? error
-        : new Error(String(error), { cause: error }),
-    )
+/** The error of match if a matcher returns something that is no result */
+export class MatchInternalError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'MatchInternalError'
   }
 }
 
 /**
- * Like match, but throws the error of a matcher.
- * A matcher must match its nested values with it,
- * because an error counted as a mismatch would make matchNot match
+ * Tells whether a value is as expected, and why not. If a matcher throws an error, match throws it too.
+ * A plain expected value is compared as in a Set: NaN equals NaN, -0 equals 0, and an object equals only itself
  */
-export function matchNested<T>(
-  actual: T,
-  expected: Expected<T>,
-): MatchResult<T> {
-  if (isMatcher(expected)) {
-    const result = expected.match(actual)
-    return createMatchResult(actual, expected, result)
+export function match<T>(actual: T, expected: Expected<T>): MatchResult<T> {
+  const { result, cause, nested } = isMatcher(expected)
+    ? getResultObject(expected, expected.match(actual))
+    : matchPlainValue(actual, expected)
+  return { actual, expected, result, cause, nested }
+}
+
+function matchPlainValue(
+  actual: unknown,
+  expected: unknown,
+): MatcherResultObject {
+  if (actual === expected || Object.is(actual, expected)) {
+    return { result: true }
   }
-  // Compares as Set does, by SameValueZero.
-  // NaN matches NaN, and -0 matches 0
-  return createMatchResultBoolean(
-    actual,
-    expected,
-    actual === expected || (actual !== actual && expected !== expected),
-  )
+  // A report can show the same text for both objects, so it needs the reason
+  const cause =
+    isObject(actual) && isObject(expected)
+      ? 'An object matches only itself, not another one with the same content'
+      : null
+  return { result: false, cause }
+}
+
+function isObject(value: unknown): boolean {
+  return typeof value === 'object' && value != null
+}
+
+// The type of matcherResult is unknown, because a matcher that is written without TypeScript can return anything
+function getResultObject(
+  matcher: Matcher<unknown>,
+  matcherResult: unknown,
+): MatcherResultObject {
+  if (typeof matcherResult === 'boolean') {
+    return { result: matcherResult }
+  }
+  if (typeof matcherResult === 'string') {
+    return { result: false, cause: matcherResult }
+  }
+  const resultObject = matcherResult as null | undefined | MatcherResultObject
+  if (typeof resultObject?.result !== 'boolean') {
+    // If a wrong result, such as the promise of an async function, counted as a mismatch, matchNot would accept any value
+    throw new MatchInternalError(
+      `[test][match] the matcher ${matcher.toString()} returned no result: ${expectedToString(matcherResult)}`,
+    )
+  }
+  return resultObject
 }

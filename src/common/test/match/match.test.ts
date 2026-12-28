@@ -34,17 +34,21 @@ describe('match', () => {
   })
 })
 
-describe('match with an error of a nested matcher', () => {
-  function createMatcherThrowing() {
+describe('match throws what a matcher throws', () => {
+  const matcherError = new Error('matcher error')
+
+  function createMatcherThrowing(error: unknown = matcherError) {
     return matchCustom<unknown>('throws', () => {
-      throw new Error('matcher error')
+      throw error
     })
   }
 
-  function test(actual: unknown, expected: unknown) {
-    const result = match(actual, expected)
-    expect(result.result).toBe(null)
-    expect(result.error?.message).toBe('matcher error')
+  function test(
+    actual: unknown,
+    expected: unknown,
+    errorExpected: unknown = matcherError,
+  ) {
+    expect(getErrorThrown(actual, expected)).toBe(errorExpected)
   }
 
   it('base', () => {
@@ -74,15 +78,37 @@ describe('match with an error of a nested matcher', () => {
     ).toBe(true)
   })
 
-  it('a thrown value that is not an Error becomes the cause of the error of the result', () => {
-    const result = match(
-      1,
-      matchCustom<unknown>('throws', () => {
-        throw 'matcher value'
-      }),
-    )
-    expect(result.result).toBe(null)
-    expect(result.error).toBeInstanceOf(Error)
-    expect(result.error?.cause).toBe('matcher value')
+  it('a thrown value that is not an Error', () => {
+    test(1, createMatcherThrowing('matcher value'), 'matcher value')
+    test(1, matchNot(createMatcherThrowing(null)), null)
   })
 })
+
+describe('match with a matcher that returns no result', () => {
+  function test(matcherResult: unknown, resultText: string) {
+    const matcher = matchCustom<unknown>(
+      'wrong',
+      () => matcherResult as boolean,
+    )
+    const errorText = `MatchInternalError: [test][match] the matcher wrong returned no result: ${resultText}`
+    expect(String(getErrorThrown(1, matcher))).toBe(errorText)
+    expect(String(getErrorThrown(1, matchNot(matcher)))).toBe(errorText)
+  }
+
+  it('base', () => {
+    test(undefined, 'undefined')
+    test(null, 'null')
+    test(1, '1')
+    test({}, '{}')
+    test(Promise.resolve(true), 'Promise {}')
+  })
+})
+
+function getErrorThrown(actual: unknown, expected: unknown): unknown {
+  try {
+    match(actual, expected)
+  } catch (error) {
+    return error
+  }
+  throw new Error('[test][getErrorThrown] match did not throw')
+}

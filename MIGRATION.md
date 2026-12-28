@@ -320,6 +320,26 @@ In Node.js, an error that nothing catches in the worker now also ends a worker t
 
 If the signal of a call is already aborted at the time of the call, the call rejects with the reason of the signal. In version 5 it rejected with a `WorkerError` of the type `closed`.
 
+### `match`, `check`, `checkFunc`
+
+If a matcher throws an error, these functions now throw this error too, also if the matcher is inside another one, such as `matchNot`, `matchOr`, or `matchArrayIncludes`. For example, the function that you pass to `matchCustom` throws if it reads a property of `null`. In version 5 the error of an inner matcher counted as a mismatch. So with `null` as `user`, this check passed in version 5, and now it throws a `TypeError`:
+
+```ts
+check(user)(
+  matchOr(matchCustom('id', (o: User) => o.id > 0), matchNullish()),
+)
+```
+
+Let your function check the value first, for example `(o: User | null) => o != null && o.id > 0`.
+
+If you call `match` yourself, version 5 returned `result: null` and the error in `error`. So if your code must go on after such an error, for example because it waits until a value is ready, catch the error now.
+
+`check` no longer writes its report to the console. The report is the message of the error that `check` throws. If your code catches this error, print its message yourself.
+
+### `Matcher`
+
+This concerns only a class of your own that extends `Matcher`. If a matcher is created without options, `this._args` is now an empty object. In version 5 it was `undefined`. So check the option itself, for example `this._args.pattern == null` in place of `this._args == null`.
+
 ### `matchNumber`, `matchRange`, `matchRangeDate`, `matchOr`, `matchOrPipe`, `matchUuid`
 
 - `matchNumber()` without options no longer matches a number with a fraction, such as 1.5. If it must match, call `matchNumber({ float: true })`.

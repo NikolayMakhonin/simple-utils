@@ -1,5 +1,5 @@
-import type { Expected, MatchResult3, MatchResultNested } from '../types'
-import { createMatchResult, matchNested } from '../match'
+import type { Expected, MatcherResult, MatchResultNested } from '../types'
+import { match } from '../match'
 import { argsToString } from '../helpers'
 import { Matcher, type MatcherArgs } from '../Matcher'
 import { MAX_REPORT_ITEMS_DEFAULT } from './constants'
@@ -17,7 +17,7 @@ export class MatcherObject<T> extends Matcher<
   T,
   MatcherObjectArgs<T> | undefined | null
 > {
-  match(actual: T): MatchResult3 {
+  match(actual: T): MatcherResult {
     if (actual == null) {
       return `Expected object, got "${actual}"`
     }
@@ -49,7 +49,7 @@ export class MatcherObject<T> extends Matcher<
           ? void 0
           : actual[key]
       const expectedValue = expected[key]
-      const matchResult = matchNested(actualValue, expectedValue)
+      const matchResult = match(actualValue, expectedValue)
       if (matchResult.result) {
         if (resultTrueCount < maxReportItems) {
           nested.push({
@@ -92,7 +92,12 @@ export class MatcherObject<T> extends Matcher<
           nested.push({
             actualKey: key,
             expectedKey: key,
-            result: createMatchResult(actualValue, void 0, 'Unexpected key'),
+            result: {
+              actual: actualValue,
+              expected: undefined,
+              result: false,
+              cause: 'Unexpected key',
+            },
           })
         }
         resultFalseCount++

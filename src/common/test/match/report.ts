@@ -1,93 +1,45 @@
+import { expectedToString } from './helpers'
 import type { MatchResult, MatchResultNested } from './types'
-import { MatcherNot } from './matchers/MatcherNot'
-import { expectedToString, isMatcher } from './helpers'
 
-export function filterMatchResultNested(
-  matchResultNested: MatchResultNested,
-  inverseResult: boolean,
-): MatchResultNested | null {
-  const result = filterMatchResult(matchResultNested.result, inverseResult)
-  if (!result) {
-    return null
+/**
+ * Explains a result of the function match in a text: why the value does not match, what was expected, and what the value
+ * is. If the value matches, the text tells what has matched
+ */
+export function matchResultToString(matchResult: MatchResult<unknown>): string {
+  const { actual, expected, result, cause } = matchResult
+  const expectedText = expectedToString(expected, actual)
+  const reasons = getReasons(matchResult)
+  if (reasons.length > 0) {
+    return [cause ?? expectedText, ...reasons.map(nestedToString)].join('\n')
   }
-  return {
-    actualKey: matchResultNested.actualKey,
-    expectedKey: matchResultNested.expectedKey,
-    result,
-  }
+  const actualText = expectedToString(actual)
+  // Without a cause, the text begins with a line break. So in the message of an error, whose name stands in front of it,
+  // the two values still stand one below the other
+  return result
+    ? `${actualText} matches ${expectedText}`
+    : `${cause ?? ''}\nexpected: ${expectedText}\nactual: ${actualText}`
 }
 
-export function filterMatchResult(
-  matchResult: MatchResult<any>,
-  inverseResult: boolean,
-): MatchResult<any> | null {
-  if (inverseResult ? !matchResult.result : matchResult.result) {
-    return null
+/** Gives the nested results that explain the result */
+function getReasons({
+  result,
+  nested,
+}: MatchResult<unknown>): MatchResultNested[] {
+  if (nested == null) {
+    return []
   }
-
-  if (matchResult.expected instanceof MatcherNot) {
-    inverseResult = !inverseResult
-  }
-
-  let nested: MatchResultNested[] | null = null
-  if (matchResult.nested) {
-    matchResult.nested.forEach(o => {
-      const nestedItem = filterMatchResultNested(o, inverseResult)
-      if (nestedItem) {
-        if (!nested) {
-          nested = []
-        }
-        nested.push(nestedItem)
-      }
-    })
-  }
-
-  return {
-    actual: matchResult.actual,
-    expected: matchResult.expected,
-    result: matchResult.result,
-    cause: matchResult.cause,
-    nested,
-    error: matchResult.error,
-  }
+  // The nested mismatches explain a mismatch, and the nested matches explain a match
+  const reasons = nested.filter(o => o.result.result === result)
+  // A matcher such as matchNot turns the result around, so its nested results are all opposite
+  return reasons.length > 0 ? reasons : nested
 }
 
-export function matchResultNestedToString(
-  matchResultNested: MatchResultNested,
-  indent: string,
-): string {
-  const result = matchResultToString(matchResultNested.result, indent + '  ')
-  return `${indent}${
-    matchResultNested.actualKey == null
-      ? '| '
-      : matchResultNested.actualKey + ': '
-  }${result}`
-}
-
-export function matchResultToString(
-  matchResult: MatchResult<any>,
-  indent: string,
-) {
-  if (matchResult.result) {
-    return expectedToString(matchResult.expected, matchResult.actual)
+function nestedToString({ actualKey, result }: MatchResultNested): string {
+  const text = matchResultToString(result).replace(/\n/gu, '\n  ')
+  if (actualKey == null) {
+    return `| ${text.trimStart()}`
   }
-
-  let nested = ''
-  if (matchResult.nested) {
-    nested = matchResult.nested
-      .map(o => matchResultNestedToString(o, indent))
-      .join('\n')
-  }
-
-  let cause = matchResult.cause || ''
-  if (nested) {
-    if (!cause) {
-      cause = isMatcher(matchResult.expected)
-        ? matchResult.expected.toString(matchResult.actual)
-        : ''
-    }
-    return `${cause}\n${nested}`
-  }
-
-  return `${cause}\n${indent}expected: ${expectedToString(matchResult.expected, matchResult.actual)}\n${indent}actual: ${expectedToString(matchResult.actual)}`
+  return text.startsWith('\n')
+    ? `${actualKey}:${text}`
+    : `${actualKey}: ${text}`
 }

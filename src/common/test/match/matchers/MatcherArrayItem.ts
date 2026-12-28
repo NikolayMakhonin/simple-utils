@@ -1,5 +1,5 @@
-import type { Expected, MatchResult3, MatchResultNested } from '../types'
-import { matchNested } from '../match'
+import type { Expected, MatcherResult, MatchResultNested } from '../types'
+import { match } from '../match'
 import { Matcher, type MatcherArgs } from '../Matcher'
 import { MAX_REPORT_ITEMS_DEFAULT } from './constants'
 
@@ -9,7 +9,7 @@ export type MatchArrayItemArgs<T> = MatcherArgs<T[]> & {
 }
 
 export class MatcherArrayItem<T> extends Matcher<T[], MatchArrayItemArgs<T>> {
-  match(actual: T[]): MatchResult3 {
+  match(actual: T[]): MatcherResult {
     if (typeof actual !== 'object') {
       return `Expected array, got "${typeof actual}"`
     }
@@ -25,7 +25,7 @@ export class MatcherArrayItem<T> extends Matcher<T[], MatchArrayItemArgs<T>> {
     let resultFalseCount = 0
     for (let i = 0; i < actual.length; i++) {
       const actualValue = actual[i]
-      const matchResult = matchNested(actualValue, expected)
+      const matchResult = match(actualValue, expected)
       if (matchResult.result) {
         if (resultTrueCount < maxReportItems) {
           nested.push({

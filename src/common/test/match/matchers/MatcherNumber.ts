@@ -1,4 +1,4 @@
-import type { MatchResult3 } from '../types'
+import type { MatcherResult } from '../types'
 import { Matcher, type MatcherArgs } from '../Matcher'
 import { argsToString } from '../helpers'
 
@@ -17,7 +17,7 @@ export class MatcherNumber extends Matcher<
   number,
   MatchNumberArgs | undefined | null
 > {
-  match(actual: number): MatchResult3 {
+  match(actual: number): MatcherResult {
     if (actual == null) {
       return `Expected number, got "${actual}"`
     }

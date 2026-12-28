@@ -1,4 +1,4 @@
-import type { MatchResult3 } from '../types'
+import type { MatcherResult } from '../types'
 import { Matcher, type MatcherArgs } from '../Matcher'
 
 export type MatchInstanceOfArgs<T> = MatcherArgs<T> & {
@@ -6,7 +6,7 @@ export type MatchInstanceOfArgs<T> = MatcherArgs<T> & {
 }
 
 export class MatcherInstanceOf<T> extends Matcher<T, MatchInstanceOfArgs<T>> {
-  match(actual: T): MatchResult3 {
+  match(actual: T): MatcherResult {
     const expected = this._args.expected
     if (!(actual instanceof expected)) {
       return `Expected instance of ${expected.name}`

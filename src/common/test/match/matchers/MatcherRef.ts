@@ -1,10 +1,10 @@
 import { Matcher } from '../Matcher'
 import {
   type Expected,
-  type MatchResult3,
+  type MatcherResult,
   type MatchResultNested,
 } from '../types'
-import { matchNested } from '../match'
+import { match } from '../match'
 
 export class MatcherRef<T> extends Matcher<T> {
   #hasExpected: boolean = false
@@ -18,11 +18,11 @@ export class MatcherRef<T> extends Matcher<T> {
     this.#hasExpected = true
   }
 
-  match(actual: T): MatchResult3 {
+  match(actual: T): MatcherResult {
     if (!this.#hasExpected) {
       throw new Error('[test][MatcherRef] expected is not set')
     }
-    const matchResult = matchNested(actual, this.#expected)
+    const matchResult = match(actual, this.#expected)
     const nested: MatchResultNested[] = [
       {
         result: matchResult,

@@ -1,7 +1,7 @@
-import type { MatchResult3 } from '../types'
+import type { MatcherResult } from '../types'
 import { Matcher, type MatcherArgs } from '../Matcher'
 
-export type MatchStringPattern = RegExp | ((actual: string) => MatchResult3)
+export type MatchStringPattern = RegExp | ((actual: string) => MatcherResult)
 
 export type MatchStringArgs = MatcherArgs<string> & {
   pattern?: null | MatchStringPattern
@@ -11,7 +11,7 @@ export class MatcherString extends Matcher<
   string,
   MatchStringArgs | undefined | null
 > {
-  match(actual: string): MatchResult3 {
+  match(actual: string): MatcherResult {
     if (actual == null) {
       return `Expected string, got ${actual}`
     }

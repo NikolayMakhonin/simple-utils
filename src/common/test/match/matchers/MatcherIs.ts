@@ -1,7 +1,7 @@
 // noinspection EqualityComparisonWithCoercionJS
 // The option nonStrict compares with == on purpose, which the inspection reports
 
-import type { MatchResult3 } from '../types'
+import type { MatcherResult } from '../types'
 import { Matcher, type MatcherArgs } from '../Matcher'
 import { expectedToString } from '../helpers'
 
@@ -11,7 +11,7 @@ export type MatchIsArgs<T> = MatcherArgs<T> & {
 }
 
 export class MatcherIs<T> extends Matcher<T, MatchIsArgs<T>> {
-  match(actual: T): MatchResult3 {
+  match(actual: T): MatcherResult {
     const { expected, nonStrict } = this._args
     // NaN matches NaN, as in a Set, which compares by SameValueZero,
     // and as match compares a plain expected value
