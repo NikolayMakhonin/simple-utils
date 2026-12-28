@@ -1,2 +1,2 @@
-export * from './compressGzip'
-export * from './decompressGzip'
+export * from './compressGzipSync'
+export * from './decompressGzipSync'

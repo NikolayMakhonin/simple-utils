@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { sha256, sha256Buffer } from './sha256'
+import { sha256Sync, sha256BufferSync } from './sha256Sync'
 import { toHex } from './toHex'
 
 // Reference SHA-256 hashes published by NIST
@@ -13,15 +13,15 @@ const HASH_TWO_BLOCKS =
 const HASH_MILLION =
   'cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0'
 
-describe('sha256', () => {
+describe('sha256Sync', () => {
   function test(content: string, expected: string) {
-    expect(sha256(content)).toBe(expected)
-    expect(sha256(new TextEncoder().encode(content))).toBe(expected)
+    expect(sha256Sync(content)).toBe(expected)
+    expect(sha256Sync(new TextEncoder().encode(content))).toBe(expected)
   }
 
   it('base', () => {
-    expect(sha256(null)).toBeNull()
-    expect(sha256(undefined)).toBeNull()
+    expect(sha256Sync(null)).toBeNull()
+    expect(sha256Sync(undefined)).toBeNull()
     test('', HASH_EMPTY)
     test('abc', HASH_ABC)
     test(
@@ -31,11 +31,11 @@ describe('sha256', () => {
     test('a'.repeat(1_000_000), HASH_MILLION)
   })
 
-  it('sha256Buffer gives the 32 bytes of the hash in a new array, which a later call does not change', () => {
-    expect(sha256Buffer(null)).toBeNull()
-    expect(sha256Buffer(undefined)).toBeNull()
-    const hash = sha256Buffer('abc')
-    sha256Buffer('')
+  it('sha256BufferSync gives the 32 bytes of the hash in a new array, which a later call does not change', () => {
+    expect(sha256BufferSync(null)).toBeNull()
+    expect(sha256BufferSync(undefined)).toBeNull()
+    const hash = sha256BufferSync('abc')
+    sha256BufferSync('')
     expect(hash).toHaveLength(32)
     expect(toHex(hash)).toBe(HASH_ABC)
   })
@@ -48,26 +48,30 @@ describe('sha256', () => {
     for (const symbol of ['a', 'я', '€', '😀']) {
       for (const length of [lengthMaximum, lengthMaximum + 1, 100_000]) {
         const text = symbol.repeat(length).substring(0, length)
-        expect(sha256(text)).toBe(sha256(new TextEncoder().encode(text)))
+        expect(sha256Sync(text)).toBe(
+          sha256Sync(new TextEncoder().encode(text)),
+        )
       }
     }
   })
 
   it('hashes exactly the bytes that a view of any type shows: byteLength bytes from byteOffset on', () => {
     const bytes = Uint8Array.from({ length: 200 }, (_, i) => i)
-    const expected = sha256(bytes.slice(4, 104))
-    expect(sha256(bytes.subarray(4, 104))).toBe(expected)
-    expect(sha256(new DataView(bytes.buffer, 4, 100))).toBe(expected)
-    expect(sha256(new Uint16Array(bytes.buffer, 4, 50))).toBe(expected)
+    const expected = sha256Sync(bytes.slice(4, 104))
+    expect(sha256Sync(bytes.subarray(4, 104))).toBe(expected)
+    expect(sha256Sync(new DataView(bytes.buffer, 4, 100))).toBe(expected)
+    expect(sha256Sync(new Uint16Array(bytes.buffer, 4, 50))).toBe(expected)
   })
 
   it('errors', () => {
     for (const content of [123, new ArrayBuffer(8), [1, 2, 3], {}]) {
       expect(() => {
         // @ts-expect-error -- The type of the parameter refuses these values, while code without types can pass them
-        sha256(content)
+        sha256Sync(content)
       }).toThrow(
-        new Error(`[sha256Buffer] Unsupported content type: ${typeof content}`),
+        new Error(
+          `[sha256BufferSync] Unsupported content type: ${typeof content}`,
+        ),
       )
     }
   })

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isGzipCompressed } from 'src/common/gzip/decompressGzip'
+import { isGzipCompressed } from 'src/common/gzip/decompressGzipSync'
 import { createConverterBufferToGzip } from './converterBufferToGzip'
 
 describe('createConverterBufferToGzip', () => {

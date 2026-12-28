@@ -1,9 +1,9 @@
 import { type ConverterAsync } from './types'
 import {
-  compressGzip,
+  compressGzipSync,
   type CompressGzipOptions,
-} from 'src/common/gzip/compressGzip'
-import { decompressGzip } from 'src/common/gzip/decompressGzip'
+} from 'src/common/gzip/compressGzipSync'
+import { decompressGzipSync } from 'src/common/gzip/decompressGzipSync'
 
 /**
  * Creates a converter that compresses bytes by gzip and decompresses them. Without options, the converter changes
@@ -16,7 +16,7 @@ export function createConverterBufferToGzip(
     return { to: o => o, from: o => o }
   }
   return {
-    to: bytes => compressGzip(bytes, options),
-    from: bytes => decompressGzip(bytes),
+    to: bytes => compressGzipSync(bytes, options),
+    from: bytes => decompressGzipSync(bytes),
   }
 }

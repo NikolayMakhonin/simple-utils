@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
-  decompressGzip,
+  decompressGzipSync,
   isGzipCompressed,
-} from 'src/common/gzip/decompressGzip'
+} from 'src/common/gzip/decompressGzipSync'
 import { createConverterJsonGzip } from './converterJsonGzip'
 
 describe('createConverterJsonGzip', () => {
@@ -13,7 +13,7 @@ describe('createConverterJsonGzip', () => {
     const converter = createConverterJsonGzip({ level: 6 })
     const bytes = await converter.to(VALUE)
     expect(isGzipCompressed(bytes)).toBe(true)
-    expect(new TextDecoder().decode(decompressGzip(bytes))).toBe(JSON_TEXT)
+    expect(new TextDecoder().decode(decompressGzipSync(bytes))).toBe(JSON_TEXT)
     expect(await converter.from(bytes)).toEqual(VALUE)
   })
 

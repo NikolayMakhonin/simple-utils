@@ -1,10 +1,10 @@
 import { inspect } from 'util'
 import { describe, it } from 'vitest'
 import { calcPerformance } from 'rdtsc/node'
-import { compressGzip, type CompressLevel } from './compressGzip'
+import { compressGzipSync, type CompressLevel } from './compressGzipSync'
 import { createJsonBytes } from './-test/createJsonBytes'
 
-describe('compressGzip perf', () => {
+describe('compressGzipSync perf', () => {
   // Each measured call compresses this many different inputs, as the callers compress different values
   const INPUTS_COUNT = 16
 
@@ -15,7 +15,7 @@ describe('compressGzip perf', () => {
     }
     const options = { level }
     // Vitest turns an import into a getter that every call reads, while the bundle calls the function directly
-    const target = compressGzip
+    const target = compressGzipSync
     return () => {
       let length = 0
       for (let i = 0; i < INPUTS_COUNT; i++) {
@@ -25,7 +25,7 @@ describe('compressGzip perf', () => {
     }
   }
 
-  it('compressGzip on JSON texts of about 100 bytes at level 6 and of about 10000 bytes at the levels 0, 1, 6, and 9', () => {
+  it('compressGzipSync on JSON texts of about 100 bytes at level 6 and of about 10000 bytes at the levels 0, 1, 6, and 9', () => {
     const result = calcPerformance({
       time: 5000,
       timeGc: 1000,
@@ -39,7 +39,7 @@ describe('compressGzip perf', () => {
       ],
     })
     console.log(
-      '[test][compressGzip] measured every level of the comment and a small value' +
+      '[test][compressGzipSync] measured every level of the comment and a small value' +
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:

@@ -1,10 +1,10 @@
 import { inspect } from 'util'
 import { describe, it } from 'vitest'
 import { calcPerformance } from 'rdtsc/node'
-import { sha256 } from './sha256'
+import { sha256Sync } from './sha256Sync'
 import { sha256Node } from './-test/sha256Node'
 
-describe('sha256 perf', () => {
+describe('sha256Sync perf', () => {
   // The time is measured in steps of a counter. Each measured function makes many calls, so that it lasts many steps
   const CALLS_COUNT = 20
   // Each measured function hashes this many different contents, as the callers hash different data
@@ -18,7 +18,7 @@ describe('sha256 perf', () => {
     const contents = Array.from({ length: CONTENTS_COUNT }, (_, i) =>
       createContent(i),
     )
-    contents.forEach(o => RESULTS.add(sha256(o)))
+    contents.forEach(o => RESULTS.add(sha256Sync(o)))
     return contents
   }
 
@@ -65,25 +65,25 @@ describe('sha256 perf', () => {
     }
   }
 
-  it('sha256 on texts and arrays of bytes, and the module crypto of Node.js on three of them', () => {
+  it('sha256Sync on texts and arrays of bytes, and the module crypto of Node.js on three of them', () => {
     const result = calcPerformance({
       time: 5000,
       timeGc: 1000,
       funcs: [
         () => {},
-        createRepeatedCall(TEXTS_SHORT, sha256),
-        createRepeatedCall(TEXTS_LONG, sha256),
-        createRepeatedCall(TEXTS_CYRILLIC, sha256),
-        createRepeatedCall(TEXTS_LARGE, sha256),
-        createRepeatedCall(ARRAYS_SHORT, sha256),
-        createRepeatedCall(ARRAYS_LONG, sha256),
+        createRepeatedCall(TEXTS_SHORT, sha256Sync),
+        createRepeatedCall(TEXTS_LONG, sha256Sync),
+        createRepeatedCall(TEXTS_CYRILLIC, sha256Sync),
+        createRepeatedCall(TEXTS_LARGE, sha256Sync),
+        createRepeatedCall(ARRAYS_SHORT, sha256Sync),
+        createRepeatedCall(ARRAYS_LONG, sha256Sync),
         createRepeatedCall(TEXTS_SHORT, sha256Node),
         createRepeatedCall(TEXTS_LONG, sha256Node),
         createRepeatedCall(ARRAYS_LONG, sha256Node),
       ],
     })
     console.log(
-      '[test][sha256] measured texts of 30, 300, 300 Cyrillic, and 30000 chars, arrays of 10 and 1000 bytes' +
+      '[test][sha256Sync] measured texts of 30, 300, 300 Cyrillic, and 30000 chars, arrays of 10 and 1000 bytes' +
         ', and the module crypto on texts of 30 and 300 chars and arrays of 1000 bytes' +
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )

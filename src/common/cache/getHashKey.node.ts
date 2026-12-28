@@ -5,6 +5,6 @@ describe('getHashKey', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./getHashKey.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(111)
+    ).toBeLessThanOrEqual(115)
   })
 })

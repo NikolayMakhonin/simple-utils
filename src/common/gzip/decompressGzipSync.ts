@@ -10,16 +10,16 @@ export function isGzipCompressed(data: Uint8Array): boolean {
 }
 
 /**
- * Decompresses the result of compressGzip, in Node.js and in browsers. Use it for no other gzip data. If several gzip
- * files are joined into one, if other bytes follow the file, or if bytes inside it are changed, it can give a wrong
- * result without an error. It always throws for data that is cut short, and for data that does not begin like a gzip
- * file
+ * Decompresses the result of compressGzipSync, in Node.js and in browsers. Use it for no other gzip data. If several
+ * gzip files are joined into one, if other bytes follow the file, or if bytes inside it are changed, it can give a
+ * wrong result without an error. It always throws for data that is cut short, and for data that does not begin like a
+ * gzip file
  */
-export function decompressGzip(data: Uint8Array): Uint8Array {
+export function decompressGzipSync(data: Uint8Array): Uint8Array {
   // If a cut has left no compressed data, gunzipSync gives an array of zeros without an error
   if (data.length <= HEADER_AND_TRAILER_LENGTH) {
     throw new Error(
-      `[decompressGzip] data of ${data.length} bytes is too short for a gzip file`,
+      `[decompressGzipSync] data of ${data.length} bytes is too short for a gzip file`,
     )
   }
   // The function gunzipSync of fflate decompresses the first gzip file alone, cuts its result to the length in the last
@@ -28,5 +28,5 @@ export function decompressGzip(data: Uint8Array): Uint8Array {
   return gunzipSync(data)
 }
 
-// A gzip file of compressGzip has 10 bytes before its compressed data and 8 bytes after it
+// A gzip file of compressGzipSync has 10 bytes before its compressed data and 8 bytes after it
 const HEADER_AND_TRAILER_LENGTH = 18

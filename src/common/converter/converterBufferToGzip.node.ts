@@ -7,6 +7,6 @@ describe('createConverterBufferToGzip', () => {
       await calcMinifiedSize([
         new URL('./converterBufferToGzip.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(186)
+    ).toBeLessThanOrEqual(194)
   })
 })

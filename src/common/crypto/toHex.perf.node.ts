@@ -19,7 +19,7 @@ describe('toHex perf', () => {
     return views
   }
 
-  // Arrays of 32 bytes, the length of a hash of sha256
+  // Arrays of 32 bytes, the length of a hash of sha256Sync
   const VIEWS_HASH = createViews(32)
   // Long arrays, the worst case of other callers
   const VIEWS_LONG = createViews(1024)

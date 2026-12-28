@@ -1,7 +1,7 @@
 import { type ConverterAsync } from './types'
 import { converterErrorToBuffer } from './converterErrorToBuffer'
 import { createConverterBufferToGzip } from './converterBufferToGzip'
-import { type CompressGzipOptions } from 'src/common/gzip/compressGzip'
+import { type CompressGzipOptions } from 'src/common/gzip/compressGzipSync'
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-return -- Code can throw any value, and
    a caller can read the message of an error without a cast */

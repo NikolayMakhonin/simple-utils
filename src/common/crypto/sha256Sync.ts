@@ -41,9 +41,9 @@ type Sha256Content = null | undefined | string | ArrayBufferView
  * Like crypto.subtle.digest('SHA-256', content), but returns the hash itself instead of a promise, as a Uint8Array of
  * 32 bytes, and takes a text too, as its bytes in UTF-8. Returns null for null and undefined
  */
-export function sha256Buffer(content: string | ArrayBufferView): Uint8Array
-export function sha256Buffer(content: Sha256Content): Uint8Array | null
-export function sha256Buffer(content: Sha256Content): Uint8Array | null {
+export function sha256BufferSync(content: string | ArrayBufferView): Uint8Array
+export function sha256BufferSync(content: Sha256Content): Uint8Array | null
+export function sha256BufferSync(content: Sha256Content): Uint8Array | null {
   if (content == null) {
     return null
   }
@@ -91,26 +91,28 @@ export function sha256Buffer(content: Sha256Content): Uint8Array | null {
 }
 
 function toBytes(view: ArrayBufferView): Uint8Array {
-  // With a new view also for a Uint8Array, sha256Buffer took 2 to 9% longer on 10 bytes in Node.js 22, and 12 to 19%
-  // longer in Chromium 143, Firefox 144, and WebKit 26
+  // With a new view also for a Uint8Array, sha256BufferSync took 2 to 9% longer on 10 bytes in Node.js 22, and 12 to
+  // 19% longer in Chromium 143, Firefox 144, and WebKit 26
   if (view instanceof Uint8Array) {
     return view
   }
   if (!ArrayBuffer.isView(view)) {
-    throw new Error(`[sha256Buffer] Unsupported content type: ${typeof view}`)
+    throw new Error(
+      `[sha256BufferSync] Unsupported content type: ${typeof view}`,
+    )
   }
   return new Uint8Array(view.buffer, view.byteOffset, view.byteLength)
 }
 
 /** Updates the hash in `state` by each block of `data` before the position `end`, a multiple of BLOCK_SIZE */
-// eslint-disable-next-line max-lines-per-function -- Its lines are the four steps of the standard for one block, with the formulas written in place. With functions for the formulas, sha256Buffer took 5 to 28% longer in WebKit 26 and Chromium 143
+// eslint-disable-next-line max-lines-per-function -- Its lines are the four steps of the standard for one block, with the formulas written in place. With functions for the formulas, sha256BufferSync took 5 to 28% longer in WebKit 26 and Chromium 143
 function hashBlocks(
   { k, w, state }: Resources,
   data: Uint8Array,
   end: number,
 ): void {
   // Every word stays a signed 32-bit integer: the arrays of words are signed, and every sum of words ends with | 0.
-  // With unsigned arrays, sha256Buffer took 1.6 to 2.3 times as long in Firefox 144. Without | 0 at the sums of
+  // With unsigned arrays, sha256BufferSync took 1.6 to 2.3 times as long in Firefox 144. Without | 0 at the sums of
   // `state`, it took 15 to 25 times as long in some runs of WebKit 26
   for (let offset = 0; offset < end; offset += BLOCK_SIZE) {
     for (let i = 0; i < 16; i++) {
@@ -131,7 +133,7 @@ function hashBlocks(
       w[i] = (sigma2 + w[i - 7] + sigma15 + w[i - 16]) | 0
     }
 
-    // eslint-disable-next-line sonarjs/destructuring-assignment-syntax -- The destructuring would read the array through its iterator, with which sha256Buffer took 2 to 3 times as long in Node.js 22
+    // eslint-disable-next-line sonarjs/destructuring-assignment-syntax -- The destructuring would read the array through its iterator, with which sha256BufferSync took 2 to 3 times as long in Node.js 22
     let a = state[0]
     let b = state[1]
     let c = state[2]
@@ -144,7 +146,7 @@ function hashBlocks(
     // Every iteration makes two rounds of the standard. A round computes a new `a` and a new `e`. The other variables
     // only keep earlier values: b, c, and d the three values of `a` before its present one, and f, g, and h those of
     // `e`. So the first round leaves its results in a1 and e1, the second one in a2 and e2, and then the variables move
-    // once. With one round per iteration, sha256Buffer took 5 to 14% longer in Node.js 22 and 7 to 9% longer in
+    // once. With one round per iteration, sha256BufferSync took 5 to 14% longer in Node.js 22 and 7 to 9% longer in
     // Chromium 143
     for (let i = 0; i < 64; i += 2) {
       const sigmaE =
@@ -212,10 +214,10 @@ function writeUint32BigEndian(
  * The SHA-256 hash as 64 lowercase hex digits, like createHash('sha256').update(content).digest('hex') of Node.js, but
  * in browsers too. A text is hashed as its bytes in UTF-8. Returns null for null and undefined
  */
-export function sha256(content: string | ArrayBufferView): string
-export function sha256(content: Sha256Content): string | null
-export function sha256(content: Sha256Content): string | null {
-  const hash = sha256Buffer(content)
+export function sha256Sync(content: string | ArrayBufferView): string
+export function sha256Sync(content: Sha256Content): string | null
+export function sha256Sync(content: Sha256Content): string | null {
+  const hash = sha256BufferSync(content)
   return hash == null ? null : toHex(hash)
 }
 

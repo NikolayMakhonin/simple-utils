@@ -2,12 +2,12 @@ import { describe, it, expect } from 'vitest'
 import { randomInt } from 'src/common/random/helpers'
 import { Random } from 'src/common/random/Random'
 import { calcMinifiedSize } from 'src/node/test/size/calcMinifiedSize'
-import { sha256 } from './sha256'
+import { sha256Sync } from './sha256Sync'
 import { sha256Node } from './-test/sha256Node'
 
-describe('sha256', () => {
+describe('sha256Sync', () => {
   function test(content: string | Uint8Array) {
-    expect(sha256(content)).toBe(sha256Node(content))
+    expect(sha256Sync(content)).toBe(sha256Node(content))
   }
 
   it('gives the same hash as the module crypto of Node.js for arrays and texts of every length from 0 to 192', () => {
@@ -28,7 +28,7 @@ describe('sha256', () => {
   it('makes no copy of a large array of bytes, and only one array for the bytes of a long text', () => {
     function calcMemoryAdded(content: string | Uint8Array): number {
       const memoryBefore = process.memoryUsage().arrayBuffers
-      sha256(content)
+      sha256Sync(content)
       return process.memoryUsage().arrayBuffers - memoryBefore
     }
     const size = 2 * 1024 * 1024
@@ -38,7 +38,7 @@ describe('sha256', () => {
 
   it('size', async () => {
     expect(
-      await calcMinifiedSize([new URL('./sha256.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(2642)
+      await calcMinifiedSize([new URL('./sha256Sync.ts', import.meta.url)]),
+    ).toBeLessThanOrEqual(2654)
   })
 })

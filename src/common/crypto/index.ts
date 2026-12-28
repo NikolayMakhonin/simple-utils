@@ -1,2 +1,2 @@
-export * from './sha256'
+export * from './sha256Sync'
 export * from './toHex'

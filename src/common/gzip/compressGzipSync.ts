@@ -15,7 +15,7 @@ export type CompressGzipOptions = {
  * Like gzipSync of the Node.js module zlib, but works in browsers too. Equal data gives equal bytes at the same level,
  * because the result holds no time of the compression
  */
-export function compressGzip(
+export function compressGzipSync(
   data: Uint8Array,
   options: CompressGzipOptions,
 ): Uint8Array {
