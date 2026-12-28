@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { argsToString, expectedToString, isMatcher } from './helpers'
-import { matchCustom, matchInt } from './matchers/matchers'
+import { matchCustom, matchInt } from './matchers'
 
 describe('isMatcher', () => {
   it('base', () => {

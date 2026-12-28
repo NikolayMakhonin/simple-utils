@@ -12,7 +12,7 @@ import {
   matchObjectEntry,
   matchOr,
   matchString,
-} from './matchers/matchers'
+} from './matchers'
 import { matchResultToString } from './report'
 
 describe('matchResultToString', () => {

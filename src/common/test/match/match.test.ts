@@ -10,7 +10,7 @@ import {
   matchOr,
   matchOrPipe,
   matchAny,
-} from './matchers/matchers'
+} from './matchers'
 
 describe('match', () => {
   function test(actual: unknown, expected: unknown, result: boolean) {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { argsToString } from './helpers'
 import { match } from './match'
 import { Matcher, type MatcherArgs } from './Matcher'
-import { matchInt } from './matchers/matchers'
+import { matchInt } from './matchers'
 
 type MatcherMultipleArgs = MatcherArgs<number> & {
   divisor?: number

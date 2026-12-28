@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import * as vm from 'node:vm'
 import { match } from '../match'
-import { matchAny, matchArray, matchArrayItem } from './matchers'
+import { matchArray, matchArrayItem } from './arrays'
+import { matchAny } from './values'
 
 describe('matchArray and matchArrayItem', () => {
   it('an array of another realm', () => {

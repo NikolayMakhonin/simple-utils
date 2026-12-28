@@ -11,7 +11,20 @@ describe('match', () => {
         new URL('./report.ts', import.meta.url),
         new URL('./helpers.ts', import.meta.url),
         new URL('./Matcher.ts', import.meta.url),
-        new URL('./matchers/matchers.ts', import.meta.url),
+        new URL('./matchers/arrays.ts', import.meta.url),
+        new URL('./matchers/custom.ts', import.meta.url),
+        new URL('./matchers/getExpectedLength.ts', import.meta.url),
+        new URL('./matchers/logic.ts', import.meta.url),
+        new URL('./matchers/matchArrayBuffer.ts', import.meta.url),
+        new URL('./matchers/matchDeep.ts', import.meta.url),
+        new URL('./matchers/matchPart.ts', import.meta.url),
+        new URL('./matchers/matchValueState.ts', import.meta.url),
+        new URL('./matchers/matchWithType.ts', import.meta.url),
+        new URL('./matchers/numbers.ts', import.meta.url),
+        new URL('./matchers/objects.ts', import.meta.url),
+        new URL('./matchers/ranges.ts', import.meta.url),
+        new URL('./matchers/strings.ts', import.meta.url),
+        new URL('./matchers/values.ts', import.meta.url),
         new URL('./matchers/constants.ts', import.meta.url),
         new URL('./matchers/addNestedResult.ts', import.meta.url),
         new URL('./matchers/getTypeMismatch.ts', import.meta.url),
@@ -32,6 +45,6 @@ describe('match', () => {
         new URL('./matchers/MatcherRef.ts', import.meta.url),
         new URL('./matchers/MatcherString.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(16174)
+    ).toBeLessThanOrEqual(17361)
   })
 })

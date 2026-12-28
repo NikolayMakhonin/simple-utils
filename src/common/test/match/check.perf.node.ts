@@ -12,7 +12,7 @@ import {
   matchObject,
   matchOr,
   matchString,
-} from './matchers/matchers'
+} from './matchers'
 
 describe('check perf', () => {
   // Each call gets another value, as the values in a test differ

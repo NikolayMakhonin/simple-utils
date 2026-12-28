@@ -7,7 +7,7 @@ import {
   matchNever,
   matchNot,
   matchString,
-} from './matchers/matchers'
+} from './matchers'
 
 // The tests check what is printed
 beforeEach(() => {
