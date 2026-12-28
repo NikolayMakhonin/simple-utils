@@ -2,6 +2,7 @@ import { inspect } from 'util'
 import { describe, it } from 'vitest'
 import { calcPerformance, calcPerformanceAsync } from 'rdtsc/node'
 import { LogLevel } from 'src/common/debug'
+import { repeatStrategyRetry } from './repeatStrategyRetry'
 import { createTask } from './TaskBase'
 import { createTaskRepeated } from './TaskRepeated'
 import { createTaskThrottled } from './TaskThrottled'
@@ -57,6 +58,25 @@ describe('task perf', () => {
   it('a run of each kind of task, of a base task with a listener, and of one whose function fails', async () => {
     const { base, rerun, throttled } = createTaskThrottled(func, null)
     const { repeated } = createTaskRepeated(func, null, optionsRepeated)
+    const repeatedRetry = createTaskRepeated(func, null, {
+      repeatStrategy: repeatStrategyRetry({ delays: null }),
+    }).repeated
+    let isExecutionFirst = false
+    // Each run executes the function twice. The first execution removes the wait between the two
+    const repeatedTwice = createTaskRepeated(
+      () => {
+        isExecutionFirst = !isExecutionFirst
+        if (isExecutionFirst) {
+          repeatedTwice.skipDelay()
+        }
+        return func()
+      },
+      null,
+      {
+        // It is called before each execution, so the value still belongs to the one before
+        repeatStrategy: () => (isExecutionFirst ? null : { delay: 60_000 }),
+      },
+    ).repeated
     const baseWithListener = createTask(func, null)
     baseWithListener.subscribe(status => {
       output = status
@@ -83,6 +103,8 @@ describe('task perf', () => {
         createRuns(rerun),
         createRuns(throttled),
         createRuns(repeated),
+        createRuns(repeatedRetry),
+        createRuns(repeatedTwice),
         createRuns(baseWithListener),
         async () => {
           for (let i = 0; i < CALLS_COUNT; i++) {
@@ -96,7 +118,8 @@ describe('task perf', () => {
       ],
     })
     console.log(
-      '[test][task] measured a run of a base, a rerun, a throttled, and a repeated task, of a base task with a listener, and of a failing one' +
+      '[test][task] measured a run of a base, a rerun, a throttled, and a repeated task, of a repeated one with the retry strategy' +
+        ' and of one that waits between two executions, of a base task with a listener, and of a failing one' +
         `\nresult:\n${inspect(result, { depth: null })}\noutput: ${typeof output}\n`,
     )
   })

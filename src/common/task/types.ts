@@ -126,7 +126,8 @@ export interface ITaskRerun {
 /** A task that executes its function again and again, as its strategy decides */
 export interface ITaskRepeat {
   /**
-   * Ends the repetition after the execution in progress, or at once during a wait. A later call of run() starts it again
+   * Ends the repetition after the execution in progress, or at once during a wait. If a run() during this repetition still
+   * waits for an execution, this execution follows at once, as the last one. A later run() starts the repetition again
    */
   skipRepeat(): void
 }
@@ -168,7 +169,8 @@ export type TaskRepeatStrategyBefore<
  * @param delayAbortSignal is aborted when the wait has to end early: by skipDelay(), skipRepeat(), or abort(), by a run()
  * with immediate, or because other code has started an execution of the task. This can also happen before the call of this
  * function, so the signal can be aborted from the start. If the function throws the reason of this signal, this is no
- * error. The next execution then starts at once, unless skipRepeat() or abort() has ended the repetition
+ * error. The next execution then starts at once, unless skipRepeat() or abort() has ended the repetition.
+ * After the wait, the signal is aborted in any case, so that work which the function has left running can stop
  * @returns the time from this decision to the start of the next execution, as in TaskRepeatStrategyBefore, or a stop. If
  * the function returns nothing, the repetition ends. If other code has started an execution during the wait, the function
  * is called again after this execution, unless the function has ended the repetition

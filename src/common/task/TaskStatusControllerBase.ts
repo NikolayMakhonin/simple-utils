@@ -9,10 +9,16 @@ import { EMPTY_FUNC } from 'src/common/constants'
 import { type Invalidate, type Listener, Subject } from 'src/common/rx'
 import { clockReal, type IClock } from 'src/common/time/clock'
 import type { PromiseLikeOrValue, Unsubscribe } from 'src/common/types/common'
-import { taskSuccessPredicateDefault } from './taskSuccessPredicateDefault'
+import {
+  type TaskOutcome,
+  taskOutcomeOfError,
+  taskOutcomeOfResult,
+  taskStatusCreate,
+  taskStatusEnd,
+  taskStatusStart,
+} from './status'
 import type {
   ITaskStatusControllerBase,
-  SuccessPredicateResult,
   TaskStatusBase,
   TaskStatusControllerBaseOptions,
   TaskSuccessPredicate,
@@ -24,12 +30,6 @@ const ABORT_REASON_ENDED = /* @__PURE__ */ new AbortError(
   '[TaskStatusControllerBase] the run has ended',
 )
 
-/** The fields of the status that tell how an execution or a run has ended */
-type TaskOutcome<Result> = Pick<
-  TaskStatusBase<Result>,
-  'lastHasError' | 'lastError' | 'lastResult'
->
-
 /**
  * Makes the runs of a task and keeps its status. If a listener of the status throws, the error is written to the console,
  * and changes nothing for the task and for the other listeners
@@ -39,7 +39,7 @@ export class TaskStatusControllerBase<
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
 > implements ITaskStatusControllerBase<Result, Status> {
   readonly #abortController: AbortControllerReusable
-  readonly #successPredicate: TaskSuccessPredicate<Result>
+  readonly #successPredicate: undefined | null | TaskSuccessPredicate<Result>
   readonly #events: Subject<Status>
   #status: Status
   // The promise of the run in progress, or of the last one
@@ -54,25 +54,12 @@ export class TaskStatusControllerBase<
     options?: null | TaskStatusControllerBaseOptions<Result>,
   ) {
     this.#abortController = new AbortControllerReusable(options)
-    this.#successPredicate =
-      options?.successPredicate ?? taskSuccessPredicateDefault
-    this.#status = {
-      abortSignal: this.#abortController.signal,
-      clock: options?.clock ?? clockReal,
-      timeFirstStart: null,
-      isRunning: false,
-      isAborted: false,
-      timeLastStartCompleted: null,
-      timeLastStart: null,
-      timeLastEnd: null,
-      timeLastSuccess: null,
-      timeLastFailed: null,
-      lastFailedReason: undefined,
-      lastHasError: false,
-      totalStarts: 0,
-      timeLastFailedRunsStart: null,
-      ...initialStatus,
-    } as Status
+    this.#successPredicate = options?.successPredicate
+    this.#status = taskStatusCreate(
+      this.#abortController.signal,
+      options?.clock ?? clockReal,
+      initialStatus,
+    )
     const abortSignal = options?.abortSignal
     this.#events = new Subject<Status>({
       // A listener can call run() or abort(), and they report again. This inner report emits nothing. The outer one then
@@ -120,44 +107,22 @@ export class TaskStatusControllerBase<
   }
 
   #start(): void {
-    const time = this.clock.time.value()
-    this.#status = {
-      ...this.#status,
-      abortSignal: this.abortSignal,
-      isRunning: true,
-      isAborted: false,
-      timeFirstStart: this.#status.timeFirstStart ?? time,
-      timeLastStart: time,
-      totalStarts: this.#status.totalStarts + 1,
-    }
+    this.#status = taskStatusStart(
+      this.#status,
+      this.abortSignal,
+      this.clock.time.value(),
+    )
     this.#report()
   }
 
   /** Ends the run with the outcome of its last execution, and gives the status at this end */
   #end(outcome: TaskOutcome<Result>): Status {
-    let status: Status = {
-      ...this.#status,
-      ...outcome,
-      isRunning: false,
-      isAborted: this.#status.abortSignal.aborted,
-      timeLastStartCompleted: this.#status.timeLastStart,
-      timeLastEnd: this.clock.time.value(),
-    }
-    let success: true | SuccessPredicateResult
-    try {
-      success = this.#successPredicate(status)
-    } catch (error) {
-      console.error('[TaskStatusControllerBase] successPredicate failed', error)
-      // Its error becomes the error of the run, so that the run still ends
-      status = {
-        ...status,
-        lastHasError: true,
-        lastError: error,
-        lastResult: undefined,
-      }
-      success = { reason: error }
-    }
-    status = { ...status, ...getFieldsOfSuccess(status, success) }
+    const status = taskStatusEnd(
+      this.#status,
+      outcome,
+      this.#status.abortSignal.aborted,
+      this.#successPredicate,
+    )
     this.#status = status
     // Work that func has left running can stop now
     this.abort(ABORT_REASON_ENDED)
@@ -199,18 +164,10 @@ export class TaskStatusControllerBase<
         this.#status.abortSignal.throwIfAborted()
         const isFirst = !this.#hasExecuted
         this.#hasExecuted = true
-        outcome = {
-          lastHasError: false,
-          lastError: undefined,
-          // eslint-disable-next-line no-await-in-loop -- The next execution starts only after the end of this one
-          lastResult: await func(isFirst),
-        }
+        // eslint-disable-next-line no-await-in-loop -- The next execution starts only after the end of this one
+        outcome = taskOutcomeOfResult(await func(isFirst))
       } catch (error) {
-        outcome = {
-          lastHasError: true,
-          lastError: error,
-          lastResult: undefined,
-        }
+        outcome = taskOutcomeOfError(error)
       }
       const { abortSignal } = this
       // Only the option abortSignal leaves this signal aborted. No execution comes after that
@@ -269,29 +226,5 @@ function logErrors<Args extends unknown[]>(
         error,
       )
     }
-  }
-}
-
-/** Gives the fields of the status that depend on whether the run was successful */
-function getFieldsOfSuccess(
-  status: TaskStatusBase,
-  success: true | SuccessPredicateResult,
-) {
-  if (success === true || success.success) {
-    return {
-      timeLastSuccess: status.timeLastEnd,
-      lastFailedReason: undefined,
-      lastSuccessRuns: (status.lastSuccessRuns ?? 0) + 1,
-      lastFailedRuns: 0,
-      timeLastFailedRunsStart: null,
-    }
-  }
-  return {
-    timeLastFailed: status.timeLastEnd,
-    lastFailedReason: success.reason,
-    lastSuccessRuns: 0,
-    lastFailedRuns: (status.lastFailedRuns ?? 0) + 1,
-    timeLastFailedRunsStart:
-      status.timeLastFailedRunsStart ?? status.timeLastStartCompleted,
   }
 }

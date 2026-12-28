@@ -248,16 +248,25 @@ export class WorkerFunctionCall<
 
     const input = this.#input!
     this.#input = null
-    client.emit({
-      type: WorkerClientRequestType.data,
-      data: {
+    try {
+      client.emit({
+        type: WorkerClientRequestType.data,
         data: {
-          type: WorkerFunctionRequestType.input,
-          data: input.data,
+          data: {
+            type: WorkerFunctionRequestType.input,
+            data: input.data,
+          },
+          transferList: input.transferList,
         },
-        transferList: input.transferList,
-      },
-    })
+      })
+    } catch (error) {
+      // The input cannot be copied for the worker: it holds a function, for example,
+      // or no memory is left for the copy. The call must end here.
+      // Its open connection would tell the connector forever that the worker is in use,
+      // and end() would wait for an output that never comes
+      this.onReject(error)
+      throw error
+    }
   }
   async end(): Promise<WorkerData<Output>> {
     await this.start()

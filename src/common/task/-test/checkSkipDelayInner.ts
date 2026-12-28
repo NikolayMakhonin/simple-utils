@@ -6,12 +6,12 @@ import { createTaskRepeated, type ITaskRepeated } from '../TaskRepeated'
 import type { ITaskBase, ITaskDelay } from '../types'
 
 /**
- * Checks skipDelay() and a run() with immediate of a task that wraps a repeated task.
- * The repeated task executes for a second, and then waits a minute before its second execution.
- * A call must remove that wait both when it comes during the first execution and when it comes during the wait,
- * because the caller cannot know what the task does at that moment.
- * The second execution then starts right after the first one, or at once.
- * The run() then gets one more execution, because its task counts the whole run of the repeated task as one execution
+ * Checks skipDelay() and a run() with immediate of a task that wraps a repeated one. The repeated task executes its function
+ * for a second, waits a minute, and executes it once more.
+ * Both calls have to remove this wait, whether they come during the first execution or during the wait, because a caller
+ * cannot know what the task does at that moment. So the second execution starts right after the first one, or at once.
+ * The run() also gets an execution of its own after these two. For the task that it is called on, a whole run of the repeated
+ * task is one execution, and this one has started before the call
  */
 export async function checkSkipDelayInner(
   createTask: (

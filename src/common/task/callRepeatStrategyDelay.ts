@@ -1,5 +1,6 @@
 import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
 import { promiseLikeToPromise } from 'src/common/async/promise/promiseLikeToPromise'
+import type { PromiseOrValue } from 'src/common/types/common'
 import type { TaskRepeatStrategyDelay, TaskStatusBase } from './types'
 
 /**
@@ -11,7 +12,7 @@ export function callRepeatStrategyDelay<Status extends TaskStatusBase>(
   delay: TaskRepeatStrategyDelay<unknown, Status>,
   status: Status,
   abortSignal: IAbortSignalFast,
-): ReturnType<TaskRepeatStrategyDelay> {
+): PromiseOrValue<Awaited<ReturnType<TaskRepeatStrategyDelay>>> {
   function onError(error: unknown): number {
     if (!abortSignal.aborted || error !== abortSignal.reason) {
       throw error

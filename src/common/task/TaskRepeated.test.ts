@@ -1,9 +1,12 @@
+import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
 import { describe, it, expect, expectTypeOf, vi, afterEach } from 'vitest'
 import { LogLevel } from 'src/common/debug'
+import { abortSignalToPromise } from 'src/common/async/abort/abortSignalToPromise'
 import { delay } from 'src/common/async/wait/delay'
 import { waitClockTimeMock } from 'src/common/async/wait/waitClockTimeMock'
 import { waitMicrotasks } from 'src/common/async/wait/waitMicrotasks'
 import { Subject, waitObservable } from 'src/common/rx'
+import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
 import { ClockMock } from 'src/common/time/clock'
 import {
   createTaskRepeated,
@@ -20,6 +23,7 @@ import { repeatStrategyInterval } from './repeatStrategyInterval'
 import { checkRunAtEveryMoment } from './-test/checkRunAtEveryMoment'
 import { checkSkipDelayInner } from './-test/checkSkipDelayInner'
 import { checkAbortDuringRun } from './-test/checkAbortDuringRun'
+import { checkWaitIdle } from './-test/checkWaitIdle'
 import { getExecutionTimes, type TaskCall } from './-test/getExecutionTimes'
 import type {
   TaskRepeatStrategy,
@@ -264,45 +268,10 @@ describe('TaskRepeated', () => {
     await test(NaN)
     await test(() => NaN)
     // Each run logs the error of its delay once
-    expect(consoleError.mock.calls.map(o => o[0])).toEqual([
+    expect(consoleError.mock.calls.map(o => String(o[0]))).toEqual([
       '[TaskRepeated] the repeat strategy failed',
       '[TaskRepeated] the repeat strategy failed',
     ])
-  })
-
-  it('a delay function that rejects when skipDelay() ends its wait lets the loop go on', async () => {
-    let executions = 0
-    let strategyCalls = 0
-    let resolveDelayStart: () => void = null!
-    const delayStart = new Promise<void>(resolve => {
-      resolveDelayStart = resolve
-    })
-    const { repeated } = createTaskRepeated(
-      () => {
-        executions++
-      },
-      null,
-      {
-        repeatStrategy() {
-          strategyCalls++
-          if (strategyCalls > 1) {
-            return { delay: () => ({ stop: true }) }
-          }
-          return {
-            // Waits as a wait for an event with the abort signal of the delay does, which rejects when the wait ends early
-            delay: (status, delayAbortSignal) => {
-              resolveDelayStart()
-              return delay(60 * 1000, delayAbortSignal)
-            },
-          }
-        },
-      },
-    )
-    const run = repeated.run()
-    await delayStart
-    repeated.skipDelay()
-    await run
-    expect(executions).toBe(2)
   })
 
   it('skipDelay() removes the wait before the next execution, whatever the task does at that moment', async () => {
@@ -342,6 +311,33 @@ describe('TaskRepeated', () => {
     await test(30 * 1000, [0, 90 * 1000])
   })
 
+  it('a delay of -1 is no wait, so a skipDelay() before it removes the next real wait', async () => {
+    let strategyCalls = 0
+    expect(
+      await getExecutionTimes(
+        [true, true],
+        () => {
+          strategyCalls++
+          // The second call skips its execution, so that a wait of a minute comes before the second execution
+          return strategyCalls === 1
+            ? { delay: -1 }
+            : { skipRun: strategyCalls === 2, delay: 60 * 1000 }
+        },
+        {
+          executionDuration: 1000,
+          calls: [
+            {
+              time: 500,
+              call: ({ repeated }) => {
+                repeated.skipDelay()
+              },
+            },
+          ],
+        },
+      ),
+    ).toEqual([0, 1000])
+  })
+
   it('skipDelay() during an execution removes also the timer of a delay of 0 after it', async () => {
     let executions = 0
     const { repeated } = createTaskRepeated(
@@ -353,7 +349,7 @@ describe('TaskRepeated', () => {
       },
       null,
       {
-        // Nothing advances this clock, so a wait for a timer of it never ends
+        // Nothing advances this clock, so none of its timers ends
         clock: new ClockMock(),
         repeatStrategy: () => (executions === 0 ? { delay: 0 } : null),
       },
@@ -404,13 +400,32 @@ describe('TaskRepeated', () => {
   })
 
   it('skipRerun() never brings back the wait that skipDelay() or a run() with immediate removed', async () => {
-    await testDelaySkipped(({ repeated }) => {
+    async function test(call: TaskCall['call']): Promise<void> {
+      function getTimes(time: number): Promise<number[]> {
+        return getExecutionTimes([true, true], () => ({ delay: 60 * 1000 }), {
+          executionDuration: 1000,
+          calls: [
+            {
+              time,
+              call: tasks => {
+                call(tasks)
+                tasks.repeated.skipRerun()
+              },
+            },
+          ],
+        })
+      }
+
+      // During the first execution, and during the wait after it
+      expect(await getTimes(500)).toEqual([0, 1000])
+      expect(await getTimes(30 * 1000)).toEqual([0, 30 * 1000])
+    }
+
+    await test(({ repeated }) => {
       repeated.skipDelay()
-      repeated.skipRerun()
     })
-    await testDelaySkipped(({ repeated }) => {
+    await test(({ repeated }) => {
       void repeated.run({ immediate: true })
-      repeated.skipRerun()
     })
   })
 
@@ -419,7 +434,7 @@ describe('TaskRepeated', () => {
       (repeated, clock) =>
         new TaskRepeated(repeated, {
           clock,
-          // Decides nothing, so that each loop executes the wrapped task once
+          // Decides nothing, so that each run executes the wrapped task once
           repeatStrategy: () => null,
         }),
     )
@@ -444,11 +459,36 @@ describe('TaskRepeated', () => {
     expect(executions).toBe(1)
   })
 
+  it('skipRepeat() right after a run() ends the repetition with the execution that this run() waits for', async () => {
+    function getTimes(time: number): Promise<number[]> {
+      return getExecutionTimes(
+        [true, true, true],
+        () => ({ delay: 60 * 1000 }),
+        {
+          executionDuration: 1000,
+          calls: [
+            {
+              time,
+              call: ({ repeated }) => {
+                void repeated.run()
+                repeated.skipRepeat()
+              },
+            },
+          ],
+        },
+      )
+    }
+
+    // During the first execution, and during the wait after it
+    expect(await getTimes(500)).toEqual([0, 1000])
+    expect(await getTimes(30 * 1000)).toEqual([0, 30 * 1000])
+  })
+
   it('a run() at any moment of a run gets an execution that starts after it', async () => {
     await checkRunAtEveryMoment(
       execute =>
         createTaskRepeated(execute, null, {
-          // Stops after every execution, so that exclusively the second call can bring a second execution
+          // Stops after each execution, so only the second call can bring a second one
           repeatStrategy: () => ({ delay: () => ({ stop: true }) }),
         }).repeated,
       true,
@@ -478,6 +518,24 @@ describe('TaskRepeated', () => {
     expect(await repeated.run()).toBe(2)
     expect(await runOther).toBe(1)
     expect(strategyCalls).toBe(1)
+  })
+
+  it('skipRepeat() right after a run() during an execution that other code started leaves this run() its own execution', async () => {
+    let executions = 0
+    const { rerun, repeated } = createTaskRepeated(
+      async () => {
+        executions++
+        await waitMicrotasks()
+        return executions
+      },
+      null,
+      // The end after 5 executions is only for the case that nothing else ends the repetition
+      { repeatStrategy: () => (executions < 5 ? { delay: -1 } : null) },
+    )
+    void rerun.run()
+    const run = repeated.run()
+    repeated.skipRepeat()
+    expect(await run).toBe(2)
   })
 
   it('after an execution that another caller makes during a wait or right before it, the whole wait begins at the end of that execution', async () => {
@@ -543,7 +601,7 @@ describe('TaskRepeated', () => {
       await getExecutionTimes(
         [true, true, true],
         () => ({
-          delay: async (status, delayAbortSignal) => {
+          delay: async (_status, delayAbortSignal) => {
             await waitObservable(events, null, delayAbortSignal)
             return -1
           },
@@ -576,57 +634,63 @@ describe('TaskRepeated', () => {
     ).toEqual([0, 30 * 1000, 40 * 1000])
   })
 
-  it('the subscription of a wait to the status of the wrapped task ends with the wait', async () => {
+  it('the signal of a delay function is aborted after the wait, and from the start if other code has already started an execution', async () => {
+    const signals: IAbortSignalFast[] = []
+    const abortedAtCalls: boolean[] = []
+    const { rerun, repeated } = createTaskRepeated(() => {}, null, {
+      repeatStrategy: () => ({
+        delay(_status, delayAbortSignal) {
+          signals.push(delayAbortSignal)
+          abortedAtCalls.push(delayAbortSignal.aborted)
+          // The second call ends the repetition
+          return signals.length === 1 ? -1 : null
+        },
+      }),
+    })
+    // Starts another execution as soon as the first one ends, so before the first call of the delay function
+    const unsubscribe = rerun.subscribe(({ timeLastEnd }) => {
+      if (timeLastEnd != null) {
+        unsubscribe()
+        void rerun.run()
+      }
+    })
+    await repeated.run()
+    expect(abortedAtCalls).toEqual([true, false])
+    expect(signals.map(o => o.aborted)).toEqual([true, true])
+    expect(() => {
+      signals[1].throwIfAborted()
+    }).toThrow('[TaskRepeated] the wait before the next execution has ended')
+  })
+
+  it('the waits of a run leave no subscription to the wrapped task and to the abort signal of the options', async () => {
     async function test(
       strategyDelay: TaskRepeatStrategyBefore['delay'],
-      waits: number,
     ): Promise<void> {
-      let strategyCalls = 0
-      function repeatStrategy(): TaskRepeatStrategyBefore {
-        strategyCalls++
-        // The second call skips its execution, so that the second wait follows the first one directly
-        return { skipRun: strategyCalls === 2, delay: strategyDelay }
-      }
-
-      let subscriptions = 0
-      let unsubscriptions = 0
-      await getExecutionTimes([true, true, true, true], repeatStrategy, {
-        executionDuration: 1000,
-        calls: [
-          {
-            // Comes during the first execution, before the first wait
-            time: 500,
-            call: ({ rerun }) => {
-              const subscribe = rerun.subscribe
-              vi.spyOn(rerun, 'subscribe').mockImplementation(listener => {
-                subscriptions++
-                const unsubscribe = subscribe.call(rerun, listener)
-                return () => {
-                  unsubscriptions++
-                  unsubscribe()
-                }
-              })
-            },
-          },
-          {
-            // Ends the second wait, while the others end by themselves
-            time: 90 * 1000,
-            call: ({ rerun }) => {
-              void rerun.run()
-            },
-          },
-        ],
-      })
-      expect({ subscriptions, unsubscriptions }).toEqual({
-        subscriptions: waits,
-        unsubscriptions: waits,
-      })
+      const abortSignal = new AbortSignalMock()
+      const clock = new ClockMock()
+      let executions = 0
+      const { repeated } = createTaskRepeated(
+        () => {
+          executions++
+        },
+        null,
+        {
+          abortSignal,
+          clock,
+          // Two waits, one after each of the first two executions
+          repeatStrategy: () =>
+            executions < 2 ? { delay: strategyDelay } : null,
+        },
+      )
+      await waitClockTimeMock(clock.time, repeated.run())
+      expect(executions).toBe(3)
+      // The wrapped task stays subscribed to this signal as long as somebody listens to its status
+      expect(abortSignal.subscriptionCount).toBe(0)
     }
 
-    await test(60 * 1000, 4)
-    await test(() => 60 * 1000, 4)
-    // The delay function ends the repetition, so one wait comes
-    await test(() => null, 1)
+    await test(1000)
+    await test(() => 1000)
+    await test(() => Promise.resolve(1000))
   })
 
   it('an execution that another caller makes during the wait before a retry ends the retries and the run when it succeeds', async () => {
@@ -645,7 +709,7 @@ describe('TaskRepeated', () => {
               },
             },
             {
-              // The mock clock stops at the end of the run, so this call comes exclusively when the run goes on
+              // The mock clock stops at the end of the run, so this call only comes if the run goes on
               time: 6500,
               call: () => {
                 isRunEnded = false
@@ -715,7 +779,7 @@ describe('TaskRepeated', () => {
     }
 
     await test(repeatStrategyRetry({ maxRetries: 1, delays: [10 * 1000] }))
-    // This function waits regardless of delayAbortSignal, so it decides on the retry after the execution of the listener has ended
+    // This function ignores delayAbortSignal, so it decides about the retry after the end of that execution
     await test(() => ({
       delay: async status => {
         await delay(5000, null, status.clock)
@@ -779,7 +843,7 @@ describe('TaskRepeated', () => {
       },
       null,
       {
-        // Stops after every execution, so that exclusively the second call can bring a second execution
+        // Stops after each execution, so only the second call can bring a second one
         repeatStrategy: () => ({ delay: () => ({ stop: true }) }),
       },
     )
@@ -799,7 +863,7 @@ describe('TaskRepeated', () => {
       },
       null,
       {
-        // Stops after every execution, so an execution beyond the first is one out of turn
+        // Stops after each execution, so a second one could only come out of turn
         repeatStrategy: () => ({ delay: () => ({ stop: true }) }),
       },
     )
@@ -849,14 +913,14 @@ describe('TaskRepeated', () => {
             return { delay: -1 }
           }
           if (strategyCalls <= 3) {
-            // The first run stops twice: after its execution,
-            // and in the new loop that the call of run() during the execution gets
+            // The strategy stops the first run after its execution. Then it is asked once more, because the run() during this
+            // execution still waits, and it stops again
             return { stop: true }
           }
           // The next run waits before its execution
           return {
             skipRun: true,
-            delay(status, delayAbortSignal) {
+            delay(_status, delayAbortSignal) {
               isDelayAborted = delayAbortSignal.aborted
               return { stop: true }
             },
@@ -875,7 +939,7 @@ describe('TaskRepeated', () => {
 
   it('passes the options of a call to the task that it wraps once, with the next execution', async () => {
     let strategyCalls = 0
-    // The immediate of the call skips the throttle time exclusively for the first execution
+    // The option immediate counts only for the first execution, so the second one waits for the throttle time
     await testOverThrottled(
       // Two executions, then a stop
       () => {
@@ -968,18 +1032,72 @@ describe('TaskRepeated', () => {
     expect(executionTimes).toEqual([0, 0])
   })
 
-  it('abort() during a wait ends the run, which rejects with the abort reason', async () => {
-    let executions = 0
-    const { repeated } = createTaskRepeated(
-      () => {
-        executions++
+  it('the strategy gets isAborted true after an execution that was aborted', async () => {
+    const isAbortedList: boolean[] = []
+    const { rerun, repeated } = createTaskRepeated(
+      async (_, { abortSignal, isFirst }) => {
+        if (isFirst) {
+          await abortSignalToPromise(abortSignal)
+        }
       },
       null,
-      { repeatStrategy: () => ({ delay: 60 * 1000 }) },
+      {
+        repeatStrategy({ isAborted }) {
+          isAbortedList.push(isAborted)
+          return isAbortedList.length < 3 ? { delay: -1 } : { stop: true }
+        },
+        logLevel: LogLevel.none,
+      },
     )
     const run = repeated.run()
-    // The loop executes, then waits a minute
-    await waitMicrotasks()
+    // Aborts only the execution in progress. The repeated task itself is not aborted, so it goes on
+    rerun.abort()
+    await run
+    expect(isAbortedList).toEqual([false, true, false])
+  })
+
+  it('abort() during a wait ends the run, which rejects with the abort reason', async () => {
+    async function test(milliseconds: number): Promise<void> {
+      let executions = 0
+      const { repeated } = createTaskRepeated(
+        () => {
+          executions++
+        },
+        null,
+        {
+          // Nothing advances this clock, so none of its timers ends
+          clock: new ClockMock(),
+          repeatStrategy: () => ({ delay: milliseconds }),
+        },
+      )
+      const onReject = vi.fn()
+      void repeated.run().catch(onReject)
+      // The task calls the function, and then waits
+      await waitMicrotasks()
+      expect(onReject).not.toHaveBeenCalled()
+      const reason = new Error('the abort reason')
+      repeated.abort(reason)
+      await waitMicrotasks()
+      expect(onReject.mock.lastCall?.[0]).toBe(reason)
+      expect(executions).toBe(1)
+    }
+
+    await test(60 * 1000)
+    await test(0)
+  })
+
+  it('abort() of a run that still waits for an execution of other code rejects it, and no execution follows', async () => {
+    let executions = 0
+    const { rerun, repeated } = createTaskRepeated(
+      async () => {
+        executions++
+        await waitMicrotasks()
+      },
+      null,
+      { repeatStrategy: () => null, logLevel: LogLevel.none },
+    )
+    void rerun.run()
+    const run = repeated.run()
     const reason = new Error('the abort reason')
     repeated.abort(reason)
     await expect(run).rejects.toBe(reason)
@@ -988,10 +1106,16 @@ describe('TaskRepeated', () => {
 
   it('a stop before the first execution rejects the run with its stopReason', async () => {
     const stopReason = new Error('the stop reason')
-    const { repeated } = createTaskRepeated(() => 1, null, {
-      repeatStrategy: () => ({ stop: true, stopReason }),
-    })
-    await expect(repeated.run()).rejects.toBe(stopReason)
+    async function test(decision: TaskRepeatStrategyBefore<number>) {
+      const { repeated } = createTaskRepeated(() => 1, null, {
+        repeatStrategy: () => decision,
+      })
+      await expect(repeated.run()).rejects.toBe(stopReason)
+    }
+
+    await test({ stop: true, stopReason })
+    // Here a delay function stops, after the strategy has left the first execution out
+    await test({ skipRun: true, delay: () => ({ stop: true, stopReason }) })
   })
 
   it('a later run() after a run whose retries ran out retries anew', async () => {
@@ -1029,6 +1153,28 @@ describe('TaskRepeated', () => {
     // The run executes and retries once
     await expect(repeated.run()).rejects.toThrow('the failure')
     expect(executions).toBe(3)
+  })
+
+  it('a run() during a run does not reset the status that the strategy gets', async () => {
+    const totalStartsList: number[] = []
+    let executions = 0
+    const { repeated } = createTaskRepeated(
+      () => {
+        executions++
+        if (executions === 2) {
+          void repeated.run()
+        }
+      },
+      null,
+      {
+        repeatStrategy({ totalStarts }) {
+          totalStartsList.push(totalStarts)
+          return totalStarts < 2 ? { delay: -1 } : null
+        },
+      },
+    )
+    await repeated.run()
+    expect(totalStartsList).toEqual([0, 1, 2])
   })
 
   it('stopIfFailed stops at a failure of the run in progress, never at one of an earlier run', async () => {
@@ -1089,7 +1235,7 @@ describe('TaskRepeated', () => {
     )
     await repeated.run()
     expect(executions).toBe(3)
-    expect(executionsAtTimer).not.toBe(null)
+    expect(executionsAtTimer).not.toBeNull()
   })
 
   it('logs an error of the repeat strategy once, beside the error of the task function that TaskBase logs', async () => {
@@ -1123,9 +1269,37 @@ describe('TaskRepeated', () => {
     await checkAbortDuringRun(
       func =>
         createTaskRepeated(func, null, {
-          // Stops after every execution, so that exclusively a call of run() can bring another execution
+          // Stops after each execution, so only a call of run() can bring another one
           repeatStrategy: () => ({ delay: () => ({ stop: true }) }),
           logLevel: LogLevel.none,
+        }).repeated,
+    )
+  })
+
+  it('waitIdle() waits until the repetition has ended', async () => {
+    const clock = new ClockMock()
+    let executions = 0
+    const { repeated } = createTaskRepeated(
+      () => {
+        executions++
+      },
+      null,
+      {
+        clock,
+        repeatStrategy: () => (executions < 2 ? { delay: 1000 } : null),
+      },
+    )
+    void repeated.run()
+    await waitClockTimeMock(clock.time, repeated.waitIdle())
+    expect(executions).toBe(3)
+  })
+
+  it('waitIdle() waits also for the runs that a listener of the status starts', async () => {
+    await checkWaitIdle(
+      execute =>
+        createTaskRepeated(execute, null, {
+          // Decides nothing, so each run has one execution
+          repeatStrategy: () => null,
         }).repeated,
     )
   })

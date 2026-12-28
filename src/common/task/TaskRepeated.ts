@@ -1,43 +1,40 @@
 import {
-  AbortControllerFast,
   AbortError,
-  type IAbortControllerFast,
   type IAbortSignalFast,
 } from '@flemist/abort-controller-fast'
-import { combineAbortSignals } from 'src/common/async/abort/combineAbortSignals'
-import { delay } from 'src/common/async/wait/delay'
-import { EMPTY_FUNC } from 'src/common/constants'
-import {
-  type ArgsDefault,
-  type ITaskBaseWithArgs,
-  type ITaskDelay,
-  type ITaskRepeat,
-  type ITaskRerun,
-  type TaskRepeatStrategyBefore,
-  type TaskRepeatStrategy,
-  type TaskFunc,
-  type TaskRunOptionsBase,
-  type TaskStatusBase,
-} from './types'
-import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
-import { callRepeatStrategyDelay } from './callRepeatStrategyDelay'
 import { logTaskError } from './logTaskError'
-import { createTaskRerun, type CreateTaskRerunResult } from './TaskWithRerun'
-import type { TaskOptionsBase } from './TaskBase'
-import { type ITaskWrapperSource, TaskWrapper } from './TaskWrapper'
-import { TaskStatusControllerBase } from './TaskStatusControllerBase'
+import { RepeatDelay } from './RepeatDelay'
 import {
-  type ITaskThrottled,
-  type TaskOptionsThrottled,
-  TaskThrottled,
-} from './TaskThrottled'
-
-export type TaskRunOptionsRepeated = TaskRunOptionsBase & {}
+  type TaskOutcome,
+  taskOutcomeOfError,
+  taskOutcomeOfResult,
+  taskStatusCreate,
+  taskStatusEnd,
+  taskStatusStart,
+} from './status'
+import type { TaskOptionsBase } from './TaskBase'
+import { TaskStatusControllerBase } from './TaskStatusControllerBase'
+import { createTaskRerun, type CreateTaskRerunResult } from './TaskWithRerun'
+import { type ITaskWrapperSource, TaskWrapper } from './TaskWrapper'
+import type {
+  ArgsDefault,
+  ITaskBaseWithArgs,
+  ITaskDelay,
+  ITaskRepeat,
+  ITaskRerun,
+  TaskFunc,
+  TaskRepeatStrategy,
+  TaskRepeatStrategyAfter,
+  TaskRepeatStrategyBefore,
+  TaskRepeatStrategyDelay,
+  TaskRunOptionsBase,
+  TaskStatusBase,
+} from './types'
 
 export interface ITaskRepeated<
   Args = ArgsDefault,
   Result = void,
-  RunOptions extends TaskRunOptionsRepeated = TaskRunOptionsRepeated,
+  RunOptions extends TaskRunOptionsBase = TaskRunOptionsBase,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
 >
   extends
@@ -50,43 +47,38 @@ export type TaskOptionsRepeated<
   Result = void,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
 > = TaskOptionsBase<Result> & {
+  /** Decides when the task repeats, and when the repetition ends */
   // Without NoInfer, a strategy for tasks of every result, such as repeatStrategyRetry(), would give the result of the
   // task the type unknown
   readonly repeatStrategy: TaskRepeatStrategy<NoInfer<Result>, NoInfer<Status>>
 }
 
+/**
+ * Wraps a task, and executes it again and again, as the strategy decides. All these executions are one run of this task.
+ * The run ends with the result or the error of the last execution. If it ends before the first one, run() rejects.
+ * Other code can also run the wrapped task itself during this run. The strategy learns the outcome of such an execution
+ * too. If it starts during a wait, this wait ends, and begins anew after the execution
+ */
 export class TaskRepeated<
   Args = ArgsDefault,
   Result = void,
-  RunOptions extends TaskRunOptionsRepeated = TaskRunOptionsRepeated,
+  RunOptions extends TaskRunOptionsBase = TaskRunOptionsBase,
   Status extends TaskStatusBase<Result> = TaskStatusBase<Result>,
 >
   extends TaskWrapper<Args, Result, RunOptions>
   implements ITaskRepeated<Args, Result, RunOptions>
 {
   readonly #options: TaskOptionsRepeated<Result>
-  #delayAbortController: IAbortControllerFast | null = null
-  #skipRepeat: boolean = false
-  /** Whether a call of run() during the run waits for an execution that starts after it */
-  #isRunRequested: boolean = false
-  /**
-   * How many starts the wrapped task had at a call of skipDelay() that came before the next wait of the loop began.
-   * That wait ends at once when no execution has started since the call.
-   * An execution that has started since the call serves it, so the wait after that execution stays whole.
-   * null - there is no such call, or it has removed its wait already
-   */
-  #totalStartsDelaySkipped: number | null = null
-  /**
-   * Records the executions of the run in progress, those of its new loops for the calls of run() during it included,
-   * so that the strategy decides by the executions of this run alone,
-   * while the status of the wrapped task counts the executions of its whole life
-   */
-  #statusRun: TaskStatusControllerBase<Result> = null!
-  /**
-   * How many starts of the wrapped task the loop has counted.
-   * It counts its own execution at the start, and an execution of another caller at the end
-   */
-  #totalStartsCounted: number = 0
+  readonly #delay: RepeatDelay
+  // What the strategy gets. It tells only about the executions since the start of the run, while the status of the wrapped
+  // task tells about all of them
+  #statusExecutions!: TaskStatusBase<Result>
+  // How many starts of the wrapped task this task has counted. If there are more, other code has started an execution
+  #totalStartsCounted = 0
+  // Whether a call of run() still waits for an execution that starts after this call
+  #isRunRequested = false
+  // Whether skipRepeat() has been called since the last call of run()
+  #isRepeatSkipped = false
 
   constructor(
     task: ITaskWrapperSource<Args, Result, RunOptions, Status>,
@@ -96,278 +88,189 @@ export class TaskRepeated<
       statusController: new TaskStatusControllerBase({}, options),
     })
     this.#options = options
+    this.#delay = new RepeatDelay(task, this.clock)
   }
 
-  /**
-   * Whether another caller started an execution of the wrapped task that the loop has not counted yet.
-   * The loop waits for its end and counts it, and only then begins the wait before the next execution
-   */
-  private get hasExecutionUncounted(): boolean {
-    return this.#totalStartsCounted !== this.statusInner.totalStarts
-  }
-
-  /** Counts the executions of the wrapped task that have ended, never the one in progress */
-  private countExecutionsEnded(): void {
-    const { isRunning, totalStarts } = this.statusInner
-    this.#totalStartsCounted = isRunning ? totalStarts - 1 : totalStarts
-  }
-
-  private abortDelay(): void {
-    if (this.#delayAbortController) {
-      this.#delayAbortController.abort()
-      this.#delayAbortController = null
+  override run(options?: null | RunOptions): Promise<Result> {
+    if (!this.status.isRunning) {
+      this.#statusExecutions = taskStatusCreate<TaskStatusBase<Result>>(
+        this.statusInner.abortSignal,
+        this.clock,
+        {},
+      )
+      // A skipDelay() before this call must not remove a wait of the new run
+      this.#delay.clearSkip()
     }
-  }
-
-  private createDelayAbortSignal(
-    abortSignal: IAbortSignalFast,
-  ): IAbortSignalFast {
-    const delayAbortController = new AbortControllerFast()
-    this.#delayAbortController = delayAbortController
-    if (this.hasExecutionUncounted) {
-      // Another caller started an execution before this wait began, so the wait ends at once,
-      // while a delay function still decides whether the loop stops.
-      // A call of skipDelay() during that execution stays stored for the wait after that execution
-      delayAbortController.abort()
-    } else if (this.#totalStartsDelaySkipped === this.statusInner.totalStarts) {
-      // A call of skipDelay() came before this wait began, and no execution has started since that call.
-      // The call removes this wait alone
-      this.#totalStartsDelaySkipped = null
-      delayAbortController.abort()
-    }
-    // The wait ends when another caller starts an execution of the wrapped task,
-    // because the loop begins it anew after that execution
-    const unsubscribe = this._task.subscribe(() => {
-      if (this.hasExecutionUncounted) {
-        this.abortDelay()
-      }
-    })
-    // Every wait ends with a call of abortDelay(), which ends this subscription too
-    delayAbortController.signal.subscribe(unsubscribe)
-    return combineAbortSignals(delayAbortController.signal, abortSignal)
-  }
-
-  /**
-   * Waits a delay that the strategy gave.
-   * A delay of 0 waits a timer of 0 ms, as setTimeout(func, 0) does, while delay() resolves at once for it,
-   * so that a loop of executions that end in microtasks gives other tasks a turn.
-   * A wait whose signal is aborted already waits no timer
-   */
-  private waitDelay(
-    milliseconds: number,
-    abortSignal: IAbortSignalFast,
-  ): Promise<void> {
-    if (milliseconds === 0 && !abortSignal.aborted) {
-      return new Promise<void>(resolve => {
-        this.clock.time.setTimeout(resolve, 0)
-      })
-    }
-    return delay(milliseconds, abortSignal, this.clock)
+    this.#isRunRequested = true
+    this.#isRepeatSkipped = false
+    return super.run(options)
   }
 
   override skipDelay(): void {
-    if (this.#delayAbortController == null || this.hasExecutionUncounted) {
-      // The loop has yet to begin the wait before its next execution.
-      // After an execution that another caller started during a wait, the loop begins that wait anew
-      this.#totalStartsDelaySkipped = this.statusInner.totalStarts
-    }
-    this.abortDelay()
+    this.#delay.skip()
     super.skipDelay()
   }
 
   override skipRepeat(): void {
-    this.#skipRepeat = true
-    this.abortDelay()
+    this.#isRepeatSkipped = true
+    this.#delay.end()
     super.skipRepeat()
   }
 
   override skipRerun(): void {
-    // The run no longer owes an execution to the calls of run() before this one
     this.#isRunRequested = false
     super.skipRerun()
   }
 
-  override abort(reason?: any): void {
-    // The abort cancels the execution that the calls of run() before it wait for,
-    // and a skipDelay() before it must not shorten a wait of a run() after it
+  override abort(reason?: unknown): void {
     this.#isRunRequested = false
-    this.#totalStartsDelaySkipped = null
+    // A skipDelay() before the abort must not remove a wait of a run() after it
+    this.#delay.clearSkip()
     super.abort(reason)
   }
 
+  protected override hasPendingRun(): boolean {
+    return this.#isRunRequested
+  }
+
   protected override async runInternal(): Promise<Result> {
-    // A new loop answers every call of run() before it, because the strategy decides whether it executes
+    // From here on, the strategy decides whether the calls of run() up to now get an execution
     this.#isRunRequested = false
-    // The signal of this loop, which stays aborted after an abort(),
-    // while abort() gives the task a fresh signal for the loops after it
-    const abortSignal = this.status.abortSignal
-    // The reason of a stop of the strategy, with which a run that executed nothing rejects
+    // An abort() gives the status a new signal, and this one stays aborted. So it tells whether this repetition is aborted
+    const { abortSignal } = this.status
     let stopReason: unknown
-    const statusRun = this.#statusRun
     try {
-      this.countExecutionsEnded()
-      // The decision for an execution that another caller started before this loop.
-      // The first iteration waits for such an execution without asking the strategy.
-      // The next iteration then follows at once and asks the strategy,
-      // so that the calls of run() get an execution that starts after them
-      let strategyResult:
-        void | undefined | null | TaskRepeatStrategyBefore<Result> = {
-        delay: -1,
-      }
-      while (!abortSignal.aborted && !this.#skipRepeat) {
-        // If task was started during delay stage, then we should wait idle and run delay with previous strategyResult
-        if (!this.hasExecutionUncounted) {
-          strategyResult = this.#options.repeatStrategy(statusRun.status)
-
-          if (strategyResult?.stop) {
-            // The stop ends the loop without an abort,
-            // which would also cancel the new loop that a call of run() during this one waits for
-            stopReason = strategyResult.stopReason
-            break
-          }
-        }
-
-        if (this.hasExecutionUncounted || !strategyResult?.skipRun) {
-          // The controller statusRun counts the execution of this iteration,
-          // whether this loop starts it or another caller started it.
-          // The loop waits for its end whatever its result,
-          // because statusRun keeps the result or the error in its status,
-          // by which the strategy decides whether to repeat, and by which the run settles at its end
-          void statusRun.run(async () => {
-            if (!this.hasExecutionUncounted) {
-              // This execution starts after every call of run() before it, so it serves them
-              this.#isRunRequested = false
-              const run = super.runInternal()
-              // This execution is counted at its start.
-              // A listener of the status can start another one right at its end, and a later count would include it
-              this.#totalStartsCounted = this.statusInner.totalStarts
-              return run
-            }
-            // Waits for the wrapped task alone, because this.waitIdle() also waits for the end of this run,
-            // which would never come while this line waits
-            await this._task.waitIdle()
-            this.countExecutionsEnded()
-            if (this.statusInner.lastHasError) {
-              throw this.statusInner.lastError
-            }
-            return this.statusInner.lastResult!
-          })
-          await statusRun.wait()
-        }
-
-        if (this.#skipRepeat || abortSignal.aborted) {
-          break
-        }
-
-        const _delay = strategyResult?.delay
-        if (_delay == null) {
-          // The strategy prescribes no next execution
-          break
-        }
-
-        if (typeof _delay === 'number') {
-          // A negative delay means no delay.
-          // A NaN delay goes on to delay(), which throws for it
-          if (_delay >= 0 || Number.isNaN(_delay)) {
-            const delayAbortSignal = this.createDelayAbortSignal(abortSignal)
-            await this.waitDelay(_delay, delayAbortSignal).catch(EMPTY_FUNC)
-            this.abortDelay()
-          }
-        } else {
-          const delayAbortSignal = this.createDelayAbortSignal(abortSignal)
-          const delayResultOrPromise = callRepeatStrategyDelay(
-            _delay,
-            statusRun.status,
-            delayAbortSignal,
-          )
-          const delayFuncResult = isPromiseLike(delayResultOrPromise)
-            ? await delayResultOrPromise
-            : delayResultOrPromise
-
-          if (this.#skipRepeat || abortSignal.aborted) {
-            break
-          }
-
-          let afterDelay: number | null | undefined
-
-          if (typeof delayFuncResult === 'number') {
-            afterDelay = delayFuncResult
-          } else if (delayFuncResult != null) {
-            if (delayFuncResult.stop) {
-              stopReason = delayFuncResult.stopReason
-              break
-            }
-            afterDelay = delayFuncResult.delay
-          }
-
-          if (afterDelay == null) {
-            // The delay function prescribes no next execution
-            break
-          }
-
-          // A negative delay means no delay.
-          // A NaN delay goes on to delay(), which throws for it
-          if (afterDelay >= 0 || Number.isNaN(afterDelay)) {
-            await this.waitDelay(afterDelay, delayAbortSignal).catch(EMPTY_FUNC)
-          }
-
-          this.abortDelay()
-        }
-      }
+      stopReason = await this.#repeat(abortSignal)
     } catch (error) {
-      // An error of the strategy, of its delay function, or of a delay that it gave.
-      // An error of an execution never comes here, and TaskBase logs it
+      // An error of the strategy, or of a delay that it has given. The error of an execution is in #statusExecutions
       logTaskError(
         '[TaskRepeated] the repeat strategy failed',
         error,
         this.#options,
       )
       throw error
-    } finally {
-      this.abortDelay()
-      this.#skipRepeat = false
     }
 
-    // The run settles with the outcome of its own executions
     abortSignal.throwIfAborted()
-    const status = statusRun.status
+    const status = this.#statusExecutions
     if (status.timeLastEnd == null) {
-      if (stopReason != null) {
-        throw stopReason
-      }
-      throw new AbortError('[TaskRepeated] stopped before the first execution')
+      const reason: unknown =
+        stopReason ??
+        new AbortError('[TaskRepeated] stopped before the first execution')
+      throw reason
     }
     if (status.lastHasError) {
       throw status.lastError
     }
-    return status.lastResult!
+    return status.lastResult as Result
   }
 
-  override run(options?: null | RunOptions): Promise<Result> {
-    if (this.status.isRunning) {
-      // The run owes this call an execution that starts after it.
-      // It is the next execution of the loop, or, when the loop ends before one,
-      // the execution of a new loop of this run, which asks the strategy again with the status of this run
-      this.#isRunRequested = true
-    } else {
-      // This call starts a new run, and a skipDelay() before it must not shorten a wait of this run
-      this.#totalStartsDelaySkipped = null
-      // Without the signal of the options, which would keep the status of every ended run
-      this.#statusRun = new TaskStatusControllerBase<Result>(
-        {},
-        {
-          clock: this.clock,
-          successPredicate: this.#options.successPredicate,
-        },
-      )
+  /* eslint-disable no-await-in-loop -- Each execution and each wait begins only after the end of the one before it */
+
+  /**
+   * Executes the wrapped task and waits, by turns, until the strategy, skipRepeat(), or an abort ends this. Gives the
+   * stopReason of the strategy, if there is one
+   */
+  async #repeat(abortSignal: IAbortSignalFast): Promise<unknown> {
+    this.#countExecutionsEnded()
+    // Other code can already be running the wrapped task. The calls of run() need an execution that starts after them, so
+    // the strategy decides about it when that one has ended
+    while (this.#hasExecutionOther) {
+      await this.#waitExecutionOther()
+      if (abortSignal.aborted) {
+        return undefined
+      }
     }
-    // Calling run() cancels any pending skipRepeat
-    this.#skipRepeat = false
-    return super.run(options)
+    do {
+      const decision: TaskRepeatStrategyBefore<Result> =
+        this.#options.repeatStrategy(this.#statusExecutions) ?? {}
+      if (decision.stop) {
+        return decision.stopReason
+      }
+      if (!decision.skipRun) {
+        await this.#execute()
+      }
+      if (decision.delay == null) {
+        return undefined
+      }
+      const decisionAfter = await this.#waitNext(decision.delay, abortSignal)
+      if (decisionAfter.stop) {
+        return decisionAfter.stopReason
+      }
+    } while (!this.#isEnded(abortSignal))
+    return undefined
   }
 
-  protected override hasPendingRun(): boolean {
-    return this.#isRunRequested
+  /** Waits until the next execution is due. If the strategy ends the repetition, it gives a stop */
+  async #waitNext(
+    delayDecided: number | TaskRepeatStrategyDelay<Result>,
+    abortSignal: IAbortSignalFast,
+  ): Promise<TaskRepeatStrategyAfter> {
+    while (!this.#isEnded(abortSignal)) {
+      const decision = await this.#delay.wait(
+        delayDecided,
+        this.#statusExecutions,
+        this.#totalStartsCounted,
+        abortSignal,
+      )
+      if (decision.stop || !this.#hasExecutionOther) {
+        return decision
+      }
+      // The wait has ended early, because other code has started an execution. After it, the whole wait begins anew
+      await this.#waitExecutionOther()
+    }
+    return {}
+  }
+
+  /* eslint-enable no-await-in-loop */
+
+  #isEnded(abortSignal: IAbortSignalFast): boolean {
+    return abortSignal.aborted || this.#isRepeatSkipped
+  }
+
+  /** Executes the wrapped task, and adds the outcome to the status for the strategy */
+  async #execute(): Promise<void> {
+    // This execution starts after all calls of run() up to now, so none of them waits any more
+    this.#isRunRequested = false
+    const timeStart = this.clock.time.value()
+    const execution = super.runInternal()
+    // Not at the end, because a listener of the status can start the next execution right there
+    this.#totalStartsCounted = this.statusInner.totalStarts
+    const outcome = await execution.then(
+      taskOutcomeOfResult<Result>,
+      taskOutcomeOfError,
+    )
+    this.#count(timeStart, outcome)
+  }
+
+  /** Whether other code has started an execution of the wrapped task that the status for the strategy does not know */
+  get #hasExecutionOther(): boolean {
+    return this.statusInner.totalStarts !== this.#totalStartsCounted
+  }
+
+  /** Waits for the end of an execution that other code has started, and adds it to the status for the strategy */
+  async #waitExecutionOther(): Promise<void> {
+    const timeStart = this.clock.time.value()
+    // Not this.waitIdle(), because it also waits for this run
+    await this._task.waitIdle()
+    this.#countExecutionsEnded()
+    this.#count(timeStart, this.statusInner)
+  }
+
+  #countExecutionsEnded(): void {
+    const { isRunning, totalStarts } = this.statusInner
+    this.#totalStartsCounted = isRunning ? totalStarts - 1 : totalStarts
+  }
+
+  /** Adds an execution of the wrapped task to the status for the strategy, right after the end of this execution */
+  #count(timeStart: number, outcome: TaskOutcome<Result>): void {
+    const { abortSignal, isAborted } = this.statusInner
+    this.#statusExecutions = taskStatusEnd(
+      taskStatusStart(this.#statusExecutions, abortSignal, timeStart),
+      outcome,
+      isAborted,
+      this.#options.successPredicate,
+    )
   }
 }
 
@@ -375,9 +278,11 @@ export type CreateTaskRepeatedResult<
   Args = ArgsDefault,
   Result = void,
 > = CreateTaskRerunResult<Args, Result> & {
+  /** Wraps `rerun`. Its status tells about whole runs, and a run holds all repetitions */
   repeated: ITaskRepeated<Args, Result>
 }
 
+/** Creates a task that calls func, a TaskWithRerun around it, and a TaskRepeated around that one */
 export function createTaskRepeated<Args = ArgsDefault, Result = void>(
   func: TaskFunc<Args, Result>,
   args: Args,
@@ -388,25 +293,5 @@ export function createTaskRepeated<Args = ArgsDefault, Result = void>(
   return {
     ...base,
     repeated,
-  }
-}
-
-export type CreateTaskRepeatedThrottledResult<
-  Args = ArgsDefault,
-  Result = void,
-> = CreateTaskRepeatedResult<Args, Result> & {
-  throttled: ITaskThrottled<Args, Result>
-}
-
-export function createTaskRepeatedThrottled<Args = ArgsDefault, Result = void>(
-  func: TaskFunc<Args, Result>,
-  args: Args,
-  options: TaskOptionsRepeated<Result> & TaskOptionsThrottled<Result>,
-): CreateTaskRepeatedThrottledResult<Args, Result> {
-  const base = createTaskRepeated(func, args, options)
-  const throttled = new TaskThrottled(base.repeated, options)
-  return {
-    ...base,
-    throttled,
   }
 }

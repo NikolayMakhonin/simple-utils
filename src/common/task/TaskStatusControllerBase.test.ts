@@ -335,7 +335,7 @@ describe('TaskStatusControllerBase', () => {
       lastFailedRuns: 1,
     })
     expect(consoleError.mock.calls).toEqual([
-      ['[TaskStatusControllerBase] successPredicate failed', error],
+      ['[taskStatusEnd] successPredicate failed', error],
     ])
   })
 

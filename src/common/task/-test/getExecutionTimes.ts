@@ -5,29 +5,29 @@ import { ClockMock } from 'src/common/time/clock'
 import {
   createTaskRepeated,
   type CreateTaskRepeatedResult,
-  type TaskRunOptionsRepeated,
 } from '../TaskRepeated'
-import type { TaskRepeatStrategy } from '../types'
+import type { TaskRepeatStrategy, TaskRunOptionsBase } from '../types'
 
-/** A call on the tasks of createTaskRepeated(), at its time in ms from the start of the run */
+/** What a test does with the tasks during the run */
 export type TaskCall = {
+  /** In milliseconds from the start of the run */
   time: number
   call: (tasks: CreateTaskRepeatedResult<null>) => void
 }
 
 export type GetExecutionTimesOptions = {
-  /** Options of the call of run() that starts the run */
-  runOptions?: null | TaskRunOptionsRepeated
-  /** How long each execution takes, in ms; null - it ends at once */
+  /** The options of the call of run() that starts the run */
+  runOptions?: null | TaskRunOptionsBase
+  /** How long each execution takes, in milliseconds. By default, it ends at once */
   executionDuration?: null | number
-  /** Calls that come during the run */
   calls?: null | TaskCall[]
 }
 
 /**
- * Returns the times of the executions of a repeated task by repeatStrategy, counted on a mock clock from the start of its run.
- * The executions succeed or fail in the order of isSuccessList.
- * The run ends after the last of them, or earlier when the strategy ends it
+ * Makes one run of a repeated task on a mock clock, and gives the time at which each execution starts, in milliseconds from
+ * the start of the run
+ * @param isSuccessList Tells for each execution, in their order, whether it succeeds. The last of them ends the run, if the
+ * strategy has not ended it before
  */
 export async function getExecutionTimes(
   isSuccessList: boolean[],
@@ -60,8 +60,8 @@ export async function getExecutionTimes(
   })
   await waitClockTimeMock(
     clock.time,
-    tasks.repeated.run(options?.runOptions).catch(error => {
-      // The run ends with the error of its last execution when that execution fails
+    tasks.repeated.run(options?.runOptions).catch((error: unknown) => {
+      // The error of the last execution becomes the error of the run
       if (error !== executionError) {
         throw error
       }

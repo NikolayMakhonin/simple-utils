@@ -1,51 +1,37 @@
 /**
- * Logging: disabled by default, enabled only on error (test re-runs with log: true)
+ * Compares the runs of a repeated task with a simple model of them. A random plan tells what the strategy decides at each
+ * call, and which executions fail.
  *
- * General format:
- * - Log entries: bracket-path style with [test] prefix
+ * The task and the model each give a list of events, and the two lists have to be equal. If they are not, the test runs once
+ * more with the same plan and prints each event of the task when it happens.
  *
- * Actions:
- * - DELAY - delay function called with current status, shows returned decision
- * - EXEC - task function executed, shows start/end times and result
- * - DONE - process loop completed, all timers drained
+ * Events:
+ * - strategy - a call of the strategy, with the status that it gets
+ * - execution - a call of the function of the task, with its index
+ * - run - the end of a promise of run()
  *
- * Parameters:
- * - [i] - delay call index or exec index
- * - delayMs - numeric delay value returned
- * - stop - delay requested loop stop
- * - skipRun - delay requested skip execution
- * - funcDelay - whether delay is a function (vs numeric)
- * - error - whether task function threw
- * - actualStart, actualEnd - execution timestamps relative to origin
- * - result - return value from task function
- * - lastEndTime - status.timeLastEnd relative to origin at time delay was called
- * - lastHasError - status.lastHasError at time delay was called
- * - lastFailedRuns - status.lastFailedRuns at time delay was called
- * - lastFailedReason - status.lastFailedReason at time delay was called
- * - skipRepeatAt - iteration index where skipRepeat is called (null = never)
- * - customSuccessPredicate - whether custom successPredicate is used
+ * All times are in milliseconds from the start of the test.
  *
  * Example trace:
- * [test][delay][0] lastEndTime=null lastHasError=false lastFailedRuns=null → delayMs=5 stop=false skipRun=false funcDelay=false
- * [test][exec][0] actualStart=0 actualEnd=3 result=0 error=false
- * [test][delay][1] lastEndTime=3 lastHasError=false lastFailedRuns=0 → delayMs=5 stop=false skipRun=false funcDelay=true
- * [test][exec][1] actualStart=8 actualEnd=11 result=1 error=true
- * [test][delay][2] lastEndTime=11 lastHasError=true lastFailedRuns=1 → delayMs=null stop=true skipRun=false funcDelay=false
- * [test] DONE executions=2
+ * [test] strategy at 0: starts 0, last end null, succeeded undefined, failed undefined, reason undefined
+ * [test] execution 0 from 0 to 3
+ * [test] strategy at 8: starts 1, last end 3, succeeded 1, failed 0, reason undefined
+ * [test] execution 1 from 8 to 11
+ * [test] strategy at 11: starts 2, last end 11, succeeded 0, failed 1, reason Error: execution 1 fails
+ * [test] run rejects with Error: execution 1 fails
  */
 import { describe, it } from 'vitest'
 import { createTestVariants } from '@flemist/test-variants'
-import { ClockMock } from 'src/common/time/clock'
-import {
-  type SuccessPredicateResult,
-  type TaskRepeatStrategyBefore,
-  type TaskStatusBase,
-} from './types'
-import { LogLevel } from 'src/common/debug'
 import { waitClockTimeMock } from 'src/common/async/wait/waitClockTimeMock'
+import { LogLevel } from 'src/common/debug'
 import { getRandomSeed, Random, randomInt } from 'src/common/random'
+import { ClockMock } from 'src/common/time/clock'
 import { createTaskRepeated, type ITaskRepeated } from './TaskRepeated'
-import { EMPTY_FUNC } from '../constants'
+import type {
+  SuccessPredicateResult,
+  TaskRepeatStrategyBefore,
+  TaskStatusBase,
+} from './types'
 
 export type TestVariantsArgs = {
   seed: number
@@ -55,576 +41,345 @@ export type TestVariantsArgs = {
   skipRunProbabilityPercent: number
   errorProbabilityPercent: number
   funcDelayProbabilityPercent: number
+  /** Whether a run() with immediate follows the first run() at once */
   useImmediate: boolean
   skipRepeatProbabilityPercent: number
   useCustomSuccessPredicate: boolean
 }
 
 const testVariants = createTestVariants(async (args: TestVariantsArgs) => {
-  const rnd = new Random(args.seed)
   try {
-    const context = await generateContext({
-      rnd: rnd.clone(),
-      args,
-      log: false,
-    })
-    await test({ rnd: rnd.clone(), context, args })
+    await test(args, false)
   } catch (err) {
     try {
-      const context = await generateContext({
-        rnd: rnd.clone(),
-        args,
-        log: true,
-      })
-      await test({ rnd: rnd.clone(), context, args })
+      await test(args, true)
     } catch {
-      // ignore re-run error, throw original
+      // The error of the re-run is dropped, because the original error is thrown
     }
     throw err
   }
 })
 
-type DelayCallRecord = {
-  index: number
-  statusLastEndTime: number | null
-  statusLastHasError: boolean
-  statusIsRunning: boolean
-  statusLastFailedRuns: number | null | undefined
-  statusLastFailedReason: any
-  result: TaskRepeatStrategyBefore<number>
+/** What the strategy decides at one call */
+type Iteration = {
+  delay: number
+  skipRun: boolean
+  /** Whether a delay function gives the delay */
+  isDelayFunc: boolean
 }
 
-type ExecRecord = {
-  start: number
-  end: number
-  result: number
-  threw: boolean
+type Plan = {
+  /** The strategy stops at each call after these */
+  iterations: Iteration[]
+  /** Whether each execution fails, in their order */
+  failures: boolean[]
+  /** The index of the call at which the strategy calls skipRepeat() */
+  skipRepeatIndex: null | number
 }
 
-type GeneratedDelayPlan = {
-  iterations: number
-  delays: number[]
-  skipRunIndices: Set<number>
-  funcDelayIndices: Set<number>
-  errorExecIndices: Set<number>
-  skipRepeatAtIteration: number | null
-  /**
-   * Count of the calls of the strategy that return stop: one, or two when the loop stops
-   * while a call of run() waits for an execution that starts after it,
-   * because such a call gets a new loop, which asks the strategy again
-   */
-  stopCalls: number
+function generatePlan(rnd: Random, args: TestVariantsArgs): Plan {
+  const iterationsCount = randomInt(rnd, 0, args.iterationsMax + 1)
+  const iterations: Iteration[] = []
+  for (let i = 0; i < iterationsCount; i++) {
+    iterations.push({
+      delay: randomInt(rnd, 0, args.delayTimeMax + 1),
+      skipRun: generateChoice(rnd, args.skipRunProbabilityPercent),
+      isDelayFunc: generateChoice(rnd, args.funcDelayProbabilityPercent),
+    })
+  }
+  const failures: boolean[] = []
+  for (let i = 0; i < iterationsCount; i++) {
+    if (!iterations[i].skipRun) {
+      failures.push(generateChoice(rnd, args.errorProbabilityPercent))
+    }
+  }
+  const hasSkipRepeat =
+    iterationsCount > 0 &&
+    generateChoice(rnd, args.skipRepeatProbabilityPercent)
+  return {
+    iterations,
+    failures,
+    skipRepeatIndex: hasSkipRepeat ? randomInt(rnd, 0, iterationsCount) : null,
+  }
+}
+
+/** Without a probability, it draws no random number, so that the saved plans stay the same */
+function generateChoice(rnd: Random, probabilityPercent: number): boolean {
+  return probabilityPercent > 0 && randomInt(rnd, 0, 100) < probabilityPercent
 }
 
 type TestContext = {
-  log: boolean
   clock: ClockMock
   task: ITaskRepeated<null, number>
-  timeOrigin: number
-  execRecords: ExecRecord[]
-  delayCallRecords: DelayCallRecord[]
-  plan: GeneratedDelayPlan
-  useImmediate: boolean
+  events: string[]
+  addEvent: (event: string) => void
 }
 
-type GenerateContextOptions = {
-  rnd: Random
-  args: TestVariantsArgs
-  log: boolean
-}
-
-function generateDelayPlan(options: {
-  rnd: Random
-  args: TestVariantsArgs
-}): GeneratedDelayPlan {
-  const { rnd, args } = options
-  const iterations = randomInt(rnd, 0, args.iterationsMax + 1)
-  const delays: number[] = []
-  const skipRunIndices = new Set<number>()
-  const funcDelayIndices = new Set<number>()
-
-  for (let i = 0; i < iterations; i++) {
-    delays.push(randomInt(rnd, 0, args.delayTimeMax + 1))
-    if (
-      args.skipRunProbabilityPercent > 0 &&
-      randomInt(rnd, 0, 100) < args.skipRunProbabilityPercent
-    ) {
-      skipRunIndices.add(i)
-    }
-    if (
-      args.funcDelayProbabilityPercent > 0 &&
-      randomInt(rnd, 0, 100) < args.funcDelayProbabilityPercent
-    ) {
-      funcDelayIndices.add(i)
-    }
-  }
-
-  // Determine which executions will throw
-  const execCount = iterations - skipRunIndices.size
-  const errorExecIndices = new Set<number>()
-  for (let i = 0; i < execCount; i++) {
-    if (
-      args.errorProbabilityPercent > 0 &&
-      randomInt(rnd, 0, 100) < args.errorProbabilityPercent
-    ) {
-      errorExecIndices.add(i)
-    }
-  }
-
-  let skipRepeatAtIteration: number | null = null
-  if (
-    args.skipRepeatProbabilityPercent > 0 &&
-    iterations > 0 &&
-    randomInt(rnd, 0, 100) < args.skipRepeatProbabilityPercent
-  ) {
-    skipRepeatAtIteration = randomInt(rnd, 0, iterations)
-  }
-
-  return {
-    iterations,
-    delays,
-    skipRunIndices,
-    funcDelayIndices,
-    errorExecIndices,
-    skipRepeatAtIteration,
-    stopCalls: 1,
-  }
-}
-
-async function generateContext(
-  options: GenerateContextOptions,
-): Promise<TestContext> {
-  const { rnd, args, log } = options
+function generateContext(
+  plan: Plan,
+  args: TestVariantsArgs,
+  log: boolean,
+): TestContext {
   const clock = new ClockMock()
-  const timeOrigin = clock.time.value()
-  const execRecords: ExecRecord[] = []
-  const delayCallRecords: DelayCallRecord[] = []
+  const timeStart = clock.time.value()
+  const events: string[] = []
+  let strategyCalls = 0
+  let executions = 0
 
-  const plan = generateDelayPlan({ rnd, args })
+  function addEvent(event: string): void {
+    events.push(event)
+    if (log) {
+      console.log(`[test] ${event}`)
+    }
+  }
 
-  let callCount = 0
-  let delayIndex = 0
+  function repeatStrategy(
+    status: TaskStatusBase<number>,
+  ): TaskRepeatStrategyBefore<number> {
+    const index = strategyCalls
+    strategyCalls++
+    const { timeLastEnd } = status
+    addEvent(
+      formatStrategyCall(clock.time.value() - timeStart, {
+        ...status,
+        timeLastEnd: timeLastEnd == null ? null : timeLastEnd - timeStart,
+      }),
+    )
+    if (index === plan.skipRepeatIndex) {
+      task.skipRepeat()
+    }
+    if (index >= plan.iterations.length) {
+      return { stop: true }
+    }
+    const { delay, skipRun, isDelayFunc } = plan.iterations[index]
+    return { skipRun, delay: isDelayFunc ? () => delay : delay }
+  }
 
   const { repeated: task } = createTaskRepeated<null, number>(
-    async () => {
-      const funcStart = clock.time.value() - timeOrigin
+    () => {
+      const index = executions
+      executions++
+      const start = clock.time.value() - timeStart
+      // The function takes its time without a wait
       clock.time.addValue(args.executionDuration)
-      const funcEnd = clock.time.value() - timeOrigin
-      const execIdx = callCount++
-      const shouldThrow = plan.errorExecIndices.has(execIdx)
-      execRecords.push({
-        start: funcStart,
-        end: funcEnd,
-        result: execIdx,
-        threw: shouldThrow,
-      })
-      if (log) {
-        console.log(
-          `[test][exec][${execIdx}] actualStart=${funcStart} actualEnd=${funcEnd} result=${execIdx} error=${shouldThrow}`,
-        )
+      addEvent(
+        `execution ${index} from ${start} to ${start + args.executionDuration}`,
+      )
+      if (plan.failures[index]) {
+        throw new Error(getErrorMessage(index))
       }
-      if (shouldThrow) {
-        throw new Error(`exec error ${execIdx}`)
-      }
-      return execIdx
+      return index
     },
     null,
     {
       clock,
       logLevel: LogLevel.none,
-      successPredicate: args.useCustomSuccessPredicate
-        ? (status: TaskStatusBase<number>): true | SuccessPredicateResult => {
-            if (status.timeLastEnd != null && !status.lastHasError) {
-              return { success: true }
-            }
-            return {
-              success: false,
-              reason: { customReason: true, error: status.lastError },
-            }
-          }
-        : null,
-      repeatStrategy(
-        status: TaskStatusBase<number>,
-      ): TaskRepeatStrategyBefore<number> {
-        const i = delayIndex++
-        const shouldStop = i >= plan.iterations
-
-        if (plan.skipRepeatAtIteration === i) {
-          task.skipRepeat()
-        }
-
-        const useFuncDelay = plan.funcDelayIndices.has(i)
-        const delayResult: TaskRepeatStrategyBefore<number> = shouldStop
-          ? { stop: true }
-          : {
-              delay: useFuncDelay ? () => plan.delays[i] : plan.delays[i],
-              skipRun: plan.skipRunIndices.has(i),
-            }
-
-        const record: DelayCallRecord = {
-          index: i,
-          statusLastEndTime:
-            status.timeLastEnd == null ? null : status.timeLastEnd - timeOrigin,
-          statusLastHasError: status.lastHasError,
-          statusIsRunning: status.isRunning,
-          statusLastFailedRuns: status.lastFailedRuns,
-          statusLastFailedReason: status.lastFailedReason,
-          result: delayResult,
-        }
-        delayCallRecords.push(record)
-
-        if (log) {
-          const isStop = delayResult.stop === true
-          console.log(
-            `[test][delay][${i}] lastEndTime=${record.statusLastEndTime} lastHasError=${record.statusLastHasError} lastFailedRuns=${record.statusLastFailedRuns}` +
-              ` lastFailedReason=${record.statusLastFailedReason === undefined ? 'undefined' : JSON.stringify(record.statusLastFailedReason)}` +
-              ` → delayMs=${plan.delays[i] ?? null} stop=${isStop} skipRun=${!isStop && (delayResult.skipRun ?? false)} funcDelay=${useFuncDelay}` +
-              ` skipRepeatHere=${plan.skipRepeatAtIteration === i}`,
-          )
-        }
-
-        return delayResult
-      },
+      successPredicate: args.useCustomSuccessPredicate ? isSuccess : null,
+      repeatStrategy,
     },
   )
-
-  return {
-    log,
-    clock,
-    task,
-    timeOrigin,
-    execRecords,
-    delayCallRecords,
-    plan,
-    useImmediate: args.useImmediate,
-  }
+  return { clock, task, events, addEvent }
 }
 
-type TestOptions = {
-  rnd: Random
-  context: TestContext
-  args: TestVariantsArgs
+function getErrorMessage(executionIndex: number): string {
+  return `execution ${executionIndex} fails`
 }
 
-async function test(options: TestOptions): Promise<void> {
-  const { context, args } = options
-  const { clock, task, execRecords, delayCallRecords, plan, log } = context
-  const planExpected = context.useImmediate ? planWithImmediate(plan) : plan
+/** Decides as the default does, but gives another reason */
+function isSuccess({
+  lastHasError,
+  lastError,
+}: TaskStatusBase<number>): SuccessPredicateResult {
+  return lastHasError
+    ? { reason: formatReasonCustom(String(lastError)) }
+    : { success: true }
+}
 
-  if (plan.iterations === 0) {
-    let resolved = false
-    let rejected = false
-    let result: any
-    task.run().then(
-      value => {
-        resolved = true
-        result = value
-      },
-      () => {
-        rejected = true
-      },
-    )
-    if (context.useImmediate) {
-      task.run({ immediate: true }).catch(EMPTY_FUNC)
-    }
+function formatReasonCustom(error: string): string {
+  return `custom ${error}`
+}
 
-    await waitClockTimeMock(clock.time, null, { timeout: 100 })
+type StrategyStatus = Pick<
+  TaskStatusBase,
+  | 'isRunning'
+  | 'totalStarts'
+  | 'timeLastEnd'
+  | 'lastSuccessRuns'
+  | 'lastFailedRuns'
+  | 'lastFailedReason'
+>
 
-    if (log) {
-      console.log(
-        `[test] STOP-IMMEDIATELY resolved=${resolved} rejected=${rejected} result=${result}`,
-      )
-    }
-
-    checkDelayCallCount(delayCallRecords, planExpected)
-    if (execRecords.length !== 0) {
-      throw new Error(
-        `stop-immediately: expected 0 executions, actual ${execRecords.length}`,
-      )
-    }
-    if (!rejected) {
-      throw new Error(
-        `stop-immediately: run() should reject (stopped before first execution), but resolved=${resolved} rejected=${rejected}`,
-      )
-    }
-    return
-  }
-
-  const runPromise = task.run().catch(EMPTY_FUNC)
-  if (context.useImmediate) {
-    // The loop executes iteration 0, waits after it, or has just ended at it by its skipRepeat
-    task.run({ immediate: true }).catch(EMPTY_FUNC)
-  }
-
-  const maxTime =
-    (plan.iterations + 1) * (args.executionDuration + args.delayTimeMax + 10)
-  await waitClockTimeMock(clock.time, null, {
-    timeout: maxTime,
-  })
-  await runPromise
-
-  if (log) {
-    console.log(`[test] DONE executions=${execRecords.length}`)
-  }
-
-  if (planExpected.skipRepeatAtIteration != null) {
-    checkSkipRepeat(delayCallRecords, execRecords, planExpected)
-  } else {
-    checkDelayCallCount(delayCallRecords, planExpected)
-    checkExecCount(execRecords, planExpected)
-  }
-  checkDelayCalledWhenIdle(delayCallRecords)
-  checkDelayReceivesCorrectStatus(
-    delayCallRecords,
-    execRecords,
-    planExpected,
-    args,
+function formatStrategyCall(
+  time: number,
+  {
+    isRunning,
+    totalStarts,
+    timeLastEnd,
+    lastSuccessRuns,
+    lastFailedRuns,
+    lastFailedReason,
+  }: StrategyStatus,
+): string {
+  return (
+    `strategy at ${time}:${isRunning ? ' running,' : ''} starts ${totalStarts}, last end ${timeLastEnd}` +
+    `, succeeded ${lastSuccessRuns}, failed ${lastFailedRuns}, reason ${String(lastFailedReason)}`
   )
-  if (planExpected.skipRepeatAtIteration == null) {
-    checkExecTiming(execRecords, planExpected, args)
-  }
 }
 
-/**
- * Returns the plan by which the loop runs when a call of run() with immediate follows its first call of run(),
- * while the loop executes iteration 0, waits after it, or has just ended at it.
- * The call ends the wait before the next execution: the wait in progress,
- * or else the first wait that begins after the call before an execution.
- * As every call of run(), it cancels a skipRepeat that the strategy requested before it.
- * The call waits for an execution that starts after it,
- * and a loop that ends before such an execution starts a new loop, which asks the strategy again
- */
-function planWithImmediate(plan: GeneratedDelayPlan): GeneratedDelayPlan {
-  if (plan.iterations === 0) {
-    // The loop has stopped before the call, and the new loop that the call gets stops too
-    return { ...plan, stopCalls: plan.stopCalls + 1 }
+async function test(args: TestVariantsArgs, log: boolean): Promise<void> {
+  const plan = generatePlan(new Random(args.seed), args)
+  const { clock, task, events, addEvent } = generateContext(plan, args, log)
+
+  function onResult(result: number): void {
+    addEvent(`run resolves with ${result}`)
   }
-  const delays = plan.delays.slice()
-  // The wait of iteration 0 ends at once, or never begins when the skipRepeat of iteration 0 has ended the loop
-  delays[0] = 0
-  if (plan.skipRunIndices.has(0) && plan.skipRepeatAtIteration === 0) {
-    // The call gets a new loop from iteration 1, in which the first wait before an execution ends at once
-    if (plan.skipRunIndices.has(1)) {
-      delays[1] = 0
-    }
-    return { ...plan, delays, skipRepeatAtIteration: null }
+  function onError(error: unknown): void {
+    addEvent(`run rejects with ${String(error)}`)
   }
-  const skipRepeatAtIteration =
-    plan.skipRepeatAtIteration === 0 ? null : plan.skipRepeatAtIteration
-  for (let i = 1; i < plan.iterations; i++) {
-    if (!plan.skipRunIndices.has(i)) {
-      // The execution that the call waits for
-      return { ...plan, delays, skipRepeatAtIteration }
-    }
-    if (skipRepeatAtIteration === i) {
-      // The loop ends before the wait of this iteration, and the call gets a new loop from the next iteration
-      delays[i] = 0
-      return { ...plan, delays, skipRepeatAtIteration: null }
-    }
+  const runs = [task.run().then(onResult, onError)]
+  if (args.useImmediate) {
+    runs.push(task.run({ immediate: true }).then(onResult, onError))
   }
-  // The loop stops before the execution that the call waits for, and the new loop that the call gets stops too
-  return {
-    ...plan,
-    delays,
-    skipRepeatAtIteration,
-    stopCalls: plan.stopCalls + 1,
-  }
+  await waitClockTimeMock(clock.time, Promise.all(runs))
+
+  checkEvents(events, new RunModel(plan, args).getEvents())
 }
 
-function checkDelayCallCount(
-  delayCallRecords: DelayCallRecord[],
-  plan: GeneratedDelayPlan,
-): void {
-  const expectedDelayCalls = plan.iterations + plan.stopCalls
-  if (delayCallRecords.length !== expectedDelayCalls) {
+function checkEvents(actual: string[], expected: string[]): void {
+  const actualText = actual.join('\n')
+  const expectedText = expected.join('\n')
+  if (actualText !== expectedText) {
     throw new Error(
-      `delay call count: expected ${expectedDelayCalls}, actual ${delayCallRecords.length}`,
-    )
-  }
-  for (let i = plan.iterations; i < expectedDelayCalls; i++) {
-    if (!delayCallRecords[i].result.stop) {
-      throw new Error(`delay[${i}] should have stop: true`)
-    }
-  }
-}
-
-function checkExecCount(
-  execRecords: ExecRecord[],
-  plan: GeneratedDelayPlan,
-): void {
-  const expectedExecCount = plan.iterations - plan.skipRunIndices.size
-  if (execRecords.length !== expectedExecCount) {
-    throw new Error(
-      `execution count: expected ${expectedExecCount}, actual ${execRecords.length}`,
+      `the events differ\nactual:\n${actualText}\nexpected:\n${expectedText}\n`,
     )
   }
 }
 
-function checkDelayCalledWhenIdle(delayCallRecords: DelayCallRecord[]): void {
-  for (let i = 0; i < delayCallRecords.length; i++) {
-    if (delayCallRecords[i].statusIsRunning) {
-      throw new Error(`delay[${i}] statusIsRunning should be false`)
-    }
+/** The model of a run: the same steps in a loop, without promises and timers */
+class RunModel {
+  readonly #plan: Plan
+  readonly #args: TestVariantsArgs
+  readonly #events: string[] = []
+  #time = 0
+  #status: StrategyStatus = {
+    isRunning: false,
+    totalStarts: 0,
+    timeLastEnd: null,
+    lastFailedReason: undefined,
   }
-}
+  #runEnd =
+    'run rejects with AbortError: [TaskRepeated] stopped before the first execution'
+  // Whether the run() with immediate still waits for an execution
+  #isRunRequested = false
+  #isRepeatSkipped = false
+  // How many executions had started at the run() with immediate, as long as this call has not removed a wait
+  #totalStartsAtImmediate: null | number = null
 
-function checkSkipRepeat(
-  delayCallRecords: DelayCallRecord[],
-  execRecords: ExecRecord[],
-  plan: GeneratedDelayPlan,
-): void {
-  const skipAt = plan.skipRepeatAtIteration!
-
-  // skipRepeat is called inside delay function at iteration skipAt.
-  // The delay function still returns its result, but after exec (if !skipRun),
-  // the #skipRepeat check breaks the loop.
-  // So delay calls: 0..skipAt inclusive.
-  // Execs: iterations 0..skipAt that don't have skipRun,
-  // BUT iteration skipAt's exec still runs (skipRepeat is checked AFTER exec).
-  const expectedDelayCalls = skipAt + 1
-  if (delayCallRecords.length !== expectedDelayCalls) {
-    throw new Error(
-      `skipRepeat: delay call count: expected ${expectedDelayCalls}, actual ${delayCallRecords.length}`,
-    )
+  constructor(plan: Plan, args: TestVariantsArgs) {
+    this.#plan = plan
+    this.#args = args
   }
 
-  let expectedExecCount = 0
-  for (let i = 0; i <= skipAt; i++) {
-    if (!plan.skipRunIndices.has(i)) {
-      expectedExecCount++
-    }
-  }
-  if (execRecords.length !== expectedExecCount) {
-    throw new Error(
-      `skipRepeat: exec count: expected ${expectedExecCount}, actual ${execRecords.length}`,
-    )
-  }
-}
-
-function checkDelayReceivesCorrectStatus(
-  delayCallRecords: DelayCallRecord[],
-  execRecords: ExecRecord[],
-  plan: GeneratedDelayPlan,
-  args: TestVariantsArgs,
-): void {
-  let expectedLastEndTime: number | null = null
-  let expectedLastHasError = false
-  let expectedLastFailedRuns: number | null | undefined = undefined
-  let expectedLastFailedReason: any = undefined
-  let execIdx = 0
-
-  for (let i = 0; i < delayCallRecords.length; i++) {
-    const record = delayCallRecords[i]
-
-    if (record.statusLastEndTime !== expectedLastEndTime) {
-      throw new Error(
-        `delay[${i}] statusLastEndTime: expected ${expectedLastEndTime}, actual ${record.statusLastEndTime}`,
-      )
-    }
-    if (record.statusLastHasError !== expectedLastHasError) {
-      throw new Error(
-        `delay[${i}] statusLastHasError: expected ${expectedLastHasError}, actual ${record.statusLastHasError}`,
-      )
-    }
-    if (expectedLastFailedRuns == null) {
-      if (record.statusLastFailedRuns != null) {
-        throw new Error(
-          `delay[${i}] statusLastFailedRuns: expected null/undefined, actual ${record.statusLastFailedRuns}`,
-        )
+  getEvents(): string[] {
+    for (let i = 0; ; i++) {
+      const { delay, skipRun, isStop, isWaitEnded } = this.#askStrategy(i)
+      if (!skipRun) {
+        this.#execute()
       }
+      if (i === 0 && this.#args.useImmediate) {
+        this.#runImmediate()
+      }
+      const isEnded = isStop || this.#isRepeatSkipped
+      if (isEnded && !this.#isRunRequested) {
+        return [...this.#events, ...this.#getRunEnds()]
+      }
+      if (isEnded) {
+        // The run() with immediate gets the next decision of the strategy at once, but no other one after it
+        this.#isRunRequested = false
+      } else if (!isWaitEnded) {
+        this.#wait(delay)
+      }
+    }
+  }
+
+  #askStrategy(index: number) {
+    this.#events.push(formatStrategyCall(this.#time, this.#status))
+    const { iterations, skipRepeatIndex } = this.#plan
+    if (index === skipRepeatIndex) {
+      this.#isRepeatSkipped = true
+    }
+    const isStop = index >= iterations.length
+    const { delay, skipRun } = isStop
+      ? { delay: 0, skipRun: true }
+      : iterations[index]
+    // Without an execution, skipRepeat() ends the wait before the run() with immediate can come
+    return {
+      delay,
+      skipRun,
+      isStop,
+      isWaitEnded: skipRun && this.#isRepeatSkipped,
+    }
+  }
+
+  #execute(): void {
+    this.#isRunRequested = false
+    const index = this.#status.totalStarts
+    const start = this.#time
+    this.#time += this.#args.executionDuration
+    this.#events.push(`execution ${index} from ${start} to ${this.#time}`)
+    if (this.#plan.failures[index]) {
+      this.#fail(`Error: ${getErrorMessage(index)}`)
     } else {
-      if (record.statusLastFailedRuns !== expectedLastFailedRuns) {
-        throw new Error(
-          `delay[${i}] statusLastFailedRuns: expected ${expectedLastFailedRuns}, actual ${record.statusLastFailedRuns}`,
-        )
-      }
-    }
-
-    if (expectedLastFailedReason === undefined) {
-      if (record.statusLastFailedReason !== undefined) {
-        throw new Error(
-          `delay[${i}] statusLastFailedReason: expected undefined, actual ${JSON.stringify(record.statusLastFailedReason)}`,
-        )
-      }
-    } else if (args.useCustomSuccessPredicate) {
-      if (
-        record.statusLastFailedReason == null ||
-        record.statusLastFailedReason.customReason !== true ||
-        record.statusLastFailedReason.error?.message !==
-          expectedLastFailedReason.message
-      ) {
-        throw new Error(
-          `delay[${i}] statusLastFailedReason: expected custom reason with error message "${expectedLastFailedReason?.message}", actual ${JSON.stringify(record.statusLastFailedReason)}`,
-        )
-      }
-    } else {
-      if (
-        record.statusLastFailedReason == null ||
-        record.statusLastFailedReason.message !==
-          expectedLastFailedReason.message
-      ) {
-        throw new Error(
-          `delay[${i}] statusLastFailedReason: expected message "${expectedLastFailedReason?.message}", actual "${record.statusLastFailedReason?.message}"`,
-        )
-      }
-    }
-
-    if (i < plan.iterations) {
-      if (!plan.skipRunIndices.has(i)) {
-        const exec = execRecords[execIdx]
-        expectedLastEndTime = exec.end
-        expectedLastHasError = exec.threw
-
-        if (exec.threw) {
-          expectedLastFailedRuns = (expectedLastFailedRuns ?? 0) + 1
-          expectedLastFailedReason = new Error(`exec error ${execIdx}`)
-        } else {
-          expectedLastFailedRuns = 0
-          expectedLastFailedReason = undefined
-        }
-
-        execIdx++
-      }
+      this.#succeed(index)
     }
   }
-}
 
-function checkExecTiming(
-  execRecords: ExecRecord[],
-  plan: GeneratedDelayPlan,
-  args: TestVariantsArgs,
-): void {
-  let execIdx = 0
-  let prevExecEnd: number | null = null
-  let accumulatedDelay = 0
-
-  for (let i = 0; i < plan.iterations; i++) {
-    if (plan.skipRunIndices.has(i)) {
-      accumulatedDelay += plan.delays[i]
-      continue
+  #succeed(result: number): void {
+    this.#runEnd = `run resolves with ${result}`
+    this.#status = {
+      isRunning: false,
+      totalStarts: this.#status.totalStarts + 1,
+      timeLastEnd: this.#time,
+      lastSuccessRuns: (this.#status.lastSuccessRuns ?? 0) + 1,
+      lastFailedRuns: 0,
+      lastFailedReason: undefined,
     }
+  }
 
-    const exec = execRecords[execIdx]
-
-    const expectedStart =
-      prevExecEnd != null ? prevExecEnd + accumulatedDelay : accumulatedDelay
-    if (exec.start !== expectedStart) {
-      throw new Error(
-        `exec[${execIdx}] start: expected ${expectedStart}, actual ${exec.start}` +
-          `; prevEnd=${prevExecEnd} accumulatedDelay=${accumulatedDelay}`,
-      )
+  #fail(error: string): void {
+    this.#runEnd = `run rejects with ${error}`
+    this.#status = {
+      isRunning: false,
+      totalStarts: this.#status.totalStarts + 1,
+      timeLastEnd: this.#time,
+      lastSuccessRuns: 0,
+      lastFailedRuns: (this.#status.lastFailedRuns ?? 0) + 1,
+      lastFailedReason: this.#args.useCustomSuccessPredicate
+        ? formatReasonCustom(error)
+        : error,
     }
+  }
 
-    const expectedEnd = exec.start + args.executionDuration
-    if (exec.end !== expectedEnd) {
-      throw new Error(
-        `exec[${execIdx}] end: expected ${expectedEnd}, actual ${exec.end}`,
-      )
+  /** The run() with immediate, which comes right after the first decision of the strategy */
+  #runImmediate(): void {
+    this.#isRunRequested = true
+    this.#isRepeatSkipped = false
+    this.#totalStartsAtImmediate = this.#status.totalStarts
+  }
+
+  #wait(delay: number): void {
+    if (this.#totalStartsAtImmediate === this.#status.totalStarts) {
+      this.#totalStartsAtImmediate = null
+    } else {
+      this.#time += delay
     }
+  }
 
-    prevExecEnd = exec.end
-    accumulatedDelay = plan.delays[i]
-    execIdx++
+  /** All calls of run() end alike */
+  #getRunEnds(): string[] {
+    return this.#args.useImmediate
+      ? [this.#runEnd, this.#runEnd]
+      : [this.#runEnd]
   }
 }
 

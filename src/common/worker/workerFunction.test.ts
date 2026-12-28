@@ -358,6 +358,37 @@ describe('workerFunction', { timeout: 60 * 1000 }, () => {
     expect(abortSignal.subscriptionCount).toBe(0)
   })
 
+  it('a call whose input cannot be cloned ends with the error of the send and frees its worker', async () => {
+    const poolSingle = createWorkerConnectPool({
+      createWorker: createTestWorker,
+      maxCount: 1,
+    })
+    try {
+      const abortSignal = new AbortSignalMock()
+      const callFailed = createWorkerFunctionClient<() => void, null>({
+        connect: poolSingle.connect,
+        connectionName: 'busy',
+      })({ data: { data: () => {} }, abortSignal })
+      const error = { name: 'DataCloneError' }
+      await expect(callFailed.start()).rejects.toMatchObject(error)
+      await expect(callFailed.end()).rejects.toMatchObject(error)
+      expect(abortSignal.subscriptionCount).toBe(0)
+
+      // The pool ends the worker of a cancelled call exclusively when no other call holds that worker.
+      // Otherwise busy runs to its end, and the cancelled call gives its output
+      const abortController = new AbortControllerFast()
+      const callCancelled = await startBusy(
+        createBusy(poolSingle.connect),
+        BUSY_HOLD_TIME,
+        abortController.signal,
+      )
+      abortController.abort()
+      await expect(callCancelled.end()).rejects.toThrow(AbortError)
+    } finally {
+      await poolSingle.terminate()
+    }
+  })
+
   it('a fatal error of the worker, also a rejection that nothing handles, reaches the client once, with the place where its error was created', async () => {
     async function test(connectionName: string) {
       const errors = await sendInputsDirect(connectionName, [null])
