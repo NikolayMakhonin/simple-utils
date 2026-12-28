@@ -131,12 +131,21 @@ const unhandledRejection = createWorkerFunctionServer<null, null>({
   },
 })
 
+/**
+ * Ends its thread at once, so that no message tells the client of the end,
+ * as when a thread runs out of memory. Works exclusively in Node.js
+ */
+const exit = createWorkerFunctionServer<null, null>({
+  func: () => process.exit(1),
+})
+
 workerServerRegister({
   sum,
   busy,
   fatal,
   listenerThrows,
   unhandledRejection,
+  exit,
 })
 
 workerServerStart()

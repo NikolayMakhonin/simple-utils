@@ -5,10 +5,14 @@ import {
 } from '@flemist/abort-controller-fast'
 import { WorkerClient } from './WorkerClient'
 import { WorkerServer } from './WorkerServer'
+import { serializeError } from './helpers'
 import {
   WorkerClientResponseType,
   WorkerClientStatus,
+  WorkerError,
+  WorkerErrorType,
   WorkerServerRequestType,
+  WorkerServerResponseType,
 } from './types'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
 import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
@@ -132,6 +136,32 @@ describe('WorkerClient', () => {
         status: WorkerClientStatus.closed,
       },
     ])
+  })
+
+  it('a fatal error of the worker reaches the connector before the listeners', async () => {
+    const { client, getServer, getAbortCount } = createClient()
+    await client.connect()
+    const abortCounts: number[] = []
+    const errorsReceived = new ManualPromise()
+    client.subscribe(event => {
+      if (event.type === WorkerClientResponseType.error) {
+        abortCounts.push(getAbortCount())
+        if (abortCounts.length === 2) {
+          errorsReceived.resolve()
+        }
+      }
+    })
+    for (const error of [
+      new Error('[test] error of a function'),
+      new WorkerError(WorkerErrorType.fatalError, '[test] error of the worker'),
+    ]) {
+      getServer().emit({
+        type: WorkerServerResponseType.error,
+        error: serializeError(error),
+      })
+    }
+    await errorsReceived.promise
+    expect(abortCounts).toEqual([0, 1])
   })
 
   it('a cancel right after connect reaches the connector', async () => {

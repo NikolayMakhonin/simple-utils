@@ -136,12 +136,19 @@ export class WorkerClient<RequestData, ResponseData> implements IWorkerClient<
         case WorkerServerResponseType.close:
           this.status = WorkerClientStatus.closed
           break
-        case WorkerServerResponseType.error:
-          this.#events.emit({
-            type: WorkerClientResponseType.error,
-            error: deserializeError(data.error),
-          })
+        case WorkerServerResponseType.error: {
+          const error = deserializeError(data.error)
+          // A listener can close the connection at the error, which releases the worker.
+          // So the connector learns first that the worker is lost
+          if (
+            error instanceof WorkerError &&
+            error.type === WorkerErrorType.fatalError
+          ) {
+            this.#connection?.abort()
+          }
+          this.#events.emit({ type: WorkerClientResponseType.error, error })
           break
+        }
         case WorkerServerResponseType.data:
           this.#events.emit({
             type: WorkerClientResponseType.data,
@@ -170,6 +177,10 @@ export class WorkerClient<RequestData, ResponseData> implements IWorkerClient<
     }
 
     const onClose = () => {
+      // A server announces the close before it closes its port, and the announcement
+      // releases the connection. So a connection still held here has lost its worker,
+      // such as a thread that ran out of memory
+      this.#connection?.abort()
       this.status = WorkerClientStatus.closed
     }
 

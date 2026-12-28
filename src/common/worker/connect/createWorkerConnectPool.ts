@@ -24,43 +24,48 @@ export type WorkerConnectPoolOptions = {
 export type WorkerConnectPool = {
   connect: WorkerConnect
   /**
-   * Ends every worker of the pool and the connections that they hold.
+   * Ends every worker of the pool and every connection, also those that wait for a worker.
    * A later connection starts a new worker
    */
   terminate(): Promise<void>
 }
 
-/** A worker of the pool with the connections that it holds open */
 type PoolWorker = {
   /** The index that createWorker got for this worker */
   readonly index: number
-  readonly worker: PromiseLikeOrValue<IWorker>
-  connections: Set<PoolConnection>
-  /** The count of the connections whose operation is cancelled */
-  abortedCount: number
+  readonly worker: Promise<IWorker>
+  /** The connection that the worker serves. Null while the worker is free */
+  connection: PoolConnection | null
 }
 
-/** A connection that a worker of the pool holds open */
 type PoolConnection = {
-  /** Tells the connection that the pool ended its worker, with the error that ended it */
+  readonly connectionName: string
+  readonly messagePort: IMessagePort
+  /**
+   * Tells the connection that the pool ended it,
+   * with the error of its worker when an error ended the worker
+   */
   readonly onTerminate: (error?: unknown) => void
-  isAborted: boolean
 }
 
 /**
- * Connects to up to maxCount workers, so that connections that follow one
- * another go to one worker, and connections open at the same time go to
- * different workers. A connection goes to a worker without unreleased
- * connections; a worker is created exclusively when every worker has one,
- * and with maxCount such workers the connection goes to the one with
- * the fewest. A worker busy with a synchronous task queues the connections
- * that reach it until the task ends. A worker whose open connections are all
- * cancelled is ended at once, which stops their operations and frees its memory,
- * and the next connections go to the other workers or to a new one.
- * A worker that reports an error is ended at once too, so that its connections end
- * with its error instead of waiting for a worker that is dead or broken.
- * The connections of a worker that fails to start end with the error of its start,
- * and the next connection starts another worker
+ * Like a thread pool, but for connections: up to maxCount workers serve
+ * one connection each at a time. The other connections wait in a queue,
+ * in the order in which they came, until a worker is free.
+ * Connections that follow one another go to one worker,
+ * and the pool creates another worker exclusively when none is free.
+ *
+ * A connection keeps its worker until its release. So code that holds a connection
+ * must not wait for another connection of the same pool. If every worker is held so,
+ * none of them ever becomes free, and the code waits forever.
+ *
+ * The cancel of a connection ends its worker at once, which stops the operation
+ * and frees its memory. A connection that is cancelled in the queue leaves it.
+ * A worker that reports an error is ended too, and its connection ends
+ * with this error instead of waiting for a worker that is dead or broken.
+ * A connection whose worker fails to start ends with the error of the start.
+ * After the end of a worker, the next connections go to the other workers
+ * or to a new one
  */
 export function createWorkerConnectPool(
   options: WorkerConnectPoolOptions,
@@ -71,78 +76,111 @@ export function createWorkerConnectPool(
     )
   }
   const workers: PoolWorker[] = []
+  /** The connections that wait for a worker, in the order in which they came */
+  const queue = new Set<PoolConnection>()
 
-  function getWorker(): PoolWorker {
+  /**
+   * Gives the first connection of the queue to a free worker,
+   * or to a new one while the pool has fewer than maxCount
+   */
+  function connectNext(): void {
+    const connection = queue.values().next().value
+    if (connection == null) {
+      return
+    }
+    const poolWorker =
+      findWorker(null) ??
+      (workers.length < options.maxCount ? createPoolWorker() : null)
+    if (poolWorker == null) {
+      return
+    }
+    queue.delete(connection)
+    poolWorker.connection = connection
+    void sendConnectRequest(poolWorker.worker, connection)
+  }
+
+  /** Finds the worker that serves the connection, or for null a free worker */
+  function findWorker(connection: PoolConnection | null): PoolWorker | null {
     for (let i = 0, len = workers.length; i < len; i++) {
-      if (workers[i].connections.size === 0) {
+      if (workers[i].connection === connection) {
         return workers[i]
       }
     }
-    if (workers.length < options.maxCount) {
-      // The workers stay sorted by index, so the first position whose worker
-      // has another index is the index that an ended worker left free
-      let index = 0
-      while (index < workers.length && workers[index].index === index) {
-        index++
-      }
-      const poolWorker: PoolWorker = {
-        index,
-        worker: options.createWorker(index),
-        connections: new Set(),
-        abortedCount: 0,
-      }
-      workers.splice(index, 0, poolWorker)
-      Promise.resolve(poolWorker.worker).then(
-        worker => {
-          // An error of a worker is a failure that must never happen.
-          // After it the worker is dead, as after a failed load of its script,
-          // or in a state that nothing can trust.
-          // So the pool ends it at once, and its calls fail with its error
-          // instead of waiting for it
-          function onError(error: Error) {
-            worker.off('error', onError)
-            removeWorker(poolWorker)
-            void terminateWorker(poolWorker, error)
-          }
-          worker.on('error', onError)
-        },
-        () => {
-          // A worker that failed to start serves no connection, so it leaves the pool,
-          // and the next connection starts another one.
-          // Its connections get the error from sendConnectRequest
-          removeWorker(poolWorker)
-        },
-      )
-      return poolWorker
+    return null
+  }
+
+  function createPoolWorker(): PoolWorker {
+    // The workers stay sorted by index, so the first position whose worker
+    // has another index is the index that an ended worker left free
+    let index = 0
+    while (index < workers.length && workers[index].index === index) {
+      index++
     }
-    let leastBusy = workers[0]
-    for (let i = 1, len = workers.length; i < len; i++) {
-      if (workers[i].connections.size < leastBusy.connections.size) {
-        leastBusy = workers[i]
-      }
+    const poolWorker: PoolWorker = {
+      index,
+      worker: createWorker(index),
+      connection: null,
     }
-    return leastBusy
+    workers.splice(index, 0, poolWorker)
+    poolWorker.worker.then(
+      worker => {
+        // An error of a worker is a failure that must never happen.
+        // After it the worker is dead, as after a failed load of its script,
+        // or in a state that nothing can trust.
+        // So the pool ends it at once, and its call fails with its error
+        // instead of waiting for it
+        function onError(error: Error) {
+          worker.off('error', onError)
+          endWorker(poolWorker, error)
+        }
+        worker.on('error', onError)
+      },
+      () => {
+        // A worker that failed to start serves no connection, so it leaves the pool.
+        // Its connection gets the error from sendConnectRequest
+        removeWorker(poolWorker)
+        connectNext()
+      },
+    )
+    return poolWorker
   }
 
   /**
-   * Ends the worker once every connection that it holds is cancelled,
-   * so that operations that do not stop at the cancel, such as synchronous ones,
-   * stop with the worker
+   * Turns an error that createWorker throws into a rejection, which reaches
+   * the connection that the worker is for. Thrown on, it would reach the code that
+   * has made room for this worker, such as the release of another connection
    */
-  function terminateIfAllAborted(poolWorker: PoolWorker): void {
-    const count = poolWorker.connections.size
-    if (count === 0 || poolWorker.abortedCount < count) {
-      return
-    }
+  async function createWorker(index: number): Promise<IWorker> {
+    return options.createWorker(index)
+  }
+
+  /**
+   * Ends the worker with the connection that it serves,
+   * and gives its place to the next connection
+   */
+  function endWorker(poolWorker: PoolWorker, error?: unknown): void {
     removeWorker(poolWorker)
-    void terminateWorker(poolWorker)
+    void terminateWorker(poolWorker, error)
+    connectNext()
+  }
+
+  /**
+   * Ends a connection that still waits for a worker, because no worker can close it.
+   * A connection that neither waits nor has a worker ended with its worker
+   */
+  function endQueued(connection: PoolConnection): void {
+    if (queue.delete(connection)) {
+      // A connector must not call onTerminate inside release and abort
+      queueMicrotask(() => {
+        connection.onTerminate()
+      })
+    }
   }
 
   /**
    * Takes the worker out of the pool, so that no new connection goes to it.
    * Does nothing for a worker that has left the pool already, because one
-   * that failed to start can still be ended by the pool, and one that the pool
-   * ended can still fail to start
+   * that the pool ended can still fail to start or report an error
    */
   function removeWorker(poolWorker: PoolWorker): void {
     const index = workers.indexOf(poolWorker)
@@ -157,31 +195,36 @@ export function createWorkerConnectPool(
       messagePort: IMessagePort,
       onTerminate: (error?: unknown) => void,
     ) {
-      const poolWorker = getWorker()
-      const connection: PoolConnection = { onTerminate, isAborted: false }
-      poolWorker.connections.add(connection)
-      void sendConnectRequest(poolWorker.worker, connectionName, messagePort)
+      const connection: PoolConnection = {
+        connectionName,
+        messagePort,
+        onTerminate,
+      }
+      queue.add(connection)
+      connectNext()
       return {
         release() {
-          // The pool has already ended the worker and told the connection
-          if (!poolWorker.connections.delete(connection)) {
-            return
-          }
-          // A release ends no worker: the cancelled connections that remain
-          // wait behind it and never start, or run asynchronously and see the cancel
-          if (connection.isAborted) {
-            poolWorker.abortedCount--
+          const poolWorker = findWorker(connection)
+          if (poolWorker) {
+            poolWorker.connection = null
+            connectNext()
+          } else {
+            endQueued(connection)
           }
         },
         abort() {
-          connection.isAborted = true
-          poolWorker.abortedCount++
-          terminateIfAllAborted(poolWorker)
+          const poolWorker = findWorker(connection)
+          if (poolWorker) {
+            endWorker(poolWorker)
+          } else {
+            endQueued(connection)
+          }
         },
       }
     },
 
     async terminate() {
+      queue.forEach(endQueued)
       const promise = Promise.all(
         workers.map(poolWorker => terminateWorker(poolWorker)),
       )
@@ -196,9 +239,8 @@ export function createWorkerConnectPool(
  * or refuses the connection with the error that stopped the creation of the worker
  */
 async function sendConnectRequest(
-  workerPromise: PromiseLikeOrValue<IWorker>,
-  connectionName: string,
-  messagePort: IMessagePort,
+  workerPromise: Promise<IWorker>,
+  { connectionName, messagePort }: PoolConnection,
 ): Promise<void> {
   let worker: IWorker
   try {
@@ -218,19 +260,16 @@ async function sendConnectRequest(
 }
 
 /**
- * Ends the worker, then tells each of its connections that the worker ended,
- * because the worker can no longer close them.
- * Each connection gets the error that ended the worker, when there is one.
- * The connections learn of it after the call that ended the worker returns,
- * because a client can cancel inside the handling of an event of its connection.
- * The connections leave the worker first, so that their releases find nothing to count
+ * Ends the worker, then tells its connection that the worker ended,
+ * because the worker can no longer close it.
+ * The connection gets the error that ended the worker, when there is one.
+ * It learns of the end after the call that ended the worker returns,
+ * because a client can cancel inside the handling of an event of its connection
  */
 async function terminateWorker(
   poolWorker: PoolWorker,
   error?: unknown,
 ): Promise<void> {
-  const connections = poolWorker.connections
-  poolWorker.connections = new Set()
   try {
     let worker: IWorker
     try {
@@ -241,8 +280,6 @@ async function terminateWorker(
     }
     await worker.terminate()
   } finally {
-    connections.forEach(connection => {
-      connection.onTerminate(error)
-    })
+    poolWorker.connection?.onTerminate(error)
   }
 }

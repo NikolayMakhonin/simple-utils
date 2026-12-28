@@ -232,8 +232,9 @@ export type WorkerServerResponse<Data> =
 
 /**
  * Opens a connection to a worker through the port. When the connector ends the worker
- * of an open connection, it calls onTerminate, because the worker can no longer close
- * the connection. It passes the error of the worker when an error ended it,
+ * of a connection, or drops a connection that has no worker yet, it calls onTerminate,
+ * because no worker can close the connection then.
+ * It passes the error of the worker when an error ended it,
  * so that the operation of the connection ends with the cause of the failure.
  * It must not call onTerminate inside connect, abort, or release, because the caller
  * can call them inside the handling of an event of the connection, and onTerminate
@@ -253,9 +254,10 @@ export type WorkerConnection = {
    */
   release(): void
   /**
-   * Tells the connector once, before the release, that the operation of the connection
-   * is cancelled while the worker may still run it, so that the connector can end
-   * the worker instead of waiting for the end of the operation
+   * Tells the connector, before the release, that the worker must serve no other
+   * connection: it may still run the cancelled operation of this one, or it has failed.
+   * So the connector can end the worker instead of waiting for the end of the operation.
+   * A repeated call changes nothing
    */
   abort(): void
 }

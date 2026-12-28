@@ -23,6 +23,7 @@ import { createWorkerWeb } from './create/createWorkerWeb'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
 import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
 import {
+  type IWorker,
   WorkerClientRequestType,
   WorkerClientResponseType,
   WorkerClientStatus,
@@ -42,7 +43,7 @@ import {
 const STEP_TIME = 100
 const TOTAL_STEPS = 10
 const WORKER_COUNT = 3
-const TASKS_PER_WORKER = 3
+const TASKS_PER_WORKER = 2
 // Long enough for a test to call the worker again while busy holds it
 const BUSY_HOLD_TIME = 1000
 
@@ -92,43 +93,42 @@ async function startBusy(
 type WorkerFunctionTestBusyClient = ReturnType<typeof createBusy>
 
 /**
- * Sends the inputs to the worker function of connectionName in a new test worker
+ * Sends the inputs to the function of connectionName in the worker
  * through createConnectDirect, and gives the errors that the client got
  * until the connection closed
  */
-async function sendInputsDirect(connectionName: string, inputs: unknown[]) {
-  const worker = await createTestWorker()
-  try {
-    const client = new WorkerClient<
-      WorkerFunctionRequest<unknown, never>,
-      WorkerFunctionResponse<unknown, never>
-    >({ connectionName, connect: createConnectDirect(worker) })
-    const errors: unknown[] = []
-    const closed = new ManualPromise()
-    client.subscribe(event => {
-      if (event.type === WorkerClientResponseType.error) {
-        errors.push(event.error)
-      } else if (
-        event.type === WorkerClientResponseType.status &&
-        event.status === WorkerClientStatus.closed
-      ) {
-        closed.resolve()
-      }
-    })
-    await client.connect()
-    for (let i = 0; i < inputs.length; i++) {
-      client.emit({
-        type: WorkerClientRequestType.data,
-        data: {
-          data: { type: WorkerFunctionRequestType.input, data: inputs[i] },
-        },
-      })
+async function sendInputsDirect(
+  worker: IWorker,
+  connectionName: string,
+  inputs: unknown[],
+) {
+  const client = new WorkerClient<
+    WorkerFunctionRequest<unknown, never>,
+    WorkerFunctionResponse<unknown, never>
+  >({ connectionName, connect: createConnectDirect(worker) })
+  const errors: unknown[] = []
+  const closed = new ManualPromise()
+  client.subscribe(event => {
+    if (event.type === WorkerClientResponseType.error) {
+      errors.push(event.error)
+    } else if (
+      event.type === WorkerClientResponseType.status &&
+      event.status === WorkerClientStatus.closed
+    ) {
+      closed.resolve()
     }
-    await closed.promise
-    return errors
-  } finally {
-    await worker.terminate()
+  })
+  await client.connect()
+  for (let i = 0; i < inputs.length; i++) {
+    client.emit({
+      type: WorkerClientRequestType.data,
+      data: {
+        data: { type: WorkerFunctionRequestType.input, data: inputs[i] },
+      },
+    })
   }
+  await closed.promise
+  return errors
 }
 
 afterAll(async () => {
@@ -145,6 +145,9 @@ const sum = createWorkerFunctionClient<
   connectionName: 'sum',
 })
 
+/** The ids of the workers that run a call of sum at this moment */
+const sumWorkerIds = new Set<string>()
+
 async function test(a: number, b: number, useAbort: boolean): Promise<string> {
   const abortController = useAbort ? new AbortControllerFast() : null
   const progressValues: number[] = []
@@ -159,7 +162,11 @@ async function test(a: number, b: number, useAbort: boolean): Promise<string> {
 
   call.subscribe(event => {
     if (event.type === 'event') {
-      workerId = event.data.data.workerId
+      if (workerId == null) {
+        workerId = event.data.data.workerId
+        expect(sumWorkerIds).not.toContain(workerId)
+        sumWorkerIds.add(workerId)
+      }
       progressValues.push(event.data.data.progress)
       if (useAbort && event.data.data.progress >= 0.5) {
         abortController!.abort()
@@ -208,6 +215,7 @@ async function test(a: number, b: number, useAbort: boolean): Promise<string> {
   }
 
   expect(workerId).not.toBe(null)
+  sumWorkerIds.delete(workerId!)
   return workerId!
 }
 
@@ -218,17 +226,8 @@ async function testParallel(useAbort: boolean) {
     promises.push(test(i, i + 1, useAbort))
   }
   const workerIds = await Promise.all(promises)
-
-  const taskCounts = new Map<string, number>()
-  for (let i = 0; i < workerIds.length; i++) {
-    const id = workerIds[i]
-    taskCounts.set(id, (taskCounts.get(id) ?? 0) + 1)
-  }
-
-  expect(taskCounts.size).toBe(WORKER_COUNT)
-  for (const [, count] of taskCounts) {
-    expect(count).toBe(TASKS_PER_WORKER)
-  }
+  // A cancelled call ends its worker, so each of these calls gets a worker of its own
+  expect(new Set(workerIds).size).toBe(useAbort ? taskCount : WORKER_COUNT)
 }
 
 describe('workerFunction', () => {
@@ -256,20 +255,24 @@ describe('workerFunction', () => {
   })
 
   it('a call ends with the error of a worker that fails to start', async () => {
-    const poolFailing = createWorkerConnectPool({
-      createWorker: async () => {
-        throw new Error('[test] start failed')
-      },
-      maxCount: 1,
-    })
-    try {
-      const busy = createBusy(poolFailing.connect)
-      await expect(
-        busy({ data: { data: { holdTime: 0 } } }).end(),
-      ).rejects.toThrow('[test] start failed')
-    } finally {
-      await poolFailing.terminate()
+    async function test(createWorker: () => Promise<IWorker>) {
+      const poolFailing = createWorkerConnectPool({ createWorker, maxCount: 1 })
+      try {
+        const busy = createBusy(poolFailing.connect)
+        await expect(
+          busy({ data: { data: { holdTime: 0 } } }).end(),
+        ).rejects.toThrow('[test] start failed')
+      } finally {
+        await poolFailing.terminate()
+      }
     }
+
+    await test(async () => {
+      throw new Error('[test] start failed')
+    })
+    await test(() => {
+      throw new Error('[test] start failed')
+    })
   })
 
   it('a call to a worker whose script fails to load ends with an error', async () => {
@@ -295,53 +298,29 @@ describe('workerFunction', () => {
     }
   })
 
-  it('a call to a worker that fails while it runs ends with the error of the worker', async () => {
+  it('a call to a worker that fails while it runs, also by a rejection that nothing handles, ends with the error of the worker, and the call that waits gets a new worker', async () => {
     const poolSingle = createWorkerConnectPool({
       createWorker: createTestWorker,
       maxCount: 1,
     })
-    try {
-      const fatal = createWorkerFunctionClient<null, null>({
-        connect: poolSingle.connect,
-        connectionName: 'fatal',
-      })
-      // Whichever reaches the call first, the message of the worker or the error event
-      // at which the pool ends the worker, it holds the error of the worker
-      await expect(fatal({ data: { data: null } }).end()).rejects.toThrow(
-        '[test] fatal',
-      )
-    } finally {
-      await poolSingle.terminate()
-    }
-  })
 
-  it('a rejection that nothing handles in a worker ends the call with its error and fires the error event of the worker', async () => {
-    const workerError = new ManualPromise<Error>()
-    const poolSingle = createWorkerConnectPool({
-      async createWorker() {
-        const worker = await createTestWorker()
-        worker.on('error', error => {
-          workerError.resolve(error)
-        })
-        return worker
-      },
-      maxCount: 1,
-    })
-    try {
-      const unhandledRejection = createWorkerFunctionClient<null, null>({
+    async function test(connectionName: string, message: string) {
+      const failingEnd = createWorkerFunctionClient<null, null>({
         connect: poolSingle.connect,
-        connectionName: 'unhandledRejection',
-      })
+        connectionName,
+      })({ data: { data: null } }).end()
+      const waitingEnd = createBusy(poolSingle.connect)({
+        data: { data: { holdTime: 0 } },
+      }).end()
       // Whichever reaches the call first, the message of the worker or the error event
       // at which the pool ends the worker, it holds the error of the worker
-      await expect(
-        unhandledRejection({ data: { data: null } }).end(),
-      ).rejects.toThrow('[test] unhandled rejection')
-      // The pool learns that a worker failed exclusively from its error event,
-      // so the worker must fire it
-      expect((await workerError.promise).message).toContain(
-        '[test] unhandled rejection',
-      )
+      await expect(failingEnd).rejects.toThrow(message)
+      expect((await waitingEnd).data.startCount).toBe(1)
+    }
+
+    try {
+      await test('fatal', '[test] fatal')
+      await test('unhandledRejection', '[test] unhandled rejection')
     } finally {
       await poolSingle.terminate()
     }
@@ -374,32 +353,37 @@ describe('workerFunction', () => {
       await expect(callFailed.end()).rejects.toMatchObject(error)
       expect(abortSignal.subscriptionCount).toBe(0)
 
-      // The pool ends the worker of a cancelled call exclusively when no other call holds that worker.
-      // Otherwise busy runs to its end, and the cancelled call gives its output
-      const abortController = new AbortControllerFast()
-      const callCancelled = await startBusy(
-        createBusy(poolSingle.connect),
-        BUSY_HOLD_TIME,
-        abortController.signal,
-      )
-      abortController.abort()
-      await expect(callCancelled.end()).rejects.toThrow(AbortError)
+      // The next call would wait forever for a worker that the failed one still holds
+      const nextResult = await createBusy(poolSingle.connect)({
+        data: { data: { holdTime: 0 } },
+      }).end()
+      expect(nextResult.data.startCount).toBe(1)
     } finally {
       await poolSingle.terminate()
     }
   })
 
-  it('a fatal error of the worker, also a rejection that nothing handles, reaches the client once, with the place where its error was created', async () => {
-    async function test(connectionName: string) {
-      const errors = await sendInputsDirect(connectionName, [null])
-      expect(errors.length).toBe(1)
-      expect((errors[0] as WorkerError).type).toBe(WorkerErrorType.fatalError)
-      // The client also learns where in the script of the worker the error was created
-      expect((errors[0] as WorkerError).message).toContain('worker.ts:')
+  it('a fatal error of the worker, also a rejection that nothing handles, reaches the client once, with the place where its error was created, and fires the error event of the worker', async () => {
+    async function test(connectionName: string, message: string) {
+      const worker = await createTestWorker()
+      try {
+        const workerError = new ManualPromise<Error>()
+        worker.on('error', error => {
+          workerError.resolve(error)
+        })
+        const errors = await sendInputsDirect(worker, connectionName, [null])
+        expect(errors.length).toBe(1)
+        expect((errors[0] as WorkerError).type).toBe(WorkerErrorType.fatalError)
+        // The client also learns where in the script of the worker the error was created
+        expect((errors[0] as WorkerError).message).toContain('worker.ts:')
+        expect((await workerError.promise).message).toContain(message)
+      } finally {
+        await worker.terminate()
+      }
     }
 
-    await test('fatal')
-    await test('unhandledRejection')
+    await test('fatal', '[test] fatal')
+    await test('unhandledRejection', '[test] unhandled rejection')
   })
 
   it('a second input of a call ends its connection with an error', async () => {
@@ -409,11 +393,16 @@ describe('workerFunction', () => {
       steps: TOTAL_STEPS,
       stepTime: STEP_TIME,
     }
-    const errors = await sendInputsDirect('sum', [input, input])
-    expect(errors.length).toBe(1)
-    expect((errors[0] as Error).message).toBe(
-      '[createWorkerFunctionServer] already running',
-    )
+    const worker = await createTestWorker()
+    try {
+      const errors = await sendInputsDirect(worker, 'sum', [input, input])
+      expect(errors.length).toBe(1)
+      expect((errors[0] as Error).message).toBe(
+        '[createWorkerFunctionServer] already running',
+      )
+    } finally {
+      await worker.terminate()
+    }
   })
 
   it('a call cancelled while it waits for a busy worker ends at once and never starts there', async () => {
@@ -448,30 +437,7 @@ describe('workerFunction', () => {
     }
   })
 
-  it('a cancelled call ends its worker when the worker holds no other call', async () => {
-    const poolSingle = createWorkerConnectPool({
-      createWorker: createTestWorker,
-      maxCount: 1,
-    })
-    try {
-      const busy = createBusy(poolSingle.connect)
-      const abortController = new AbortControllerFast()
-      const callCancelled = await startBusy(
-        busy,
-        BUSY_HOLD_TIME,
-        abortController.signal,
-      )
-      abortController.abort()
-      // busy ignores the cancel, so exclusively the end of its worker stops it before its output
-      await expect(callCancelled.end()).rejects.toThrow(AbortError)
-      const nextResult = await busy({ data: { data: { holdTime: 0 } } }).end()
-      expect(nextResult.data.startCount).toBe(1)
-    } finally {
-      await poolSingle.terminate()
-    }
-  })
-
-  it('a call cancelled right after its start lets the pool end its worker', async () => {
+  it('a cancelled call ends its worker at once, and the first call that still waits gets a new worker', async () => {
     const poolSingle = createWorkerConnectPool({
       createWorker: createTestWorker,
       maxCount: 1,
@@ -485,16 +451,17 @@ describe('workerFunction', () => {
         abortControllerRunning.signal,
       )
       const abortControllerWaiting = new AbortControllerFast()
-      const waitingEnd = busy({
+      const waitingCancelledEnd = busy({
         data: { data: { holdTime: 0 } },
         abortSignal: abortControllerWaiting.signal,
       }).end()
+      const waitingEnd = busy({ data: { data: { holdTime: 0 } } }).end()
       abortControllerWaiting.abort()
       abortControllerRunning.abort()
-      await expect(waitingEnd).rejects.toThrow(AbortError)
+      await expect(waitingCancelledEnd).rejects.toThrow(AbortError)
+      // busy ignores the cancel, so exclusively the end of its worker stops it before its output
       await expect(callRunning.end()).rejects.toThrow(AbortError)
-      const nextResult = await busy({ data: { data: { holdTime: 0 } } }).end()
-      expect(nextResult.data.startCount).toBe(1)
+      expect((await waitingEnd).data.startCount).toBe(1)
     } finally {
       await poolSingle.terminate()
     }

@@ -126,6 +126,13 @@ This entry concerns every `TaskThrottled`. The object that the two functions ret
 - If your function has to run at once, for example when the user closes the page, call `run({ immediate: true })`. Without `immediate`, a single call also waits for 5 seconds. So code after `await throttled.run()` goes on 5 seconds later than in version 5.
 - If calls can keep coming for a long time, for example while the user types, pass `throttleTimeMax` too. Without it, your function runs only after the calls have stopped. With `throttleTimeMax: 60000`, it runs at the latest a minute after the first of these calls. In version 5, this option had no effect if it was greater than `throttleTime`.
 
+### `withRetry`
+
+This entry concerns only calls without `repeatStrategy`:
+
+- The `abortSignal` that your function gets now aborts as soon as your function has ended. In version 5 your function got the signal that you pass to `withRetry`, and this signal did not abort at the end. So if your function hands its signal to something that must live on after the call, for example to an open connection, hand over your own signal instead, the one that you pass to `withRetry`.
+- If your function fails, its error is now also written to the console, by `console.error`, or by `console.log` if it is an `AbortError`. In version 5 nothing was written. If you do not want the error in the console, pass `logFuncError: () => false`.
+
 ### `mergeRepeatStrategies`, `repeatStrategyRetry`
 
 If several strategies decide the same thing in different ways, the first one that you pass wins. In version 5 it was the last one. So pass the strategy that must override the others first. Strategies decide two things, and this rule applies to each of the two separately:
@@ -316,10 +323,15 @@ The first line of the result shows the place in your code that called `getStackT
 
 ### `createWorkerConnectPool`, `createWorkerFunctionClient`, `createWorkerFunctionServer`
 
+Each worker of a pool now runs only one call at a time. If all `maxCount` workers are in use, the next call waits until one of the running calls ends. In version 5 a worker could run several calls at the same time. This matters in two cases:
+
+- A call stays open for a long time, for example because your code sends it events and ends it later. It keeps its worker until it ends. If your code waits for another call of the same pool in the meantime, and such open calls keep all workers, it waits forever. So end the open call first, or give the open calls a pool of their own.
+- The function of a call mostly waits, for example for an answer from the internet. In version 5 many such calls ran side by side in one worker. Now they run one after another, so together they take much longer. If you need them side by side, raise `maxCount`.
+
 The pool of `createWorkerConnectPool` ends a worker in two cases in which version 5 kept it:
 
-- All calls that the worker has at this moment are aborted by their signals. The functions of these calls stop in the middle of their work, so they do not close or delete what they have opened or created, and the calls reject. In version 5 a function that ignored its signal ran to its end, and its call returned the result.
-- Something throws in the worker, and nothing catches the error. All calls that the worker has at this moment reject with this error. In version 5 they could wait without end.
+- You abort a call by its signal while the worker runs it. The function of the call stops in the middle of its work, so it does not close or delete what it has opened or created, and the call rejects. In version 5 a function that ignored its signal ran to its end, and its call returned the result.
+- Something throws in the worker, and nothing catches the error. The call that the worker runs at this moment rejects with this error. In version 5 it could wait without end.
 
 The next call can then get a new worker. So check two things. A function in a worker must not need what earlier calls have left in the variables of the worker. And `createWorker` must create a new worker every time, because the pool can call it again with the same index.
 
