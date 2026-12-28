@@ -231,7 +231,7 @@ async function testParallel(useAbort: boolean) {
   }
 }
 
-describe('workerFunction', { timeout: 60 * 1000 }, () => {
+describe('workerFunction', () => {
   it('base', async () => {
     await testParallel(false)
   })

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createWorkerVite } from './createWorkerVite'
 import { WorkerError, WorkerErrorType } from '../types'
 
-describe('createWorkerVite', { timeout: 60 * 1000 }, () => {
+describe('createWorkerVite', () => {
   // Silences console.error: createWorkerVite logs every error of the worker thread.
   // These tests cause errors on purpose
   beforeAll(() => {
