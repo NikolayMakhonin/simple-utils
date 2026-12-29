@@ -68,7 +68,7 @@
         {
           rule: 'deny',
           note: 'multiple commands',
-          regexp: '[>|&;,\\n]',
+          regexp: '\\n|^[^"]*(?:"[^"]*"[^"]*)*[>|&]',
         },
       ],
     },
