@@ -122,7 +122,9 @@ async function fixDependenciesGroup(
   const keys = Object.keys(dependencies)
 
   for (let i = 0, len = keys.length; i < len; i++) {
-    const name = keys[i]
+    const key = keys[i]
+    // An alias such as npm:typescript@7.0.2 installs the package typescript under the name of the key
+    const [alias, name] = /^npm:(.+)@/.exec(dependencies[key]) ?? ['', key]
     if (isExcludedFromAge(name, exclusions)) {
       console.log(
         `[dep-fix][fixDependenciesGroup] ${name} is in minimumReleaseAgeExclude` +
@@ -130,7 +132,7 @@ async function fixDependenciesGroup(
       )
       continue
     }
-    const versionSpec = dependencies[name]
+    const versionSpec = dependencies[key].slice(alias.length)
     const current = versionSpec.replace(/^[^\d]*/, '')
     const metadata = await fetchMetadata(name)
     const dateRelease = metadata.time[current]
@@ -148,7 +150,7 @@ async function fixDependenciesGroup(
 
     const latest = latestOlderThan(metadata, options.maxAgeDays)
     if (latest != null) {
-      fixed[name] = latest
+      fixed[key] = alias + latest
       console.log(
         `[dep-fix][fixDependenciesGroup] ${name}: ${current} → ${latest}`,
       )
