@@ -17,8 +17,10 @@ export type FileCacheOptions<Input, Value> = {
   /**
    * The folder of the files. The cache creates it if it is missing. Each cache needs a folder of its own that lies in the
    * folder of no other cache. Otherwise, one cache could give or delete the values of the other.
-   * Several processes can use the same cache at the same time. But a process does not see what the others add after its
-   * first call, so it can create the same value again, and all files together can become larger than totalSize allows
+   * Several processes can use the same cache at the same time. But a process does not notice what the others do to a value
+   * after it has used this value itself, so it can create a value again that another process has renewed. And with
+   * totalSize, it counts only the files that it has used or added itself and those that were there when it first had no
+   * kept value to give, so all files together can become larger than totalSize allows
    */
   dir: string
   /**

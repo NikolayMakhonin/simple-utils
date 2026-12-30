@@ -475,7 +475,7 @@ describe('workerFunction', () => {
     expect(abortSignal.subscriptionCount).toBe(0)
   })
 
-  it('an error of a listener of the function ends its call with that error, and the worker serves the next call', async () => {
+  it('an error of a listener of the function ends its call with that error and its worker, because the function can still run', async () => {
     const poolSingle = createWorkerConnectPool({
       createWorker: createTestWorker,
       maxCount: 1,
@@ -493,6 +493,28 @@ describe('workerFunction', () => {
       void call.emit({ type: 'event', data: { data: null } })
       await expect(call.end()).rejects.toThrow('[test] listener')
       const resultAfter = await busy({ data: { data: { holdTime: 0 } } }).end()
+      expect(resultAfter.data.workerId).not.toBe(resultBefore.data.workerId)
+    } finally {
+      await poolSingle.terminate()
+    }
+  })
+
+  it('an error that the function throws ends its call with that error, and the worker serves the next call', async () => {
+    const poolSingle = createWorkerConnectPool({
+      createWorker: createTestWorker,
+      maxCount: 1,
+    })
+    try {
+      const busy = createBusy(poolSingle.connect)
+      const throws = createWorkerFunctionClient<null, null>({
+        connect: poolSingle.connect,
+        connectionName: 'throws',
+      })
+      const resultBefore = await busy({ data: { data: { holdTime: 0 } } }).end()
+      await expect(throws({ data: { data: null } }).end()).rejects.toThrow(
+        '[test] function',
+      )
+      const resultAfter = await busy({ data: { data: { holdTime: 0 } } }).end()
       expect(resultAfter.data.workerId).toBe(resultBefore.data.workerId)
     } finally {
       await poolSingle.terminate()
@@ -509,5 +531,26 @@ describe('workerFunction', () => {
       throw new Error('[test] listener of the call')
     })
     await expect(call.end()).rejects.toThrow('[test] listener of the call')
+  })
+
+  it('a call that an error of its listener ends while its function still runs ends its worker, and the next call gets a new one', async () => {
+    const poolSingle = createWorkerConnectPool({
+      createWorker: createTestWorker,
+      maxCount: 1,
+    })
+    try {
+      const busy = createBusy(poolSingle.connect)
+      const call = busy({ data: { data: { holdTime: BUSY_HOLD_TIME } } })
+      // The function busy emits an event at its start, and then holds its worker
+      call.subscribe(() => {
+        throw new Error('[test] listener of the call')
+      })
+      await expect(call.end()).rejects.toThrow('[test] listener of the call')
+      // In the worker of the first call, which has started busy once, this would be the second start
+      const nextResult = await busy({ data: { data: { holdTime: 0 } } }).end()
+      expect(nextResult.data.startCount).toBe(1)
+    } finally {
+      await poolSingle.terminate()
+    }
   })
 })

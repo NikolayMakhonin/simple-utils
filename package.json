@@ -12,26 +12,36 @@
       "types": "./build/common/index.d.ts",
       "browser": {
         "types": "./build/browser/index.d.ts",
+        "module": "./build/browser/index.mjs",
         "import": "./build/browser/index.mjs",
         "require": "./build/browser/index.cjs"
       },
       "node": {
         "types": "./build/node/index.d.ts",
-        "import": "./build/node/index.mjs",
-        "require": "./build/node/index.cjs"
+        "module-sync": "./build/node/index.mjs",
+        "module": "./build/node/index.mjs",
+        "default": "./build/node/index.cjs"
       },
+      "module": "./build/common/index.mjs",
       "import": "./build/common/index.mjs",
       "require": "./build/common/index.cjs"
     },
     "./browser": {
       "types": "./build/browser/index.d.ts",
+      "node": {
+        "module-sync": "./build/browser/index.mjs",
+        "module": "./build/browser/index.mjs",
+        "default": "./build/browser/index.cjs"
+      },
+      "module": "./build/browser/index.mjs",
       "import": "./build/browser/index.mjs",
       "require": "./build/browser/index.cjs"
     },
     "./node": {
       "types": "./build/node/index.d.ts",
-      "import": "./build/node/index.mjs",
-      "require": "./build/node/index.cjs"
+      "module-sync": "./build/node/index.mjs",
+      "module": "./build/node/index.mjs",
+      "default": "./build/node/index.cjs"
     }
   },
   "engines": {

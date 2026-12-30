@@ -100,6 +100,12 @@ export class Cache<
         }
       }
 
+      // A cache with totalSize needs the sizes of all its values to keep the result of func. It reads them here, so that a
+      // failed read ends the call before func has done its work
+      if (this.#options.totalSize != null) {
+        await this.#stats.getTotalSize()
+      }
+
       let value: T
       try {
         value = await func(input)

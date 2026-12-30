@@ -79,7 +79,8 @@ export class AbortControllerReusable
   /**
    * Calls `callback` with the reason of each abort, until the returned function is called. If the option `abortSignal` has
    * aborted already, it calls `callback` at once.
-   * A callback can call abort itself. This inner abort also aborts the present signal, but no callback is called for it
+   * A callback can call abort itself. This inner abort also aborts the present signal, but no callback is called for it.
+   * Each callback is called also if another one throws, and their errors go to the code that aborts
    */
   subscribe(callback: (reason: Reason) => void): IUnsubscribe {
     if (this.#signal.aborted) {

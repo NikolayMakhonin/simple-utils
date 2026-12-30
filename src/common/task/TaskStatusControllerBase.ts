@@ -32,7 +32,8 @@ const ABORT_REASON_ENDED = /* @__PURE__ */ new AbortError(
 
 /**
  * Makes the runs of a task and keeps its status. If a listener of the status throws, the error is written to the console,
- * and changes nothing for the task and for the other listeners
+ * and changes nothing for the task and for the other listeners. If a callback of the abort signal throws when a run
+ * ends, this error is written to the console too, and the run keeps its outcome
  */
 export class TaskStatusControllerBase<
   Result = void,
@@ -124,8 +125,17 @@ export class TaskStatusControllerBase<
       this.#successPredicate,
     )
     this.#status = status
-    // Work that func has left running can stop now
-    this.abort(ABORT_REASON_ENDED)
+    try {
+      // Work that func has left running can stop now
+      this.abort(ABORT_REASON_ENDED)
+    } catch (error) {
+      // A callback that this work has left on the signal has thrown. The run has ended before that, with the outcome that
+      // the status holds. If its promise rejected with this error, a retry would repeat an execution that has succeeded
+      console.error(
+        '[TaskStatusControllerBase][run] a callback of the abort signal failed at the end of the run',
+        error,
+      )
+    }
     return status
   }
 

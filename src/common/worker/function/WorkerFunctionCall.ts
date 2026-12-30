@@ -9,6 +9,7 @@ import { EMPTY_FUNC } from 'src/common/constants'
 import { type Listener, Subject } from 'src/common/rx'
 import { emitHandlingErrors } from 'src/common/rx/emitHandlingErrors'
 import type { PromiseOrValue, Unsubscribe } from 'src/common/types/common'
+import { deserializeError } from '../serializeError'
 import {
   WorkerClientRequestType,
   type WorkerClientResponse,
@@ -66,6 +67,9 @@ export class WorkerFunctionCall<
   readonly #output = new ManualPromise<WorkerData<Output>>()
   #input: WorkerData<Input> | null
   #startPromise: Promise<void> | null = null
+  // Whether the function can be running in the worker: the input is sent, and neither the output of the function nor its
+  // error has come. A worker with such a function must not serve another call
+  #isFuncRunning = false
 
   constructor({
     client,
@@ -132,6 +136,7 @@ export class WorkerFunctionCall<
         { type: WorkerFunctionRequestType.input, data },
         transferList,
       )
+      this.#isFuncRunning = true
     } catch (error) {
       this.#reject(error)
       throw error
@@ -176,8 +181,13 @@ export class WorkerFunctionCall<
   }: WorkerData<WorkerFunctionResponse<Output, EventOutput>>): void {
     switch (response.type) {
       case WorkerFunctionResponseType.output:
+        this.#isFuncRunning = false
         this.#output.resolve({ data: response.data, transferList })
         this.#end(ABORT_REASON_ENDED)
+        break
+      case WorkerFunctionResponseType.error:
+        this.#isFuncRunning = false
+        this.#reject(deserializeError(response.error))
         break
       case WorkerFunctionResponseType.event:
         // An error of a listener ends the call. If it were thrown here, nothing would catch it, and the call would go on
@@ -206,8 +216,10 @@ export class WorkerFunctionCall<
 
   #end(reason: unknown): void {
     this.#unsubscribeAbort?.()
-    // Comes before the abort. If the abort throws an error of a subscriber, the worker must still be released
-    void this.#client.close()
+    // Comes before the abort of the signal. If that throws an error of a subscriber, the worker must still be released.
+    // A function that still runs would run beside the next call of its worker. So the client releases the worker only if
+    // the function cannot run any more, and otherwise it lets the connector end the worker
+    void (this.#isFuncRunning ? this.#client.abort() : this.#client.close())
     this.#abortController.abort(reason)
   }
 }

@@ -84,6 +84,6 @@ describe('WorkerClient', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./WorkerClient.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(2329)
+    ).toBeLessThanOrEqual(2367)
   })
 })

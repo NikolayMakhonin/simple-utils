@@ -62,7 +62,7 @@ describe('Cache perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\noutput: ${typeof output}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [235770 +/- 2541, 631505 +/- 11964, 1508142 +/- 28671]
-    // gc.allocatedBytes.absoluteDiff: [298568 +/- 0, 618056 +/- 0, 1441008 +/- 0]
+    // cycles.absoluteDiff: [211883 +/- 3248, 602386 +/- 3975, 1482028 +/- 23523]
+    // gc.allocatedBytes.absoluteDiff: [254560 +/- 0, 573768 +/- 0, 1414240 +/- 0]
   })
 })

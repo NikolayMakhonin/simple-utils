@@ -2,6 +2,7 @@ import type {
   IAbortSignalFast,
   IUnsubscribe,
 } from '@flemist/abort-controller-fast'
+import { throwErrors } from 'src/common/async/throwErrors'
 import { EMPTY_FUNC } from 'src/common/constants'
 
 type AbortCallback<This> = (
@@ -79,11 +80,21 @@ export class AbortSignalCombined implements IAbortSignalFast {
   #subscribeAll(callbacks: Set<AbortCallback<this>>): void {
     const onAbort = () => {
       this.#unsubscribeAll()
+      // A callback that throws must not keep the others from the abort, so the errors are thrown after all calls
+      let errors: unknown[] | null = null
       for (const callback of callbacks) {
-        callback.call(this, this.reason)
+        try {
+          callback.call(this, this.reason)
+        } catch (error) {
+          errors ??= []
+          errors.push(error)
+        }
       }
       // Frees what the callbacks hold, because an aborted signal can live long
       callbacks.clear()
+      if (errors) {
+        throwErrors(errors, '[AbortSignalCombined] several callbacks failed')
+      }
     }
     const abortSignals = this.#abortSignals
     for (let i = 0, len = abortSignals.length; i < len; i++) {
@@ -119,7 +130,9 @@ export class AbortSignalCombined implements IAbortSignalFast {
  * If several signals abort before code reads the combined signal or subscribes to it, the reason is that of the first
  * of them in the order of the arguments.
  * The given signals hold a reference to the combined signal only while it has callbacks. So a combined signal without
- * callbacks needs no cleanup
+ * callbacks needs no cleanup.
+ * The combined signal calls each of its callbacks also if another one throws. After that, it throws their errors to the
+ * signal that has aborted: one error as it is, and several as one AggregateError
  */
 export function combineAbortSignals(
   ...abortSignals: (IAbortSignalFast | null | undefined)[]

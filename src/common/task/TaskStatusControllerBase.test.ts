@@ -235,8 +235,9 @@ describe('TaskStatusControllerBase', () => {
     expect(await run).toBe(1)
   })
 
-  it('the listeners get the end of a run also if a callback of its signal throws', async () => {
-    const controller = new TaskStatusControllerBase<void>({}, null)
+  it('an error of a callback that func has left on the signal of its run is logged at the end of the run, and changes neither its outcome nor the report of its end', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const controller = new TaskStatusControllerBase<number>({}, null)
     const reports: boolean[] = []
     controller.subscribe(status => {
       reports.push(status.isRunning)
@@ -246,9 +247,21 @@ describe('TaskStatusControllerBase', () => {
       controller.status.abortSignal.subscribe(() => {
         throw error
       })
+      return 1
     })
-    await expect(run).rejects.toBe(error)
+    expect(await run).toBe(1)
+    expect(controller.status).toMatchObject({
+      lastHasError: false,
+      lastResult: 1,
+      lastSuccessRuns: 1,
+    })
     expect(reports).toEqual([false, true, false])
+    expect(consoleError.mock.calls).toEqual([
+      [
+        '[TaskStatusControllerBase][run] a callback of the abort signal failed at the end of the run',
+        error,
+      ],
+    ])
   })
 
   it('is subscribed to the abort signal of the options only while somebody listens, also if func leaves a subscription behind', async () => {

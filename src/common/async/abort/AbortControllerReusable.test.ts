@@ -41,6 +41,26 @@ describe('AbortControllerReusable', () => {
     expect(reasons).toEqual(['first', 'second'])
   })
 
+  it('subscribe calls each callback also if another one throws, and its error goes to the code that aborts', () => {
+    const abortController = new AbortControllerReusable()
+    const error = new Error('error')
+    const reasons: unknown[] = []
+    abortController.subscribe(() => {
+      throw error
+    })
+    abortController.subscribe(reason => {
+      reasons.push(reason)
+    })
+    let thrown: unknown
+    try {
+      abortController.abort('first')
+    } catch (o) {
+      thrown = o
+    }
+    expect(thrown).toBe(error)
+    expect(reasons).toEqual(['first'])
+  })
+
   it('an abort of the option abortSignal is final', () => {
     const outer = new AbortControllerFast()
     const options = { abortSignal: outer.signal }

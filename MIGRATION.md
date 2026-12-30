@@ -135,6 +135,10 @@ This entry concerns only calls without `repeatStrategy`:
 - The `abortSignal` that your function gets now aborts as soon as your function has ended. In version 5 your function got the signal that you pass to `withRetry`, and this signal did not abort at the end. So if your function hands its signal to something that must live on after the call, for example to an open connection, hand over your own signal instead, the one that you pass to `withRetry`.
 - If your function fails, its error is now also written to the console, by `console.error`, or by `console.log` if it is an `AbortError`. In version 5 nothing was written. If you do not want the error in the console, pass `logFuncError: () => false`.
 
+### `createTask`, `createTaskRerun`, `createTaskThrottled`, `createTaskRepeated`, `createTaskRepeatedThrottled`, `withRetry`
+
+The `abortSignal` that your function gets aborts when the function has ended. If a callback that your function has subscribed to this signal throws at that moment, `run()` now returns the result of your function all the same, and the error is written to the console by `console.error`. In version 5 `run()` rejected with this error, and a retry strategy called your function again, although it had succeeded. With `withRetry`, version 5 did so only in calls with `repeatStrategy`. If your code has to learn of such an error, catch it inside the callback.
+
 ### `mergeRepeatStrategies`, `repeatStrategyRetry`
 
 If several strategies decide the same thing in different ways, the first one that you pass wins. In version 5 it was the last one. So pass the strategy that must override the others first. Strategies decide two things, and this rule applies to each of the two separately:
@@ -319,6 +323,13 @@ These changes concern a `Derived` whose function gives its values by `emit`, its
 - `emit`, `update`, and `invalidate` belong to one call of your function. As soon as a source changes or the last listener leaves, they do nothing any more. In version 5 they went on working. This matters if your function does something only when it is called for the first time. For example, it opens a connection then, and passes all later messages to the `emit` of this first call. Now these messages get lost after a source has changed. So open the connection in each call, and close it in the function that you return.
 - With `dontAutoClear: true`, the kept value counts as out of date as soon as all listeners have left. If another `Derived` depends on this one and gets a new listener after that, it waits until your function emits again. In version 5 it computed from the kept value at once. If its listeners need a value at once, pass `dontAutoClear: true` to this other `Derived` too.
 
+### `Subject`, `Derived`, `combineAbortSignals`, `AbortControllerReusable`
+
+If a listener throws an error, `emit` throws this error, as in version 5. But now it calls the listeners after this one first. In version 5 they did not get the value. A `Derived` listens to its sources in the same way: if its function throws, the other listeners of the same source now get the new value too. The same goes for the callbacks of a signal that `combineAbortSignals` returns, and for the callbacks that you pass to `subscribe` of an `AbortControllerReusable`, when their signal aborts. So check two things:
+
+- A listener of yours throws to keep a value from the listeners after it. They get the value now. Check the value before you call `emit` instead.
+- Your code catches the error of `emit` or of `abort`, and checks its class or reads its message. If several listeners throw, this error is now an `AggregateError`, and its property `errors` holds their errors. In version 5 it was the error of the first of them.
+
 ### `getStackTrace`
 
 The first line of the result shows the place in your code that called `getStackTrace`. In Node.js and in Chrome and other Chromium browsers, version 5 returned one more line before it, with `getStackTrace` itself. If your code removes this line, stop removing it.
@@ -330,10 +341,11 @@ Each worker of a pool now runs only one call at a time. If all `maxCount` worker
 - A call stays open for a long time, for example because your code sends it events and ends it later. It keeps its worker until it ends. If your code waits for another call of the same pool in the meantime, and such open calls keep all workers, it waits forever. So end the open call first, or give the open calls a pool of their own.
 - The function of a call mostly waits, for example for an answer from the internet. In version 5 many such calls ran side by side in one worker. Now they run one after another, so together they take much longer. If you need them side by side, raise `maxCount`.
 
-The pool of `createWorkerConnectPool` ends a worker in two cases in which version 5 kept it:
+The pool of `createWorkerConnectPool` ends a worker in three cases in which version 5 kept it:
 
 - You abort a call by its signal while the worker runs it. The function of the call stops in the middle of its work, so it does not close or delete what it has opened or created, and the call rejects. In version 5 a function that ignored its signal ran to its end, and its call returned the result.
 - Something throws in the worker, and nothing catches the error. The call that the worker runs at this moment rejects with this error. In version 5 it could wait without end.
+- A listener of the events of a call throws while the worker still runs the function of this call. This can be your listener of the call, or a listener that the function has added to its `eventBus`. The call rejects with this error, and the function stops in the middle of its work, as at an abort.
 
 The next call can then get a new worker. So check two things. A function in a worker must not need what earlier calls have left in the variables of the worker. And `createWorker` must create a new worker every time, because the pool can call it again with the same index.
 
@@ -596,3 +608,19 @@ await testE2e(args, abortController.signal).catch(error => {
 `subscribeJsErrors` no longer writes the errors of the page to the console. If you need them there, write them in your `onError`.
 
 If your `filter` or `onError` throws an error, this error is now an uncaught exception, which ends a Node.js process by default. In version 5, `onError` got the error of `filter`, and the error of `onError` was only written to the console. If one of your functions can throw, catch its error inside of it.
+
+### `require` of the package in Node.js
+
+In Node.js 22.12 and later, and in Node.js 20 from 20.19 on, `require('@flemist/simple-utils')` now loads the same ES module that `import` loads, so a program that uses both gets the library only once. In version 5, `require` loaded a separate CommonJS copy of the library.
+
+Because of this, the object that `require` returns is read-only now. If your CommonJS code replaces a function of the library on this object, for example to mock it in a test, the function stays as it was. In a file without `'use strict'`, the assignment does nothing and reports nothing. In a file with it, the assignment throws a `TypeError`. In version 5, the assignment replaced the function.
+
+```js
+const utils = require('@flemist/simple-utils')
+// Version 5: replaces `delay`. Now: does nothing, or throws in strict mode
+utils.delay = () => Promise.resolve()
+```
+
+If you need such a replacement, call the library through a function of your own module, and replace that function.
+
+In older versions of Node.js, `require` loads the CommonJS file as before.

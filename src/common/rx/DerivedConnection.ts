@@ -1,3 +1,5 @@
+/* eslint-disable max-lines -- The file holds one class, whose methods all work on its private fields. Code of another file cannot read these fields, so no part of the class can move out */
+import { throwErrors } from 'src/common/async/throwErrors'
 import type { PromiseOrValue, Unsubscribe } from 'src/common/types/common'
 import { isObservable } from './isObservable'
 import type {
@@ -11,6 +13,11 @@ import type {
   StoresValues,
   Update,
 } from './types'
+
+// How many invalidations the connections have dropped because they were busy. A connection reads it before and after the
+// invalidation by which it finds the sources that depend on its derived. If the number has grown meanwhile, this
+// invalidation was dropped on one of its ways, so it has not reached all of these sources
+let invalidationsDroppedCount = 0
 
 /** What a call of a DerivedFuncAsync has begun. It can go on after this call has returned */
 type Computation = {
@@ -28,9 +35,11 @@ export class DerivedConnection<S extends Stores, T> {
   readonly #emit: Emit<T>
   readonly #update: Update<T>
   readonly #invalidate: Invalidate
-  // The indexes of the sources that depend on the derived itself. It is null for `throw`, because a cycle makes the
-  // subject of the derived throw then
+  // The indexes of the sources that the derived takes for ones that depend on itself, so it does not wait for them. It
+  // is null for `throw`, because a cycle makes the subject of the derived throw then
   readonly #circularSources: Set<number> | null
+  // Those of them that the last search has found, or through which an invalidation of the derived has come back since
+  readonly #circularSourcesFound: Set<number> | null
   readonly #unsubscribes: Unsubscribe[] = []
   // The last value of each source
   readonly #values: unknown[] = []
@@ -59,6 +68,7 @@ export class DerivedConnection<S extends Stores, T> {
     this.#func = func
     this.#isAsync = func.length > 1
     this.#circularSources = actionOnCircular === 'throw' ? null : new Set()
+    this.#circularSourcesFound = this.#circularSources && new Set()
     this.#emit = emit
     this.#update = update
     this.#invalidate = invalidate
@@ -84,13 +94,31 @@ export class DerivedConnection<S extends Stores, T> {
     }
   }
 
+  /** If a source or the computation throws when it is ended, the errors are thrown after all of them have been ended */
   end(): void {
     this.#isEnded = true
     this.#isBusy = true
+    let errors: unknown[] | null = null
     for (let i = 0, len = this.#unsubscribes.length; i < len; i++) {
-      this.#unsubscribes[i]()
+      try {
+        this.#unsubscribes[i]()
+      } catch (error) {
+        errors ??= []
+        errors.push(error)
+      }
     }
-    this.#endComputation()
+    try {
+      this.#endComputation()
+    } catch (error) {
+      errors ??= []
+      errors.push(error)
+    }
+    if (errors) {
+      throwErrors(
+        errors,
+        '[Derived] several sources or the computation failed to end',
+      )
+    }
   }
 
   #addSource(source: unknown, index: number): void {
@@ -107,9 +135,12 @@ export class DerivedConnection<S extends Stores, T> {
           isPending = false
           this.#pendingCount--
         }
-        if (this.#isBusy && this.#circularSources?.has(index)) {
+        if (this.#isBusy && this.#circularSourcesFound?.has(index)) {
           // The source has changed because the derived has changed. A computation from the new value would change it again,
-          // and so on without an end. So only the next computation takes this value
+          // and so on without an end. So only the next computation takes this value.
+          // A source that the last search has not found is not left out so. The busy connection that has dropped the
+          // search passes no new value on either, so a value that comes from such a source now has another cause, such
+          // as a listener of the derived that changes the source, and the derived has to compute again
           return
         }
         this.#endComputation()
@@ -122,18 +153,22 @@ export class DerivedConnection<S extends Stores, T> {
       () => {
         if (this.#isInvalidating) {
           // The invalidation of the derived itself has come back, so this source depends on the derived. The derived must
-          // not wait for it, because it waits for the derived. But the source has to give a first value
-          if (index in this.#values) {
-            this.#circularSources?.add(index)
-            if (isPending) {
-              isPending = false
-              this.#pendingCount--
-            }
+          // not wait for a new value of it, because the source waits for the derived. It waits only for the first value.
+          // The source is marked also before it has given one. Otherwise the derived takes the next invalidation of the
+          // source for a change from outside of its cycle, and waits for a value that depends on its own
+          this.#circularSources?.add(index)
+          this.#circularSourcesFound?.add(index)
+          if (isPending && index in this.#values) {
+            isPending = false
+            this.#pendingCount--
           }
         } else if (this.#circularSources?.has(index)) {
-          // While the derived emits, this comes only from the emission itself. If the listeners learned it, they would take
-          // the new value for one that is out of date
-          if (!this.#isBusy) {
+          if (this.#isBusy) {
+            // While the derived emits, this comes only from the emission itself. If the listeners learned it, they would take
+            // the new value for one that is out of date. So it is dropped here, and the count tells that to a derived
+            // that has sent it to find the sources that depend on it
+            invalidationsDroppedCount++
+          } else {
             this.#invalidateListeners()
           }
         } else {
@@ -169,10 +204,25 @@ export class DerivedConnection<S extends Stores, T> {
   }
 
   #findCircularSources(): void {
-    if (this.#circularSources) {
-      this.#circularSources.clear()
+    const circularSources = this.#circularSources
+    const found = this.#circularSourcesFound
+    if (circularSources && found) {
+      found.clear()
+      const droppedCount = invalidationsDroppedCount
       // The invalidation comes back through each source that depends on the derived. #addSource then adds its index
       this.#invalidateListeners()
+      // The derived forgets the sources that this invalidation has not found. But a busy connection that has dropped the
+      // invalidation hides the sources behind it. An asynchronous function gives its value only later, and until then
+      // such a source can tell that its value is out of date. If the derived took it for a source outside of its cycle,
+      // it would end the function and wait for the new value of the source, which waits for the value of the function. So
+      // with an asynchronous function, the derived forgets nothing if the invalidation was dropped. With a synchronous
+      // one, it forgets also then: it waits for such a source, which works there and takes fewer computations
+      if (!this.#isAsync || invalidationsDroppedCount === droppedCount) {
+        circularSources.clear()
+        for (const index of found) {
+          circularSources.add(index)
+        }
+      }
     }
   }
 

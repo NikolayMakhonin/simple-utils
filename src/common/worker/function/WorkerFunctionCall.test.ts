@@ -54,6 +54,7 @@ describe('WorkerFunctionCall', () => {
       emit: vi.fn<TestClient['emit']>(),
       connect: vi.fn<TestClient['connect']>(() => connected.promise),
       close: vi.fn<TestClient['close']>(() => Promise.resolve()),
+      abort: vi.fn<TestClient['abort']>(() => Promise.resolve()),
     } satisfies TestClient
     const call = new WorkerFunctionCall<string, number, TestEvent, TestEvent>({
       client,
@@ -104,6 +105,7 @@ describe('WorkerFunctionCall', () => {
     expect(abortSignal.subscriptionCount).toBe(1)
     respond(OUTPUT_RESPONSE)
     expect(client.close).toHaveBeenCalledTimes(1)
+    expect(client.abort).not.toHaveBeenCalled()
     expect(call.abortSignal.reason).toEqual(
       new AbortError('[WorkerFunctionCall] the call has ended'),
     )
@@ -201,30 +203,50 @@ describe('WorkerFunctionCall', () => {
         data: { type: 'event', data: { data: 1 } },
       })
       await expect(call.end()).rejects.toBe(error)
-      expect(client.close).toHaveBeenCalledTimes(1)
+      // The function can still run, so the call lets the connector end the worker
+      expect(client.abort).toHaveBeenCalledTimes(1)
+      expect(client.close).not.toHaveBeenCalled()
     },
   )
 
-  it('an error of the function ends the call, also if end() is called later', async () => {
+  it('an error that the function has thrown ends the call and releases the worker, also if end() is called later', async () => {
     const abortSignal = new AbortSignalMock()
-    const { call, client, connected, fail } = createCall(abortSignal)
+    const { call, client, connected, respond, fail } = createCall(abortSignal)
     connected.resolve()
     await call.start()
-    const error = new Error('[test] function')
-    fail(error)
+    respond({
+      type: WorkerFunctionResponseType.error,
+      error: serializeError(new Error('[test] function')),
+    })
     fail(new Error('late'))
+    // The function has ended, so its worker can serve the next call
     expect(client.close).toHaveBeenCalledWith()
-    expect(call.abortSignal.reason).toBe(error)
+    expect(client.abort).not.toHaveBeenCalled()
+    expect(call.abortSignal.reason).toMatchObject({
+      message: '[test] function',
+    })
     expect(abortSignal.subscriptionCount).toBe(0)
     // Without a handler, Node.js would report the rejection before the timer
     await new Promise(resolve => {
       setTimeout(resolve, 0)
     })
+    await expect(call.end()).rejects.toThrow('[test] function')
+  })
+
+  it('an error of the connection after the input ends the call, and lets the connector end the worker, whose function can still run', async () => {
+    const { call, client, connected, fail } = createCall()
+    connected.resolve()
+    await call.start()
+    const error = new Error('[test] connection')
+    fail(error)
+    expect(client.abort).toHaveBeenCalledTimes(1)
+    expect(client.close).not.toHaveBeenCalled()
+    expect(call.abortSignal.reason).toBe(error)
     await expect(call.end()).rejects.toBe(error)
   })
 
   it('an unknown response ends the call with an error', async () => {
-    const { call, connected, respond } = createCall()
+    const { call, client, connected, respond } = createCall()
     connected.resolve()
     await call.start()
     respond({ type: 'other' } as unknown as TestResponse)
@@ -234,6 +256,7 @@ describe('WorkerFunctionCall', () => {
         '[WorkerFunctionCall] unexpected response: {"type":"other"}',
       ),
     )
+    expect(client.abort).toHaveBeenCalledTimes(1)
   })
 
   it('the close of the connection ends the call with an error, or with the reason of the cancel', async () => {

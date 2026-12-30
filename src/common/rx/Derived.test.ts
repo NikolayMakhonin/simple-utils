@@ -21,6 +21,16 @@ function subscribe(observable: IObservable<unknown>) {
   return { events, unsubscribe }
 }
 
+/** A cycle that begins gives undefined, which counts as 0 */
+function max(values: (number | undefined)[]): number {
+  return Math.max(...values.map(o => o ?? 0))
+}
+
+/** An observable that is created later */
+function later(get: () => IObservable<number>): IObservable<number> {
+  return { subscribe: (...args) => get().subscribe(...args) }
+}
+
 describe('Derived', () => {
   it('computes at the first listener and after each change of a source, until the last listener leaves', () => {
     const source1 = createSource(1)
@@ -374,6 +384,77 @@ describe('Derived', () => {
       expect(values).toEqual([10, 100, 200])
       expect(emits).toHaveLength(2)
     })
+
+    it('in a cycle with emitLast, it can give its first value after another derived of the cycle has computed', () => {
+      const options = { actionOnCircular: 'emitLast' } as const
+      const source = new Subject<number>({ emitLastEvent: true })
+      const emits: (() => void)[] = []
+      // The cycles: waiting -> first -> delayed -> waiting, and first -> last -> waiting
+      const delayed = new Derived<[IObservable<number>], number>(
+        [later(() => first)],
+        ([value], emit) => {
+          emits.push(() => {
+            void emit(value)
+          })
+        },
+        options,
+      )
+      const last: IObservable<number> = new Derived(
+        [later(() => first), source],
+        max,
+        options,
+      )
+      const waiting: IObservable<number> = new Derived(
+        [delayed, source, last],
+        max,
+        options,
+      )
+      const first: IObservable<number> = new Derived(
+        [waiting, source],
+        max,
+        options,
+      )
+      const { events } = subscribe(waiting)
+      // The source gives its value to first, which calls the function of delayed. Then last computes, and tells waiting
+      // that its value is out of date, which waiting passes on to first, and first to delayed
+      void source.emit(1)
+      emits.at(-1)!()
+      // Until now, waiting has waited for the first value of delayed
+      expect(events.at(-1)).toBe(1)
+    })
+  })
+
+  it('with emitLast, a derived follows the source also if a source of its own cycle has given it no value when the cycle starts', () => {
+    const options = { actionOnCircular: 'emitLast' } as const
+    const source = new Subject<number>({ emitLastEvent: true })
+    // The second and the third depend on each other. The first depends on the third, which depends on it through the second
+    const first: IObservable<number> = new Derived(
+      [later(() => third), later(() => fourth)],
+      max,
+      options,
+    )
+    const second: IObservable<number> = new Derived(
+      [later(() => third), later(() => fourth), first],
+      max,
+      options,
+    )
+    const third: IObservable<number> = new Derived(
+      [second, source],
+      max,
+      options,
+    )
+    const fourth: IObservable<number> = new Derived(
+      [source, third],
+      max,
+      options,
+    )
+    // The cycles start at the second one, before the source has a value
+    subscribe(second)
+    const { events } = subscribe(first)
+    void source.emit(1)
+    expect(events.at(-1)).toBe(1)
+    void source.emit(2)
+    expect(events.at(-1)).toBe(2)
   })
 
   it('an error of the function goes to the code that changes the source, and the next change works again', () => {
@@ -389,6 +470,29 @@ describe('Derived', () => {
     expect(() => source.emit(2)).toThrow(error)
     void source.emit(3)
     expect(events.at(-1)).toBe(3)
+  })
+
+  it('an error of the function of one derived does not keep another derived of the same source from the new value', () => {
+    const source = createSource(1)
+    const other = createSource(10)
+    const error = new Error('error')
+    const failing = new Derived([source], ([value]) => {
+      if (value === 2) {
+        throw error
+      }
+      return value
+    })
+    const following = new Derived(
+      [source, other],
+      ([value, valueOther]) => value + valueOther,
+    )
+    // The source calls the failing derived first
+    subscribe(failing)
+    const { events } = subscribe(following)
+    expect(() => source.emit(2)).toThrow(error)
+    expect(events.at(-1)).toBe(12)
+    void other.emit(20)
+    expect(events.at(-1)).toBe(22)
   })
 
   it('a listener that throws on the first value leaves the sources unsubscribed', () => {
@@ -407,6 +511,52 @@ describe('Derived', () => {
     expect(source.hasListeners).toBe(false)
     // No listener of the derived is left to throw into an emit of the source
     expect(() => source.emit(2)).not.toThrow()
+  })
+
+  it('a first listener that subscribes another one and then throws leaves the other one subscribed to the sources', () => {
+    const source = createSource(1)
+    const derived = new Derived([source], ([value]) => value)
+    const error = new Error('listener error')
+    const values: number[] = []
+    let isInner = false
+    expect(() =>
+      derived.subscribe(() => {
+        if (!isInner) {
+          isInner = true
+          derived.subscribe(value => {
+            values.push(value)
+          })
+        }
+        throw error
+      }),
+    ).toThrow(error)
+    void source.emit(2)
+    // The value at its subscription, the same one from the second start of the derived, and the new one
+    expect(values).toEqual([1, 1, 2])
+  })
+
+  it('if the unsubscription from one source throws, the derived still leaves its other sources and ends its computation', () => {
+    const error = new Error('error')
+    const sourceFailing: IObservable<number> = {
+      subscribe(listener) {
+        void listener(0)
+        return () => {
+          throw error
+        }
+      },
+    }
+    const source = createSource(1)
+    const log: string[] = []
+    const derived = new Derived<[IObservable<number>, Subject<number>], number>(
+      [sourceFailing, source],
+      (_values, _emit) => () => {
+        log.push('end')
+      },
+    )
+    const unsubscribe = derived.subscribe(() => {})
+    expect(unsubscribe).toThrow(error)
+    expect(source.hasListeners).toBe(false)
+    expect(log).toEqual(['end'])
   })
 
   it('an invalidation that comes back through the inner subscription throws', () => {

@@ -52,6 +52,16 @@ function createError(props: { name?: string; message?: string }) {
   return { type: WorkerServerResponseType.error, error: { props } }
 }
 
+/** The response by which the caller learns that func has ended with an error */
+function createResponseError(props: { name?: string; message?: string }) {
+  return {
+    type: WorkerServerResponseType.data,
+    data: {
+      data: { type: WorkerFunctionResponseType.error, error: { props } },
+    },
+  }
+}
+
 describe('createWorkerFunctionServer', () => {
   /** Opens a connection to func, and lets the test play the caller by the other port */
   function connect(func: TestFunc) {
@@ -188,7 +198,7 @@ describe('createWorkerFunctionServer', () => {
     port.postMessage(REQUEST_INPUT)
     expect(await getMessages()).toMatchObject([
       MESSAGE_CONNECTED,
-      createError({ message: error.message }),
+      createResponseError({ message: error.message }),
       MESSAGE_CLOSE,
     ])
     expect(abortSignal.reason).toBe(error)
@@ -201,7 +211,7 @@ describe('createWorkerFunctionServer', () => {
     port.postMessage(REQUEST_INPUT)
     expect(await getMessages()).toMatchObject([
       MESSAGE_CONNECTED,
-      createError({ name: 'DataCloneError' }),
+      createResponseError({ name: 'DataCloneError' }),
       MESSAGE_CLOSE,
     ])
   })

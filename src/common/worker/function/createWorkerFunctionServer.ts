@@ -174,7 +174,17 @@ class ServerFunctionCall<
         output.transferList,
       )
     } catch (error) {
-      this.#endWithError(error)
+      // The function has ended with this error, or its output could not be sent. So the error goes as a response of the
+      // call, by which the caller knows that the worker is free. An error that ends the call while the function runs
+      // goes by #endWithError
+      this.#send(
+        {
+          type: WorkerFunctionResponseType.error,
+          error: serializeError(error),
+        },
+        null,
+      )
+      this.#end(error)
       return
     }
     this.#end(ABORT_REASON_ENDED)

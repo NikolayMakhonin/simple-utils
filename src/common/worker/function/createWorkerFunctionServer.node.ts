@@ -66,6 +66,6 @@ describe('createWorkerFunctionServer', () => {
       await calcMinifiedSize([
         new URL('./createWorkerFunctionServer.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(1991)
+    ).toBeLessThanOrEqual(2031)
   })
 })

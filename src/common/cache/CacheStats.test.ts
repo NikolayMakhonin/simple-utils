@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
+import { ManualPromise } from 'src/common/async/promise/ManualPromise'
 import { delay } from 'src/common/async/wait/delay'
 import type { ConverterAsync } from 'src/common/converter'
 import type { PromiseOrValue } from 'src/common/types/common'
 import { CacheStats } from './CacheStats'
 import { MemoryStorage } from './MemoryStorage'
-import type { CacheStat } from './types'
+import type { CacheStat, IStorageDb } from './types'
 
 describe('CacheStats', () => {
   type Entries = [key: string, stat: CacheStat][]
@@ -54,22 +55,42 @@ describe('CacheStats', () => {
     await testWithStorage([])
   })
 
-  it('reads the storage once, at the first call', async () => {
+  it('get and set read no other stat, and getTotalSize and getEntries read all stats once', async () => {
     const storage = new MemoryStorage<string, CacheStat>()
     storage.set('a', createStat(3))
+    storage.set('b', createStat(4))
+    const storageGet = vi.spyOn(storage, 'get')
     const getEntries = vi.spyOn(storage, 'getEntries')
     const stats = new CacheStats({ storage })
-    expect(getEntries).toHaveBeenCalledTimes(0)
-    await Promise.all([
-      stats.getTotalSize(),
-      stats.get('a'),
-      stats.set('b', createStat(5)),
-    ])
-    await test(stats, [
+
+    expect(await stats.get('a')).toEqual(createStat(3))
+    expect(await stats.get('absent')).toBeNull()
+    await stats.set('c', createStat(5))
+    // The stat that set has stored comes from memory
+    expect(await stats.get('c')).toEqual(createStat(5))
+    expect(storageGet.mock.calls).toEqual([['a'], ['absent']])
+    expect(getEntries).not.toHaveBeenCalled()
+
+    const entries: Entries = [
       ['a', createStat(3)],
-      ['b', createStat(5)],
-    ])
+      ['b', createStat(4)],
+      ['c', createStat(5)],
+    ]
+    expect(
+      await Promise.all([
+        stats.getTotalSize(),
+        stats.getEntries(),
+        stats.getTotalSize(),
+      ]),
+    ).toEqual([12, new Map(entries), 12])
+    await test(stats, entries)
     expect(getEntries).toHaveBeenCalledTimes(1)
+    // After the read of all stats, only a key that is not among them asks the storage
+    expect(storageGet.mock.calls).toEqual([['a'], ['absent'], ['absent']])
+    // So get finds a stat that other code adds later, while the sum stays that of the stats that were read
+    storage.set('d', createStat(6))
+    expect(await stats.get('d')).toEqual(createStat(6))
+    expect(await stats.getTotalSize()).toBe(12)
   })
 
   it('the storage keeps the stats in the form that the converter gives', async () => {
@@ -78,6 +99,8 @@ describe('CacheStats', () => {
       storage.set('a', JSON.stringify(createStat(3)))
       storage.set('b', JSON.stringify(createStat(4)))
       const stats = new CacheStats({ storage, converter })
+      // A stat that is read alone goes through the converter too
+      expect(await stats.get('a')).toEqual(createStat(3))
       await stats.set('b', createStat(5))
       await test(stats, [
         ['a', createStat(3)],
@@ -117,13 +140,8 @@ describe('CacheStats', () => {
     ])
   })
 
-  it('after a failed load, the next call loads the stats again', async () => {
-    const storage = new MemoryStorage<string, CacheStat>()
-    storage.set('a', createStat(3))
-    const errorStorage = new Error('storage')
-    vi.spyOn(storage, 'getEntries').mockImplementationOnce(() => {
-      throw errorStorage
-    })
+  /** A converter whose `from` throws at its first call and rejects at its second one */
+  function createConverterFailing() {
     const errorThrown = new Error('thrown by the converter')
     const errorRejected = new Error('rejected by the converter')
     const from = vi
@@ -132,18 +150,84 @@ describe('CacheStats', () => {
         throw errorThrown
       })
       .mockRejectedValueOnce(errorRejected)
-    const stats = new CacheStats({
-      storage,
-      converter: { to: stat => stat, from },
+    return {
+      converter: { to: (stat: CacheStat) => stat, from },
+      errors: [errorThrown, errorRejected],
+    }
+  }
+
+  it('after a failed read of all stats, the next call reads them again', async () => {
+    const storage = new MemoryStorage<string, CacheStat>()
+    storage.set('a', createStat(3))
+    const errorStorage = new Error('storage')
+    vi.spyOn(storage, 'getEntries').mockImplementationOnce(() => {
+      throw errorStorage
     })
-    for (const error of [errorStorage, errorThrown, errorRejected]) {
-      const calls = [stats.getTotalSize(), stats.get('a')]
+    const { converter, errors } = createConverterFailing()
+    const stats = new CacheStats({ storage, converter })
+    for (const error of [errorStorage, ...errors]) {
+      const calls = [stats.getTotalSize(), stats.getEntries()]
       await expect(Promise.allSettled(calls)).resolves.toEqual([
         { status: 'rejected', reason: error },
         { status: 'rejected', reason: error },
       ])
     }
     await test(stats, [['a', createStat(3)]])
+  })
+
+  it('after a failed read of one stat, the next call reads it again', async () => {
+    const storage = new MemoryStorage<string, CacheStat>()
+    storage.set('a', createStat(3))
+    const errorStorage = new Error('storage')
+    vi.spyOn(storage, 'get').mockImplementationOnce(() => {
+      throw errorStorage
+    })
+    const { converter, errors } = createConverterFailing()
+    const stats = new CacheStats({ storage, converter })
+    for (const error of [errorStorage, ...errors]) {
+      await expect(stats.get('a')).rejects.toBe(error)
+    }
+    expect(await stats.get('a')).toEqual(createStat(3))
+  })
+
+  it('a stat that set changes during the read of all stats stays as set has left it', async () => {
+    const memory = new MemoryStorage<string, CacheStat>()
+    memory.set('a', createStat(3))
+    memory.set('b', createStat(4))
+    memory.set('c', createStat(5))
+    const storage: IStorageDb<string, CacheStat> = memory
+    // The read gives the stats as they were at its start
+    const entriesAtStart = memory.getEntries()
+    const read = new ManualPromise<Map<string, CacheStat>>()
+    vi.spyOn(storage, 'getEntries').mockReturnValueOnce(read.promise)
+    const stats = new CacheStats({ storage })
+    const totalSize = stats.getTotalSize()
+    await stats.set('a', null)
+    await stats.set('b', createStat(1))
+    await stats.set('d', createStat(7))
+    read.resolve(entriesAtStart)
+    expect(await totalSize).toBe(13)
+    await test(stats, [
+      ['b', createStat(1)],
+      ['c', createStat(5)],
+      ['d', createStat(7)],
+    ])
+  })
+
+  it('a removal whose write ends after the read of all stats counts too', async () => {
+    const memory = new MemoryStorage<string, CacheStat>()
+    memory.set('a', createStat(3))
+    memory.set('b', createStat(4))
+    const storage: IStorageDb<string, CacheStat> = memory
+    const removed = new ManualPromise()
+    vi.spyOn(storage, 'delete').mockReturnValueOnce(removed.promise)
+    const stats = new CacheStats({ storage })
+    const removal = stats.set('a', null)
+    // The read of all stats still gets the stat of a
+    expect(await stats.getTotalSize()).toBe(7)
+    removed.resolve()
+    await removal
+    await test(stats, [['b', createStat(4)]])
   })
 
   it('a failed write to the storage leaves the stats as they are', async () => {

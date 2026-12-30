@@ -154,12 +154,28 @@ describe('Cache', () => {
     expect(statDelete).not.toHaveBeenCalled()
   })
 
-  it('a failed load of the stats is repeated by the next call', async () => {
+  it('a failed read of the stat fails the call before func runs, and the next call reads it again', async () => {
     const { cache, storages } = createCache()
-    const error = new Error('stat load error')
-    vi.spyOn(storages.stat, 'getEntries').mockRejectedValueOnce(error)
-    await expect(cache.getOrCreate('a', () => 1)).rejects.toBe(error)
-    expect(await cache.getOrCreate('a', () => 2)).toBe(2)
+    const error = new Error('stat read error')
+    vi.spyOn(storages.stat, 'get').mockImplementationOnce(() => {
+      throw error
+    })
+    const func = vi.fn(() => 1)
+    await expect(cache.getOrCreate('a', func)).rejects.toBe(error)
+    expect(func).not.toHaveBeenCalled()
+    expect(await cache.getOrCreate('a', func)).toBe(1)
+  })
+
+  it('without totalSize, never reads the stats of all keys', async () => {
+    const { cache, storages } = createCache()
+    const getEntries = vi.spyOn(storages.stat, 'getEntries')
+    const error = new Error('the failure of func')
+    await cache.getOrCreate('a', () => 1)
+    await cache.getOrCreate('a', () => 2)
+    await expect(cache.getOrCreate('b', fail(error))).rejects.toBe(error)
+    await cache.delete('a')
+    await cache.clear()
+    expect(getEntries).not.toHaveBeenCalled()
   })
 
   it('throws the error of a storage that fails to keep a new value', async () => {
@@ -490,6 +506,29 @@ describe('Cache', () => {
       await add(test, { b: 10 })
       expect(storages.value.getKeys()).toEqual(['b'])
       expect(storages.stat.getKeys()).toEqual(['b'])
+    })
+
+    it('reads the stats of all keys only for a call that has no kept value to give, and counts them', async () => {
+      const { cache: cacheOld, storages } = createCache()
+      await cacheOld.getOrCreate('a', () => 1)
+      const { cache } = createCache({ storages, totalSize: [0, 2] })
+      const getEntries = vi.spyOn(storages.stat, 'getEntries')
+      expect(await cache.getOrCreate('a', () => 9)).toBe(1)
+      expect(getEntries).not.toHaveBeenCalled()
+      // With the value that was kept before, the sum is 3
+      expect(await cache.getOrCreate('b', () => 2)).toBe(2)
+      expect(getEntries).toHaveBeenCalledTimes(1)
+      expect(storages.value.getKeys()).toEqual(['b'])
+    })
+
+    it('a failed read of all stats fails the call before func runs, and the next call reads them again', async () => {
+      const { cache, storages } = createCache({ totalSize: [0, 10] })
+      const error = new Error('stat read error')
+      vi.spyOn(storages.stat, 'getEntries').mockRejectedValueOnce(error)
+      const func = vi.fn(() => 1)
+      await expect(cache.getOrCreate('a', func)).rejects.toBe(error)
+      expect(func).not.toHaveBeenCalled()
+      expect(await cache.getOrCreate('a', func)).toBe(1)
     })
   })
 

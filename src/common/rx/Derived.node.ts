@@ -8,6 +8,6 @@ describe('Derived', () => {
         new URL('./Derived.ts', import.meta.url),
         new URL('./DerivedConnection.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(1965)
+    ).toBeLessThanOrEqual(2268)
   })
 })

@@ -222,9 +222,9 @@ export type WorkerConnection = {
   /** Tells once that the connection no longer needs the worker, so that the connector can use it again or end it */
   release(): void
   /**
-   * Tells before the release that the worker must serve no other connection, because it can still run the cancelled
-   * operation of this one, or because it has failed. So the connector can end the worker at once. A repeated call changes
-   * nothing
+   * Tells before the release that the worker must serve no other connection, because it can still run the operation of
+   * this one, which was cancelled or has ended in another way, or because it has failed. So the connector can end the
+   * worker at once. A repeated call changes nothing
    */
   abort(): void
 }

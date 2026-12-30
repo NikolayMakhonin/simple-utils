@@ -100,6 +100,13 @@ const fatal = createWorkerFunctionServer<null, null>({
   },
 })
 
+/** Throws an error, as a function that fails does, so that its call ends while its worker stays usable */
+const throws = createWorkerFunctionServer<null, null>({
+  func() {
+    throw new Error('[test] function')
+  },
+})
+
 /**
  * Throws from its listener of the events of the client, and waits for the end of its call,
  * so that exclusively the error of the listener ends the call
@@ -142,6 +149,7 @@ workerServerRegister({
   sum,
   busy,
   fatal,
+  throws,
   listenerThrows,
   unhandledRejection,
   exit,

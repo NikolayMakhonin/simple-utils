@@ -7,6 +7,6 @@ describe('combineAbortSignals', () => {
       await calcMinifiedSize([
         new URL('./combineAbortSignals.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(1020)
+    ).toBeLessThanOrEqual(1150)
   })
 })

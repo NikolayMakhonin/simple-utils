@@ -42,6 +42,12 @@ export interface IWorkerClient<RequestData, ResponseData> extends ISubject<
 
   /** Closes the connection for ever. Resolves when the worker has closed it too */
   close(): Promise<void>
+
+  /**
+   * Closes the connection like close(), but for a worker that can still run the work of this connection. The connector
+   * can then end the worker at once, in the middle of this work, so that it serves no other connection beside it
+   */
+  abort(): Promise<void>
 }
 
 export type WorkerClientOptions = {
@@ -71,10 +77,7 @@ export class WorkerClient<RequestData, ResponseData> implements IWorkerClient<
     this.#options = options
     this.#unsubscribeAbort =
       options.abortSignal?.subscribe(() => {
-        // The worker can still run the cancelled work. So it is not released at once as by close(), but only when the
-        // connection has closed, and the connector learns that it can end the worker
-        this.#connection?.abort()
-        void this.#closeConnection()
+        void this.abort()
       }) ?? null
   }
 
@@ -219,6 +222,13 @@ export class WorkerClient<RequestData, ResponseData> implements IWorkerClient<
     return this.#closeConnection()
   }
 
+  abort(): Promise<void> {
+    // The worker can still run the work of this connection. So it is not released at once as by close(), but only when the
+    // connection has closed, and the connector learns that it can end the worker
+    this.#connection?.abort()
+    return this.#closeConnection()
+  }
+
   /** Unlike close(), it leaves the release of the worker to the end of the connection */
   #closeConnection(): Promise<void> {
     this.#closePromise ??= this.#close()
@@ -229,6 +239,9 @@ export class WorkerClient<RequestData, ResponseData> implements IWorkerClient<
     // Only the end counts here. The error of a failed connection goes to the caller of connect()
     await this.#connectPromise?.catch(EMPTY_FUNC)
     if (this.#status === WorkerClientStatus.disconnected) {
+      // The method abort() leaves the release to the end of the connection, and this client has none. So its subscription
+      // to the abort signal ends here
+      this.#release()
       this.#setStatus(WorkerClientStatus.closed)
     } else if (this.#status === WorkerClientStatus.connected) {
       this.#setStatus(WorkerClientStatus.closing)

@@ -358,6 +358,38 @@ describe('Subject', () => {
       ])
     })
 
+    it('starts for the listener that the first listener has subscribed before it threw', () => {
+      const error = new Error('error')
+      function test(options?: SubjectOptions<number>) {
+        const { subject, events } = createSubject(options)
+        let isInner = false
+        expect(() =>
+          subject.subscribe(value => {
+            events.push(`outer ${value}`)
+            if (!isInner) {
+              isInner = true
+              subject.subscribe(o => {
+                events.push(`inner ${o}`)
+              })
+            }
+            throw error
+          }),
+        ).toThrow(error)
+        void subject.emit(2)
+        return events
+      }
+      // The first listener throws at the last value, before the start
+      expect(test({ hasLast: true, last: 0 })).toEqual([
+        ...['outer 0', 'inner 0'],
+        ...['start', 'inner 1', 'inner 2'],
+      ])
+      // It throws at the value that the start emits, so this start fails, and a second one follows
+      expect(test()).toEqual([
+        ...['start', 'outer 1', 'inner 1'],
+        ...['start', 'inner 1', 'inner 2'],
+      ])
+    })
+
     it('a listener can subscribe another one also at a value that the start emits', () => {
       const { subject, events } = createSubject()
       subject.subscribe(value => {
@@ -413,6 +445,21 @@ describe('Subject', () => {
       expect(values).toEqual([1, 1, 2])
       expect(subject.last).toBe(2)
     })
+
+    it('with autoClear, clears the state also if its stop throws', () => {
+      const error = new Error('error')
+      const subject = new Subject<number>({
+        emitLastEvent: true,
+        autoClear: true,
+        startStopNotifier: () => () => {
+          throw error
+        },
+      })
+      const unsubscribe = subject.subscribe(() => {})
+      void subject.emit(1)
+      expect(unsubscribe).toThrow(error)
+      expect(subject.hasLast).toBe(false)
+    })
   })
 
   it('emit waits for the promises of the listeners', async () => {
@@ -442,21 +489,97 @@ describe('Subject', () => {
     await result
   })
 
-  it('an error of a listener goes to the code that emits, and the next emit works again', () => {
-    const subject = new Subject<number>()
-    const error = new Error('error')
-    const values: number[] = []
-    subject.subscribe(value => {
-      if (value === 1) {
-        throw error
+  describe('a listener that throws', () => {
+    /** Subscribes a listener that adds each value to the list, with its name in front */
+    function addListener(
+      subject: Subject<number>,
+      values: string[],
+      name: string,
+    ) {
+      subject.subscribe(value => {
+        values.push(`${name} ${value}`)
+      })
+    }
+
+    /** Subscribes a listener that throws the error for the value 1 */
+    function addListenerFailing(subject: Subject<number>, error: Error) {
+      subject.subscribe(value => {
+        if (value === 1) {
+          throw error
+        }
+      })
+    }
+
+    /** Gives what func throws */
+    function getThrown(func: () => unknown): unknown {
+      try {
+        func()
+      } catch (error) {
+        return error
       }
+      throw new Error('[test] the call threw nothing')
+    }
+
+    it('its error goes to the code that emits, after all other listeners have got the event', () => {
+      const subject = new Subject<number>()
+      const error = new Error('error')
+      const values: string[] = []
+      addListener(subject, values, 'before')
+      addListenerFailing(subject, error)
+      addListener(subject, values, 'after')
+      expect(getThrown(() => subject.emit(1))).toBe(error)
+      expect(values).toEqual(['before 1', 'after 1'])
+      void subject.emit(2)
+      expect(values.slice(2)).toEqual(['before 2', 'after 2'])
     })
-    subject.subscribe(value => {
-      values.push(value)
+
+    it('the errors of several listeners come as one AggregateError, in the order of the listeners', () => {
+      const subject = new Subject<number>()
+      const errors = [new Error('first'), new Error('second')]
+      const values: string[] = []
+      addListenerFailing(subject, errors[0])
+      addListener(subject, values, 'between')
+      addListenerFailing(subject, errors[1])
+      const thrown = getThrown(() => subject.emit(1))
+      expect(thrown).toBeInstanceOf(AggregateError)
+      const { errors: thrownErrors } = thrown as AggregateError
+      expect(thrownErrors).toHaveLength(2)
+      expect(thrownErrors[0]).toBe(errors[0])
+      expect(thrownErrors[1]).toBe(errors[1])
+      expect(values).toEqual(['between 1'])
     })
-    expect(() => subject.emit(1)).toThrow(error)
-    void subject.emit(2)
-    expect(values).toEqual([2])
+
+    it('an error of invalidate goes to the code that emits after each invalidate has been called, and no listener gets this event', () => {
+      const subject = new Subject<number>()
+      const error = new Error('error')
+      const events: string[] = []
+      let hasToThrow = true
+      function subscribe(name: string, isFailing: boolean) {
+        subject.subscribe(
+          value => {
+            events.push(`${name} ${value}`)
+          },
+          () => {
+            events.push(`${name} invalidate`)
+            if (isFailing && hasToThrow) {
+              throw error
+            }
+          },
+        )
+      }
+      subscribe('first', true)
+      subscribe('second', false)
+      expect(getThrown(() => subject.emit(1))).toBe(error)
+      expect(events).toEqual(['first invalidate', 'second invalidate'])
+      hasToThrow = false
+      void subject.emit(2)
+      expect(events.slice(2)).toEqual([
+        'first invalidate',
+        'second invalidate',
+        'first 2',
+        'second 2',
+      ])
+    })
   })
 
   it('update', () => {
@@ -499,8 +622,10 @@ describe('Subject', () => {
         return { values, hasLast: subject.hasLast, last: subject.last }
       }
       const withoutLast = { hasLast: false, last: undefined }
-      expect(test(null)).toEqual({ values: [], ...withoutLast })
-      expect(test('throw')).toEqual({ values: [], ...withoutLast })
+      // The inner emit throws to the first listener, and the outer emit throws this error after it has called the other
+      // listeners. The value 1 stays out of date, so of them only the one without invalidate gets it
+      expect(test(null)).toEqual({ values: [1], ...withoutLast })
+      expect(test('throw')).toEqual({ values: [1], ...withoutLast })
       // Nobody gets the value 2, so both listeners after the first one get the value 1
       expect(test(false)).toEqual({ values: [1, 1], ...withoutLast })
       expect(test('emitLast')).toEqual({

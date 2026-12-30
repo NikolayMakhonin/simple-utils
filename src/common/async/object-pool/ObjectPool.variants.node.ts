@@ -19,6 +19,8 @@ type Item = {
   isUsed: boolean
   /** It is true as soon as destroy has been called */
   isDestroyed: boolean
+  /** A call that uses the object can break it. The object pool then has to destroy it when it comes back */
+  isBroken: boolean
 }
 
 type Args = {
@@ -88,12 +90,13 @@ async function testCalls(args: Args): Promise<Set<string>> {
   const objectPool = new ObjectPool<Item>({
     pool,
     heldObjects: true,
+    isBroken: item => item.isBroken,
     create: () =>
       callSoon(() => {
         if (isOneOf(10)) {
           throw new ExpectedError('create')
         }
-        const item = { isUsed: false, isDestroyed: false }
+        const item = { isUsed: false, isDestroyed: false, isBroken: false }
         items.push(item)
         return item
       }),
@@ -103,7 +106,7 @@ async function testCalls(args: Args): Promise<Set<string>> {
       // The method clear has taken all free objects before it destroys them
       const freeCount = objectPool.availableObjects.length
       check(
-        freeCount === 0 || freeCount === heldCountMax,
+        item.isBroken || freeCount === 0 || freeCount === heldCountMax,
         'An object is destroyed although the pool can keep it',
       )
       item.isDestroyed = true
@@ -123,9 +126,9 @@ async function testCalls(args: Args): Promise<Set<string>> {
     )
     check(
       availableObjects.every(
-        o => !o.isUsed && !o.isDestroyed && !heldObjects!.has(o),
+        o => !o.isUsed && !o.isDestroyed && !o.isBroken && !heldObjects!.has(o),
       ),
-      'A free object is used, destroyed, or in heldObjects',
+      'A free object is used, destroyed, broken, or in heldObjects',
     )
     check(
       availableObjects.length <= heldCountMax &&
@@ -142,12 +145,16 @@ async function testCalls(args: Args): Promise<Set<string>> {
     given.forEach(o => {
       check(!o.isUsed, 'An object is used by two calls')
       check(!o.isDestroyed, 'An object is used after it has been destroyed')
+      check(!o.isBroken, 'A call gets a broken object')
       o.isUsed = true
     })
     checkObjectPool()
     await delay(randomInt(rnd, 0, 4), null, clock)
     given.forEach(o => {
       o.isUsed = false
+      if (isOneOf(10)) {
+        o.isBroken = true
+      }
     })
   }
 

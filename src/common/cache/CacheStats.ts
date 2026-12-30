@@ -1,5 +1,6 @@
 import type { CacheStat, ICacheStats, IStorageDb } from './types'
 import type { ConverterAsync } from 'src/common/converter'
+import type { PromiseOrValue } from 'src/common/types/common'
 import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
 
 export type CacheStatOptions<Key, Stat extends CacheStat, StatStored> = {
@@ -9,9 +10,11 @@ export type CacheStatOptions<Key, Stat extends CacheStat, StatStored> = {
 }
 
 /**
- * Keeps the stats of a cache in a storage. The first call of a method reads all stats of the storage into memory. If
- * this read fails, the call fails with the same error, and the next call reads the storage again. After a successful
- * read, changes that other code makes in the storage have no effect here
+ * Keeps the stats of a cache in a storage. A call of get or set reads or writes the stat of its key alone, and the first
+ * call of getTotalSize or getEntries reads all stats of the storage. If a read fails, the call fails with the same error,
+ * and the next call reads the storage again.
+ * A stat that the method set has stored, or that the read of all stats has got, is not read again. So what other code
+ * changes in the storage after that has no effect on such a stat, and none on what getTotalSize and getEntries give
  */
 export class CacheStats<
   Key,
@@ -19,67 +22,105 @@ export class CacheStats<
   StatStored,
 > implements ICacheStats<Key, Stat> {
   readonly #options: CacheStatOptions<Key, Stat, StatStored>
-  #stats: Promise<StatsLoaded<Key, Stat>> | null = null
+  // The stats that the method set has stored, and those that a read of all stats has got
+  readonly #entries = new Map<Key, Stat>()
+  // The sum of the sizes of #entries
+  #totalSize = 0
+  // The read of all stats that runs or has succeeded. Null before the first one, and after a failed one
+  #allLoaded: Promise<void> | null = null
+  // The keys whose stats the method set has changed since the running read of all stats has started. Null while none runs
+  #keysChanged: Set<Key> | null = null
 
   constructor(options: CacheStatOptions<Key, Stat, StatStored>) {
     this.#options = options
   }
 
   getTotalSize(): Promise<number> {
-    return this.#load().then(stats => stats.totalSize)
+    return this.#loadAll().then(() => this.#totalSize)
   }
 
-  get(key: Key): Promise<Stat | null> {
-    return this.#load().then(stats => stats.entries.get(key) ?? null)
+  get(key: Key): PromiseOrValue<Stat | null> {
+    return this.#entries.get(key) ?? this.#read(key)
   }
 
   async set(key: Key, statNew: Stat | null | undefined): Promise<void> {
     const { storage, converter } = this.#options
-    const stats = await this.#load()
-    // The old size is read after the storage has the change, because another call can replace the stat in the meantime
     if (statNew == null) {
       await storage.delete(key)
-      stats.totalSize -= stats.entries.get(key)?.size ?? 0
-      stats.entries.delete(key)
     } else {
       const statStored = converter
         ? await converter.to(statNew)
         : (statNew as unknown as StatStored)
       await storage.set(key, statStored)
-      stats.totalSize += statNew.size - (stats.entries.get(key)?.size ?? 0)
-      stats.entries.set(key, statNew)
     }
+    this.#setEntry(key, statNew)
+    // A read of all stats that runs now can have got the stat of this key before the change, so it has to leave the key
+    // as it is now
+    this.#keysChanged?.add(key)
   }
 
   getEntries(): Promise<ReadonlyMap<Key, Stat>> {
-    return this.#load().then(stats => stats.entries)
+    return this.#loadAll().then(() => this.#entries)
   }
 
-  #load(): Promise<StatsLoaded<Key, Stat>> {
-    this.#stats ??= loadStats(this.#options).catch((error: unknown) => {
-      // The error can be a temporary one, so the next call loads the stats again
-      this.#stats = null
+  /** Reads all stats of the storage, once for all calls unless the read fails */
+  #loadAll(): Promise<void> {
+    this.#allLoaded ??= this.#load().catch((error: unknown) => {
+      // The error can be a temporary one, so the next call reads the stats again
+      this.#allLoaded = null
       throw error
     })
-    return this.#stats
+    return this.#allLoaded
+  }
+
+  async #load(): Promise<void> {
+    const keysChanged = new Set<Key>()
+    this.#keysChanged = keysChanged
+    try {
+      const entries = await loadStats(this.#options)
+      entries.forEach((stat, key) => {
+        // The storage can have given this stat before the method set has replaced or removed it
+        if (!keysChanged.has(key)) {
+          this.#setEntry(key, stat)
+        }
+      })
+    } finally {
+      this.#keysChanged = null
+    }
+  }
+
+  /** Gives the stat that the storage has for the key, or null if it has none */
+  async #read(key: Key): Promise<Stat | null> {
+    const { storage, converter } = this.#options
+    const statStored = await storage.get(key)
+    if (statStored == null) {
+      return null
+    }
+    return converter
+      ? converter.from(statStored)
+      : (statStored as unknown as Stat)
+  }
+
+  /** Puts the stat of the key into #entries, or removes it if the stat is null or undefined, and keeps #totalSize right */
+  #setEntry(key: Key, stat: Stat | null | undefined): void {
+    const entries = this.#entries
+    const sizeOld = entries.get(key)?.size ?? 0
+    if (stat == null) {
+      entries.delete(key)
+      this.#totalSize -= sizeOld
+    } else {
+      entries.set(key, stat)
+      this.#totalSize += stat.size - sizeOld
+    }
   }
 }
 
-type StatsLoaded<Key, Stat> = {
-  readonly entries: Map<Key, Stat>
-  totalSize: number
-}
-
+/** Gives all stats that the storage has, in the form that the converter reads */
 async function loadStats<Key, Stat extends CacheStat, StatStored>({
   storage,
   converter,
-}: CacheStatOptions<Key, Stat, StatStored>): Promise<StatsLoaded<Key, Stat>> {
-  const stats: StatsLoaded<Key, Stat> = { entries: new Map(), totalSize: 0 }
-  function addStat(key: Key, stat: Stat): void {
-    stats.entries.set(key, stat)
-    stats.totalSize += stat.size
-  }
-
+}: CacheStatOptions<Key, Stat, StatStored>): Promise<Map<Key, Stat>> {
+  const stats = new Map<Key, Stat>()
   const promises: Promise<void>[] = []
   const entriesStored = await storage.getEntries()
   entriesStored.forEach((statStored, key) => {
@@ -89,12 +130,12 @@ async function loadStats<Key, Stat extends CacheStat, StatStored>({
     if (isPromiseLike(stat)) {
       promises.push(
         stat.then(o => {
-          addStat(key, o)
+          stats.set(key, o)
         }),
       )
     } else {
       // With a promise for these stats too, the load took 2.6 to 3.6 times as long in Node.js 22
-      addStat(key, stat)
+      stats.set(key, stat)
     }
   })
   await Promise.all(promises)

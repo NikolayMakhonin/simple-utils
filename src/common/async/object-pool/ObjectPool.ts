@@ -11,8 +11,10 @@ import { Pools } from 'src/common/async/pool/Pools'
 import { type Priority } from 'src/common/async/priority/Priority'
 import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
 import { toPromise } from 'src/common/async/promise/toPromise'
+import { throwErrors } from 'src/common/async/throwErrors'
 import { checkRange } from './checkRange'
 import { type IObjectPool } from './contracts'
+import { callAll, checkCreated, splitBroken } from './helpers'
 import { type IStackPool, StackPool } from './StackPool'
 
 export type ObjectPoolArgs<TObject extends object> = {
@@ -26,6 +28,12 @@ export type ObjectPoolArgs<TObject extends object> = {
   create: () => PromiseLikeOrValue<TObject>
   /** Destroys an object that leaves the object pool. Several calls of it can run at the same time too */
   destroy?: null | ((obj: TObject) => PromiseLikeOrValue<void>)
+  /**
+   * Tells whether an object can no longer be used, such as a connection that has closed. The object pool asks it for each
+   * object that comes back, and destroys a broken one in place of keeping it for the next caller. An object that breaks
+   * while it is free stays among the free ones. Default: no object is broken
+   */
+  isBroken?: null | ((obj: TObject) => boolean)
 }
 
 /** An object pool that creates an object when a caller needs one and none is free, and keeps it for the next callers */
@@ -44,6 +52,7 @@ export class ObjectPool<
   readonly #create: () => PromiseLikeOrValue<TObject>
   readonly #destroy:
     null | undefined | ((obj: TObject) => PromiseLikeOrValue<void>)
+  readonly #isBroken: null | undefined | ((obj: TObject) => boolean)
 
   constructor({
     pool,
@@ -51,6 +60,7 @@ export class ObjectPool<
     heldObjects,
     create,
     destroy,
+    isBroken,
   }: ObjectPoolArgs<TObject>) {
     this.#ownPool = new Pool(pool.heldCountMax)
     this.#pool = new Pools(pool, this.#ownPool)
@@ -59,6 +69,7 @@ export class ObjectPool<
     this.#heldObjects = heldObjects === true ? new Set() : heldObjects || null
     this.#create = create
     this.#destroy = destroy
+    this.#isBroken = isBroken
   }
 
   get pool(): IPool {
@@ -97,27 +108,47 @@ export class ObjectPool<
       false,
       '[ObjectPool][release]',
     )
+    const isBroken = this.#isBroken
+    // It comes before any change, so an error of isBroken leaves the objects with their caller
+    const split = isBroken
+      ? splitBroken(objects, startIndex, startIndex + count, isBroken)
+      : null
     if (this.#heldObjects) {
       for (let i = 0; i < count; i++) {
         this.#heldObjects.delete(objects[startIndex + i])
       }
     }
+    return split
+      ? this.#keepOrDestroy(split.usable, 0, split.usable.length, split.broken)
+      : this.#keepOrDestroy(objects, startIndex, startIndex + count, null)
+  }
+
+  /**
+   * Stores as many of the objects from start up to end as the object pool keeps, and frees their slots. Destroys the
+   * others together with the broken ones, and frees the slots of all these objects after that
+   */
+  #keepOrDestroy(
+    objects: readonly TObject[],
+    start: number,
+    end: number,
+    broken: TObject[] | null,
+  ): PromiseOrValue<void> {
     // There can be more objects than the object pool keeps, because an empty pool lets one caller hold more slots than
     // heldCountMax. The number of the free slots would be a wrong limit. A call of getWait holds its slots a moment before
     // it takes the objects for them, and in between, these objects are still free ones
     const keptCount = Math.min(
-      count,
+      end - start,
       Math.max(0, this.#ownPool.heldCountMax - this.#availableObjects.size),
     )
-    const keptEnd = startIndex + keptCount
-    this.#availableObjects.release(objects, startIndex, keptEnd)
-    const destroyed =
-      keptCount < count
-        ? this.#destroyAndRelease(
-            objects.slice(keptEnd, startIndex + count),
-            this.#pool,
-          )
-        : undefined
+    const keptEnd = start + keptCount
+    this.#availableObjects.release(objects, start, keptEnd)
+    const surplus = keptEnd < end ? objects.slice(keptEnd, end) : null
+    // The objects that leave the object pool
+    const dropped =
+      broken && surplus ? broken.concat(surplus) : (broken ?? surplus)
+    const destroyed = dropped
+      ? this.#destroyAndRelease(dropped, this.#pool)
+      : undefined
     const released = this.#pool.release(keptCount)
     return isPromiseLike(released)
       ? Promise.all([released, destroyed]).then(EMPTY_FUNC)
@@ -196,11 +227,8 @@ export class ObjectPool<
       ? await callAll(objects.length, i => destroy(objects[i]))
       : []
     await pool.release(objects.length)
-    if (errors.length === 1) {
-      throw errors[0]
-    }
-    if (errors.length > 1) {
-      throw new AggregateError(
+    if (errors.length > 0) {
+      throwErrors(
         errors,
         `[ObjectPool] destroy failed for ${errors.length} objects`,
       )
@@ -252,44 +280,4 @@ export class ObjectPool<
     this.#ownPool.hold(objects.length)
     await this.#destroyAndRelease(objects, this.#ownPool)
   }
-}
-
-/**
- * Calls func `count` times, with the numbers from 0 on, and does not wait between the calls. After all calls have ended,
- * gives the errors of those that have failed. If func returns no promise, it gives them at once
- */
-function callAll(
-  count: number,
-  func: (index: number) => PromiseLikeOrValue<void>,
-): PromiseOrValue<unknown[]> {
-  const errors: unknown[] = []
-  let promises: Promise<void>[] | null = null
-  function addError(error: unknown): void {
-    errors.push(error)
-  }
-  for (let i = 0; i < count; i++) {
-    try {
-      const result = func(i)
-      if (isPromiseLike(result)) {
-        promises ??= []
-        promises.push(toPromise(result).catch(addError))
-      }
-    } catch (error) {
-      addError(error)
-    }
-  }
-  return promises ? Promise.all(promises).then(() => errors) : errors
-}
-
-/**
- * Gives the object that the function `create` has returned. Throws if it is null or undefined, which code without the
- * checks of TypeScript can return
- */
-function checkCreated<TObject extends object>(
-  obj: TObject | null | undefined,
-): TObject {
-  if (obj == null) {
-    throw new Error('[ObjectPool] create returned null or undefined')
-  }
-  return obj
 }

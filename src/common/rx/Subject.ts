@@ -1,4 +1,6 @@
+/* eslint-disable max-lines -- The file holds one class, whose methods all work on its private fields. Code of another file cannot read these fields, so no part of the class can move out */
 import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
+import { throwErrors } from 'src/common/async/throwErrors'
 import { EMPTY_FUNC } from 'src/common/constants'
 import type { PromiseOrValue, Unsubscribe } from 'src/common/types/common'
 import type {
@@ -26,8 +28,9 @@ export type SubjectOptions<T> = {
 }
 
 /**
- * Like an EventEmitter with a single event: each call of emit calls all listeners. With its options, it can also keep
- * the last event for new listeners, and run a source of events as long as there are listeners
+ * Like an EventEmitter with a single event: each call of emit calls all listeners, also if some of them throw. Their
+ * errors are thrown by emit after that: one error as it is, and several as one AggregateError. With its options, it can
+ * also keep the last event for new listeners, and run a source of events as long as there are listeners
  */
 export class Subject<From = void> implements ISubject<From> {
   readonly #emitLast: boolean
@@ -120,11 +123,33 @@ export class Subject<From = void> implements ISubject<From> {
         this.#start()
       }
     } catch (error) {
-      // The caller gets no function to unsubscribe the listener
-      unsubscribe()
+      this.#removeFailed(subscription, isFirst, error)
       throw error
     }
     return unsubscribe
+  }
+
+  /**
+   * Removes a listener that has thrown this error during its subscription, because the caller gets no function to
+   * unsubscribe it. If it was the first one and has subscribed others, nothing runs for them: it threw before the start,
+   * or the start failed with its error. So the subject starts for them
+   */
+  #removeFailed(
+    subscription: Subscription<From>,
+    isFirst: boolean,
+    error: unknown,
+  ): void {
+    this.#unsubscribe(subscription)
+    if (isFirst && this.#subscriptions.size > 0) {
+      try {
+        this.#start()
+      } catch (errorOfStart) {
+        throwErrors(
+          [error, errorOfStart],
+          '[Subject] the first listener and the next start failed',
+        )
+      }
+    }
   }
 
   #start(): void {
@@ -165,12 +190,15 @@ export class Subject<From = void> implements ISubject<From> {
     this.#emitting = false
     const stop = this.#stop
     this.#stop = null
-    stop?.()
-    // The function stop can have led to a new listener
-    if (this.#autoClear && this.#subscriptions.size === 0) {
-      this.#hasLast = this.#hasLastInitial
-      this.#last = this.#lastInitial
-      this.#invalidated = false
+    try {
+      stop?.()
+    } finally {
+      // Also if stop throws, because the last listener has left then too. The function stop can have led to a new listener
+      if (this.#autoClear && this.#subscriptions.size === 0) {
+        this.#hasLast = this.#hasLastInitial
+        this.#last = this.#lastInitial
+        this.#invalidated = false
+      }
     }
   }
 
@@ -192,7 +220,10 @@ export class Subject<From = void> implements ISubject<From> {
     this.#passInvalidation(this.#subscriptions)
   }
 
-  /** Calls `invalidate` of the listeners, as a part of the invalidation that runs now, or as the beginning of a new one */
+  /**
+   * Calls `invalidate` of the listeners, as a part of the invalidation that runs now, or as the beginning of a new one.
+   * If some of them throw, it throws their errors after all of them have been called
+   */
   #passInvalidation(subscriptions: Iterable<Subscription<From>>): void {
     const isOutermost = invalidationCurrent === 0
     if (isOutermost) {
@@ -201,15 +232,23 @@ export class Subject<From = void> implements ISubject<From> {
     }
     this.#invalidating = true
     this.#invalidationNumber = invalidationCurrent
-    try {
-      for (const { invalidate } of subscriptions) {
-        invalidate?.()
+    let errors: unknown[] | null = null
+    for (const { invalidate } of subscriptions) {
+      if (invalidate) {
+        try {
+          invalidate()
+        } catch (error) {
+          errors ??= []
+          errors.push(error)
+        }
       }
-    } finally {
-      this.#invalidating = false
-      if (isOutermost) {
-        invalidationCurrent = 0
-      }
+    }
+    this.#invalidating = false
+    if (isOutermost) {
+      invalidationCurrent = 0
+    }
+    if (errors) {
+      throwErrors(errors, '[Subject] invalidate of several listeners failed')
     }
   }
 
@@ -251,9 +290,13 @@ export class Subject<From = void> implements ISubject<From> {
     }
   }
 
-  /** Gives the promises that listeners have returned, or null if there are none */
+  /**
+   * Gives the promises that listeners have returned, or null if there are none. If listeners throw, it throws their
+   * errors after all listeners have been called
+   */
   #callListeners(event: From): PromiseLike<void>[] | null {
     let promises: PromiseLike<void>[] | null = null
+    let errors: unknown[] | null = null
     this.#emitNumber++
     const emitNumber = this.#emitNumber
     for (const subscription of this.#subscriptions) {
@@ -263,13 +306,22 @@ export class Subject<From = void> implements ISubject<From> {
       // A listener before this one can have changed something, so that the event is out of date already. This one knows
       // that by invalidate, and will get the new event
       const isWaiting = this.#invalidated && invalidate != null
-      if (!isAddedLater && !isWaiting) {
+      if (isAddedLater || isWaiting) {
+        continue
+      }
+      try {
         const result = listener(event)
         if (isPromiseLike(result)) {
           promises ??= []
           promises.push(result)
         }
+      } catch (error) {
+        errors ??= []
+        errors.push(error)
       }
+    }
+    if (errors) {
+      throwErrors(errors, '[Subject] several listeners failed')
     }
     return promises
   }

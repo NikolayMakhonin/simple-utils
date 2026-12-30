@@ -1,10 +1,15 @@
 import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
 import type { EnumOf, PromiseLikeOrValue } from 'src/common/types/common'
+import type { ErrorSerialized } from '../serializeError'
 import type { IWorkerEventBus, WorkerData, WorkerEvent } from '../types'
 
 // region WorkerFunctionClient
 
-/** One call of a function in a worker. The caller and the running function can send each other events */
+/**
+ * One call of a function in a worker. The caller and the running function can send each other events.
+ * If the call ends before its function has ended, by a cancel or by an error on its way, such as an error of a listener,
+ * the connector can end the worker, because the function can still run there
+ */
 export interface IWorkerFunctionCall<
   Output,
   EventInput extends WorkerEvent<unknown> = never,
@@ -76,7 +81,10 @@ export type WorkerFunctionServerOptions<
   data: WorkerData<Input>
   /** Aborts when the caller cancels the call or is gone, and when the call has ended */
   abortSignal: IAbortSignalFast
-  /** Emits events to the caller, and gives the events of the caller. An error of a listener ends the call with this error */
+  /**
+   * Emits events to the caller, and gives the events of the caller. An error of a listener ends the call with this error,
+   * and the connector of the caller can then end the worker, because the function itself goes on
+   */
   eventBus: IWorkerEventBus<EventOutput, EventInput>
 }
 
@@ -127,12 +135,19 @@ export type WorkerFunctionResponseType = EnumOf<
 >
 export const WorkerFunctionResponseType = {
   output: 'output',
+  error: 'error',
   event: 'event',
 } as const
 
 export type WorkerFunctionResponseOutput<Output> = {
   type: typeof WorkerFunctionResponseType.output
   data: Output
+}
+
+/** The error that the function has thrown. Like the output, it tells the caller that the function has ended */
+export type WorkerFunctionResponseError = {
+  type: typeof WorkerFunctionResponseType.error
+  error: ErrorSerialized
 }
 
 export type WorkerFunctionResponseEvent<
@@ -142,12 +157,13 @@ export type WorkerFunctionResponseEvent<
   data: EventOutput
 }
 
-/** What the worker sends to the caller: events, and the output at the end */
+/** What the worker sends to the caller: events, and at the end the output of the function or the error that it has thrown */
 export type WorkerFunctionResponse<
   Output,
   EventOutput extends WorkerEvent<unknown>,
 > =
   | WorkerFunctionResponseOutput<Output>
+  | WorkerFunctionResponseError
   | WorkerFunctionResponseEvent<EventOutput>
 
 // endregion

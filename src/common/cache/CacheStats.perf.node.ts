@@ -14,7 +14,7 @@ describe('CacheStats perf', () => {
     return { dateModified: index, dateUsed: index + 1, size: index % 10 }
   }
 
-  it('get, set, and getTotalSize after the load, and the load', async () => {
+  it('get, set, and getTotalSize after the read of all stats, this read, and get before it', async () => {
     const storage = new MemoryStorage<string, CacheStat>()
     const keys: string[] = []
     const statsNew: CacheStat[] = []
@@ -24,6 +24,10 @@ describe('CacheStats perf', () => {
       storage.set(keys[i], createStat(i))
     }
     const stats = new CacheStats({ storage })
+    // After this call, it answers each call from memory
+    await stats.getTotalSize()
+    // It never reads all stats, so each call of its method get asks the storage
+    const statsUnread = new CacheStats({ storage })
     // The test puts the result of each call here, so that the engine cannot skip the work of a call
     let output: unknown = null
     const result = await calcPerformanceAsync({
@@ -46,18 +50,23 @@ describe('CacheStats perf', () => {
             output = await stats.getTotalSize()
           }
         },
-        // The first call of a method loads all stats of the storage
+        // The first call of getTotalSize reads all stats of the storage
         async () => {
           output = await new CacheStats({ storage }).getTotalSize()
+        },
+        async () => {
+          for (let i = 0; i < STATS_COUNT; i++) {
+            output = await statsUnread.get(keys[i])
+          }
         },
       ],
     })
     console.log(
-      '[test][CacheStats] measured get, set, and getTotalSize after the load, and the load' +
+      '[test][CacheStats] measured get, set, and getTotalSize after the read of all stats, this read, and get before it' +
         `\nresult:\n${inspect(result, { depth: null })}\noutput: ${typeof output}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [26941 +/- 995, 47004 +/- 1673, 18440 +/- 285, 25962 +/- 257]
-    // gc.allocatedBytes.absoluteDiff: [43352 +/- 0, 94560 +/- 0, 39352 +/- 0, 20912 +/- 0]
+    // cycles.absoluteDiff: [21019 +/- 1023, 37155 +/- 1259, 19226 +/- 1145, 38938 +/- 1966, 39648 +/- 458]
+    // gc.allocatedBytes.absoluteDiff: [24952 +/- 0, 68960 +/- 0, 43352 +/- 0, 28888 +/- 0, 67352 +/- 0]
   })
 })

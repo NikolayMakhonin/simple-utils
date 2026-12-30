@@ -4,7 +4,7 @@ import { Random, randomBoolean, randomInt, randomItem } from 'src/common/random'
 import type { Unsubscribe } from 'src/common/types/common'
 import { Derived } from './Derived'
 import { Subject } from './Subject'
-import type { IObservable } from './types'
+import type { Emit, IObservable } from './types'
 
 /** The newest version of each source that has led to a value, by the indexes of the sources */
 type Versions = Map<number, number>
@@ -23,25 +23,45 @@ type ListenerRecord = {
 type Args = {
   /** Decides the graph and everything that happens to it */
   graphSeed: number
+  /** A graph has from 1 to this number of derived */
+  derivedCountMax: number
+  /** How many random actions happen to a graph before the last changes of its sources */
+  actionsCount: number
+  /** Whether the function of one derived of the graph gives its values later, as an asynchronous one does */
+  hasAsyncFunc: boolean
 }
 
 describe('Derived in random graphs with cycles', () => {
-  const testVariants = createTestVariants(({ graphSeed }: Args) => {
-    testGraph(new Random(graphSeed))
+  const testVariants = createTestVariants((args: Args) => {
+    testGraph(new Random(args.graphSeed), args)
   })
 
   it('with emitLast, a change reaches each listener that depends on it, and does not go round without an end', async () => {
     const { iterations } = await testVariants({
       graphSeed: Array.from({ length: 3000 }, (_, i) => i),
+      derivedCountMax: [5],
+      actionsCount: [12],
+      hasAsyncFunc: [false],
+    })()
+    expect(iterations).toBe(3000)
+  })
+
+  // The graphs are larger here, because a derived that gives its value later seldom stops a small one
+  it('with emitLast, a change reaches each listener also if the function of one derived gives its values later', async () => {
+    const { iterations } = await testVariants({
+      graphSeed: Array.from({ length: 3000 }, (_, i) => i),
+      derivedCountMax: [14],
+      actionsCount: [40],
+      hasAsyncFunc: [true],
     })()
     expect(iterations).toBe(3000)
   })
 })
 
 /** Does random actions with a random graph, in which the nodes can depend on each other in any way */
-function testGraph(rnd: Random): void {
+function testGraph(rnd: Random, args: Args): void {
   const sourcesCount = randomInt(rnd, 1, 4)
-  const nodesCount = sourcesCount + randomInt(rnd, 1, 6)
+  const nodesCount = sourcesCount + randomInt(rnd, 1, args.derivedCountMax + 1)
   const sources = Array.from(
     { length: sourcesCount },
     () => new Subject<Versions | undefined>({ emitLastEvent: true }),
@@ -56,7 +76,14 @@ function testGraph(rnd: Random): void {
           randomInt(rnd, 0, nodesCount),
         ),
   )
-  const nodes = createNodes(sources, parents)
+  const asyncIndex = args.hasAsyncFunc
+    ? randomInt(rnd, sourcesCount, nodesCount)
+    : -1
+  // Gives the value that the function of this derived has computed and not given yet. It is null if no value waits
+  let emitLater: (() => void) | null = null
+  const nodes = createNodes(sources, parents, asyncIndex, emit => {
+    emitLater = emit
+  })
   const listeners = new Set<ListenerRecord>()
 
   function addListener(): void {
@@ -85,8 +112,15 @@ function testGraph(rnd: Random): void {
     void sources[index].emit(new Map([[index, versions[index]]]))
   }
 
+  /** Lets the function that gives its values later give the value that waits, if there is one */
+  function emitWaitingValue(): void {
+    const emit = emitLater
+    emitLater = null
+    emit?.()
+  }
+
   function act(): void {
-    const action = randomInt(rnd, 0, 7)
+    const action = randomInt(rnd, 0, 8)
     if (action === 0) {
       addListener()
     } else if (action === 1 && listeners.size > 0) {
@@ -95,19 +129,23 @@ function testGraph(rnd: Random): void {
       listeners.delete(record)
     } else if (action === 2) {
       randomItem(rnd, sources).invalidate()
+    } else if (action === 3 && emitLater) {
+      emitWaitingValue()
     } else {
       emitSource(randomInt(rnd, 0, sourcesCount))
     }
   }
 
   addListener()
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < args.actionsCount; i++) {
     act()
   }
   // A cycle begins with placeholders, and each change goes round only once. So the first value of a source can still miss
-  // some nodes, but every later one reaches all of them
+  // some nodes, but every later one reaches all of them, as soon as the function that gives its values later has given
+  // the one that it has computed from this change
   for (let i = 0; i < sourcesCount * 2; i++) {
     emitSource(i % sourcesCount)
+    emitWaitingValue()
   }
 
   for (const { nodeIndex, versions: versionsActual, isInvalid } of listeners) {
@@ -122,8 +160,16 @@ function testGraph(rnd: Random): void {
   }
 }
 
-/** Creates a derived for each node after the sources */
-function createNodes(sources: Observable[], parents: number[][]): Observable[] {
+/**
+ * Creates a derived for each node after the sources. The derived of the node asyncIndex, if there is one, gives each
+ * value only when the function that it has passed to setEmitLater is called
+ */
+function createNodes(
+  sources: Observable[],
+  parents: number[][],
+  asyncIndex: number,
+  setEmitLater: (emitLater: () => void) => void,
+): Observable[] {
   let computationsCount = 0
 
   /** Joins the versions of the values */
@@ -139,6 +185,17 @@ function createNodes(sources: Observable[], parents: number[][]): Observable[] {
     return result
   }
 
+  /** Like compute, but it gives the result later, as an asynchronous function does */
+  function computeLater(
+    values: (Versions | undefined)[],
+    emit: Emit<Versions | undefined>,
+  ): void {
+    const result = compute(values)
+    setEmitLater(() => {
+      void emit(result)
+    })
+  }
+
   const nodes = [...sources]
   for (let i = sources.length; i < parents.length; i++) {
     nodes[i] = new Derived<Observable[], Versions | undefined>(
@@ -146,7 +203,7 @@ function createNodes(sources: Observable[], parents: number[][]): Observable[] {
       parents[i].map(o => ({
         subscribe: (...args) => nodes[o].subscribe(...args),
       })),
-      compute,
+      i === asyncIndex ? computeLater : compute,
       { actionOnCircular: 'emitLast' },
     )
   }

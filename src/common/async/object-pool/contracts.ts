@@ -29,8 +29,8 @@ export interface IObjectPool<TObject extends object> {
    * Gives objects back to the object pool, and frees a slot for each of them. These are the objects from the index
    * `start` up to the index `end`, without the one at `end`. The defaults are the start and the end of the array, and an
    * `end` after the end of the array means its end.
-   * The object pool keeps at most `pool.heldCountMax` free objects. If there are more, it destroys the rest, and frees
-   * the slots of these objects after that, also if an object cannot be destroyed.
+   * The object pool keeps at most `pool.heldCountMax` free objects, and none that it takes for broken. It destroys the
+   * objects that it does not keep, and frees the slots of these objects after that, also if an object cannot be destroyed.
    * If all slots are free at once, the result is undefined. Otherwise it is a promise that resolves when they are free.
    * The promise rejects if an object cannot be destroyed: with the error, or with an AggregateError of several ones.
    * Throws if fewer slots are held than objects come back, and unless `start` and `end` are integers with

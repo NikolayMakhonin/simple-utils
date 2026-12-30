@@ -8,6 +8,6 @@ describe('createWorkerFunctionClient', () => {
         new URL('./createWorkerFunctionClient.ts', import.meta.url),
         new URL('./WorkerFunctionCall.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(2369)
+    ).toBeLessThanOrEqual(2508)
   })
 })

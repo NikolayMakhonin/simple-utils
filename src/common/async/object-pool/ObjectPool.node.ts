@@ -7,7 +7,8 @@ describe('ObjectPool', () => {
       await calcMinifiedSize([
         new URL('./ObjectPool.ts', import.meta.url),
         new URL('./checkRange.ts', import.meta.url),
+        new URL('./helpers.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(2774)
+    ).toBeLessThanOrEqual(3248)
   })
 })

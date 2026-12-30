@@ -90,6 +90,45 @@ describe('combineAbortSignals', () => {
     expect(events).toEqual(['callback 1: reason 0', 'callback 3: reason 0'])
   })
 
+  it('calls each callback also if another one throws, and throws the errors to the code that aborts', () => {
+    /** Aborts a combined signal whose callbacks throw these errors, with a callback that throws nothing around each */
+    function test(errors: Error[]): unknown {
+      const abortController = new AbortControllerFast()
+      const combined = combineAbortSignals(abortController.signal)
+      const reasons: unknown[] = []
+      function addCallback() {
+        combined.subscribe(reason => {
+          reasons.push(reason)
+        })
+      }
+      addCallback()
+      for (const error of errors) {
+        combined.subscribe(() => {
+          throw error
+        })
+        addCallback()
+      }
+      let thrown: unknown
+      try {
+        abortController.abort('reason')
+      } catch (error) {
+        thrown = error
+      }
+      expect(reasons).toEqual(
+        Array.from(errors, () => 'reason').concat('reason'),
+      )
+      return thrown
+    }
+    const errors = [new Error('first'), new Error('second')]
+    expect(test([errors[0]])).toBe(errors[0])
+    const thrown = test(errors)
+    expect(thrown).toBeInstanceOf(AggregateError)
+    const { errors: thrownErrors } = thrown as AggregateError
+    expect(thrownErrors).toHaveLength(2)
+    expect(thrownErrors[0]).toBe(errors[0])
+    expect(thrownErrors[1]).toBe(errors[1])
+  })
+
   it('calls a callback with the combined signal as this', () => {
     const abortController = new AbortControllerFast()
     const combined = combineAbortSignals(abortController.signal)

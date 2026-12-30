@@ -255,12 +255,38 @@ describe('WorkerClient', () => {
     await connected
   })
 
+  it('abort() tells the connector that the worker can still run, and releases the worker when the worker closes the connection', async () => {
+    const { client, release, abort, getServer } = createClient()
+    await client.connect()
+    const closeRequest = waitObservable(getServer())
+    const aborted = client.abort()
+    expect(await closeRequest).toEqual({ type: WorkerServerRequestType.close })
+    expect(abort).toHaveBeenCalledTimes(1)
+    expect(release).not.toHaveBeenCalled()
+
+    getServer().close()
+    await aborted
+    expect(client.status).toBe(WorkerClientStatus.closed)
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
   it('close() ends the subscription to the abort signal', async () => {
     const abortSignal = new AbortSignalMock()
     const { client } = createClient(abortSignal)
     await client.connect()
     expect(abortSignal.subscriptionCount).toBe(1)
     void client.close()
+    expect(abortSignal.subscriptionCount).toBe(0)
+  })
+
+  it('abort() before connect() closes the client and ends the subscription to the abort signal', async () => {
+    const abortSignal = new AbortSignalMock()
+    const { client, connect, events } = createClient(abortSignal)
+    expect(abortSignal.subscriptionCount).toBe(1)
+    await client.abort()
+    expect(client.status).toBe(WorkerClientStatus.closed)
+    expect(events).toEqual([status(WorkerClientStatus.closed)])
+    expect(connect).not.toHaveBeenCalled()
     expect(abortSignal.subscriptionCount).toBe(0)
   })
 
