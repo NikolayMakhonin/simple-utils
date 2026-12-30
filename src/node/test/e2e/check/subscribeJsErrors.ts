@@ -13,7 +13,10 @@ import type { OnError, UrlWithError } from './types'
  * The message of the error begins with its kind, such as console.warn, and holds what the page gave. If this is an
  * Error, the message holds its stack too. The stack of the error itself shows who called subscribeJsErrors.
  * If the page loads a script from another site without CORS, Chromium and Firefox hide the rejections in this script,
- * so they are missing
+ * so they are missing.
+ * Of a web worker of the page, it gets an error that nothing catches there, as an error of the page. A worker has a
+ * console of its own. A call of that console comes only if the page makes the same call on its own console, which
+ * workerConsoleToPage is for. A rejection that nothing handles in a worker does not reach the page, so it is missing
  */
 export async function subscribeJsErrors({
   page,

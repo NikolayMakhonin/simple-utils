@@ -78,6 +78,30 @@ describe('createWorkerWeb and WorkerWeb', () => {
     webWorker.terminate()
   })
 
+  it('makes the call of the console that the worker has sent, and gives its message to no listener of `message`', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockReturnValue()
+    const worker = await createWorkerWeb(
+      createUrl(`
+        self.postMessage(null)
+        self.postMessage({ type: 'console', level: 'warn', args: ['a', 1, null] })
+        self.postMessage({ type: 'other' })
+        self.postMessage('end')
+      `),
+    )
+    const messages: unknown[] = []
+    await new Promise<void>(resolve => {
+      worker.on('message', message => {
+        messages.push(message)
+        if (message === 'end') {
+          resolve()
+        }
+      })
+    })
+    expect(messages).toEqual([null, { type: 'other' }, 'end'])
+    expect(consoleWarn.mock.calls).toEqual([['a', 1, null]])
+    await worker.terminate()
+  })
+
   it('calls a listener once that is added twice, and one call of off removes it', async () => {
     const worker = await createWorkerWeb(createUrl(CODE_ECHO))
     const listener = vi.fn()

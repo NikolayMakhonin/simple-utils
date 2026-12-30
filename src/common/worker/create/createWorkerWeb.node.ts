@@ -9,6 +9,6 @@ describe('createWorkerWeb', () => {
         new URL('./createWorkerWeb.ts', import.meta.url),
         new URL('./WorkerWeb.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(880)
+    ).toBeLessThanOrEqual(1020)
   })
 })
