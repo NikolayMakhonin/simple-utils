@@ -7,6 +7,6 @@ describe('ObjectPoolWrapper', () => {
       await calcMinifiedSize([
         new URL('./ObjectPoolWrapper.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(573)
+    ).toBeLessThanOrEqual(615)
   })
 })

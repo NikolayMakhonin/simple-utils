@@ -1,8 +1,5 @@
 import { type IAbortSignalFast } from '@flemist/abort-controller-fast'
-import type {
-  PromiseLikeOrValue,
-  PromiseOrValue,
-} from 'src/common/types/common'
+import type { PromiseOrValue } from 'src/common/types/common'
 import { type Priority } from 'src/common/async/priority/Priority'
 import { type IPool } from 'src/common/async/pool/Pool'
 import { type IObjectPool } from './contracts'
@@ -53,20 +50,16 @@ export class ObjectPoolWrapper<
     return this._objectPool.release(objects, start, end)
   }
 
-  tick(abortSignal?: null | IAbortSignalFast): PromiseOrValue<void> {
-    return this._objectPool.tick(abortSignal)
+  destroy(objects: readonly TObject[]): Promise<void> {
+    return this._objectPool.destroy(objects)
   }
 
-  use<TResult>(
-    count: number,
-    func: (
-      objects: readonly TObject[],
-      abortSignal?: null | IAbortSignalFast,
-    ) => PromiseLikeOrValue<TResult>,
-    priority?: null | Priority,
-    abortSignal?: null | IAbortSignalFast,
-  ): Promise<TResult> {
-    return this._objectPool.use(count, func, priority, abortSignal)
+  replace(objects: readonly TObject[]): Promise<TObject[]> {
+    return this._objectPool.replace(objects)
+  }
+
+  tick(abortSignal?: null | IAbortSignalFast): PromiseOrValue<void> {
+    return this._objectPool.tick(abortSignal)
   }
 
   clear(): Promise<void> {

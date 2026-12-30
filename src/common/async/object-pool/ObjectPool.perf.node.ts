@@ -3,6 +3,7 @@ import { describe, it } from 'vitest'
 import { calcPerformanceAsync } from 'rdtsc/node'
 import { Pool } from 'src/common/async/pool/Pool'
 import { ObjectPool } from './ObjectPool'
+import { objectPoolUse } from './objectPoolUse'
 
 type Item = { id: number }
 
@@ -12,8 +13,10 @@ describe('ObjectPool perf', () => {
   const CALLS_COUNT = 100
 
   it('use of 1 and 3 free objects, in a queue, and with a new object, get with release, allocate with clear', async () => {
-    // Vitest turns an import into a getter that every read asks, while the bundle reads the class directly
+    // Vitest turns an import into a getter that every read asks, while the bundle reads the class and the function
+    // directly
     const Target = ObjectPool
+    const use = objectPoolUse
     let createdCount = 0
     function create() {
       createdCount++
@@ -44,7 +47,7 @@ describe('ObjectPool perf', () => {
       return async () => {
         let sum = 0
         for (let i = 0; i < CALLS_COUNT; i++) {
-          sum += await objectPool.use(count, getId)
+          sum += await use({ objectPool, count, func: getId })
         }
         return sum
       }
@@ -64,7 +67,9 @@ describe('ObjectPool perf', () => {
         async () => {
           const promises: Promise<number>[] = []
           for (let i = 0; i < CALLS_COUNT; i++) {
-            promises.push(objectPoolQueue.use(1, getId))
+            promises.push(
+              use({ objectPool: objectPoolQueue, count: 1, func: getId }),
+            )
           }
           return Promise.all(promises)
         },
@@ -96,9 +101,9 @@ describe('ObjectPool perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [262013 +/- 4587, 263761 +/- 5231, 358168 +/- 12051, 404828 +/- 1769, 600533 +/- 13735,
-    // 66753 +/- 3761, 196630 +/- 4732]
-    // gc.allocatedBytes.absoluteDiff: [372512 +/- 9288, 374051 +/- 9173, 446397 +/- 9196, 553309 +/- 8887,
-    // 773000 +/- 9254, 11200 +/- 0, 266864 +/- 0]
+    // cycles.absoluteDiff: [269570 +/- 5286, 269960 +/- 7365, 372404 +/- 16467, 427309 +/- 14243, 630384 +/- 9469,
+    // 67280 +/- 8098, 217023 +/- 14786]
+    // gc.allocatedBytes.absoluteDiff: [378576 +/- 34, 380224 +/- 0, 452539 +/- 46, 564216 +/- 0, 783912 +/- 0,
+    // 11200 +/- 0, 266867 +/- 11]
   })
 })

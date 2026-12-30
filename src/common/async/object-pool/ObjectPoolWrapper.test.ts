@@ -36,35 +36,28 @@ describe('ObjectPoolWrapper', () => {
     const { signal } = abortController
     const aborted = [
       wrapper.getWait(1, null, signal),
-      wrapper.use(1, () => {}, null, signal),
       toPromise(wrapper.tick(signal)),
     ]
     abortController.abort('reason')
     await Promise.all(aborted.map(o => expect(o).rejects.toBe('reason')))
 
-    const order: string[] = []
-    async function getAndRelease() {
-      const given = await wrapper.getWait(2, priorityCreate(2))
-      order.push('getWait')
+    const order: number[] = []
+    const waiting = [2, 1].map(async priority => {
+      const given = await wrapper.getWait(2, priorityCreate(priority))
+      order.push(priority)
       void wrapper.release(given)
-    }
-    function use(priority: number) {
-      return wrapper.use(
-        2,
-        () => {
-          order.push(`use ${priority}`)
-        },
-        priorityCreate(priority),
-      )
-    }
-    const waiting = [use(3), getAndRelease(), use(1)]
+    })
     void wrapper.release(items, 0, 1)
     void wrapper.release(items, 1)
     await Promise.all(waiting)
-    expect(order).toEqual(['use 1', 'getWait', 'use 3'])
+    expect(order).toEqual([1, 2])
 
-    expect(await wrapper.use(1, o => o.length)).toBe(1)
+    const [held] = await wrapper.getWait(1)
+    const [created] = await wrapper.replace([held])
+    expect(destroyed).toEqual([held])
+    await wrapper.destroy([created])
+    expect(destroyed).toEqual([held, created])
     await wrapper.clear()
-    expect(destroyed).toHaveLength(2)
+    expect(destroyed).toHaveLength(3)
   })
 })

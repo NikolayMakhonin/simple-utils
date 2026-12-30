@@ -1,10 +1,7 @@
 import { type IAbortSignalFast } from '@flemist/abort-controller-fast'
 import { type IPool } from 'src/common/async/pool/Pool'
 import { type Priority } from 'src/common/async/priority/Priority'
-import type {
-  PromiseLikeOrValue,
-  PromiseOrValue,
-} from 'src/common/types/common'
+import type { PromiseOrValue } from 'src/common/types/common'
 
 /**
  * Objects for reuse, such as connections or workers. A caller takes some of them, uses them, and gives them back. Each
@@ -29,8 +26,8 @@ export interface IObjectPool<TObject extends object> {
    * Gives objects back to the object pool, and frees a slot for each of them. These are the objects from the index
    * `start` up to the index `end`, without the one at `end`. The defaults are the start and the end of the array, and an
    * `end` after the end of the array means its end.
-   * The object pool keeps at most `pool.heldCountMax` free objects, and none that it takes for broken. It destroys the
-   * objects that it does not keep, and frees the slots of these objects after that, also if an object cannot be destroyed.
+   * The object pool keeps at most `pool.heldCountMax` free objects. If there are more, it destroys the rest, and frees
+   * the slots of these objects after that, also if an object cannot be destroyed.
    * If all slots are free at once, the result is undefined. Otherwise it is a promise that resolves when they are free.
    * The promise rejects if an object cannot be destroyed: with the error, or with an AggregateError of several ones.
    * Throws if fewer slots are held than objects come back, and unless `start` and `end` are integers with
@@ -41,6 +38,24 @@ export interface IObjectPool<TObject extends object> {
     start?: null | number,
     end?: null | number,
   ): PromiseOrValue<void>
+
+  /**
+   * Destroys objects that the caller holds, in place of giving them back by release, and frees a slot for each of them
+   * after that, also if an object cannot be destroyed. The promise then rejects: with the error, or with an
+   * AggregateError of several ones. It rejects before any change if fewer slots are held than objects are given
+   */
+  destroy(objects: readonly TObject[]): Promise<void>
+
+  /**
+   * Swaps objects that the caller holds for new ones, which take their slots. It destroys the given objects, and when
+   * they are destroyed, creates as many new ones and gives them. So a given object and the new one in its place never
+   * exist at the same time.
+   * The promise rejects if an object cannot be destroyed, with the error or with an AggregateError of several ones,
+   * and if a new object cannot be created, with the first error. After such a rejection, the caller holds neither the
+   * given objects nor their slots any more. It also rejects, before any change, if fewer slots are held than objects
+   * are given
+   */
+  replace(objects: readonly TObject[]): Promise<TObject[]>
 
   /** Waits for the next release of slots, like the method tick of `pool` */
   tick(abortSignal?: null | IAbortSignalFast): PromiseOrValue<void>
@@ -57,20 +72,6 @@ export interface IObjectPool<TObject extends object> {
     priority?: null | Priority,
     abortSignal?: null | IAbortSignalFast,
   ): Promise<TObject[]>
-
-  /**
-   * Calls func with `count` objects of getWait, and gives them back when func has ended. Gives the result of func, without
-   * a wait for the release. So if an object cannot be destroyed then, the error is an unhandled rejection
-   */
-  use<TResult>(
-    count: number,
-    func: (
-      objects: readonly TObject[],
-      abortSignal?: null | IAbortSignalFast,
-    ) => PromiseLikeOrValue<TResult>,
-    priority?: null | Priority,
-    abortSignal?: null | IAbortSignalFast,
-  ): Promise<TResult>
 
   /**
    * Creates objects in advance, until there is a free object for each free slot, but at most `count` new ones. If the

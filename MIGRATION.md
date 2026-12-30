@@ -205,7 +205,7 @@ These functions throw if you pass them a number that is not allowed. `NaN` is ne
 - `ClockMock`, `ClockTimeMock`, `ClockDateMock`, `waitClockTimeMock`: all times and dates - finite numbers. If you want to run all timers of a mock `clock`, call `await waitClockTimeMock(clock.time)`.
 - `Cache`, `createFileCacheOptions`: `totalSize` - two numbers, where the first is 0 or greater and the second is not less than the first. If you set `totalSize`, every size that `getSize` returns - 0 or greater.
 
-### `Pool`, `PoolMult`, `PoolMap`, `PoolWrapper`, `Pools`, `DependentPool`, `TimeLimitPool`, `poolWait`, `poolRunWait`, `poolRunThrow`, `poolsCanHold`, `poolsHold`, `poolsRelease`, `ObjectPool`, `ObjectPoolWrapper`, `StackPool`
+### `Pool`, `PoolMult`, `PoolMap`, `PoolWrapper`, `Pools`, `DependentPool`, `TimeLimitPool`, `poolWait`, `poolRunWait`, `poolRunThrow`, `poolsCanHold`, `poolsHold`, `poolsRelease`, `ObjectPool`, `ObjectPoolWrapper`, `objectPoolUse`, `StackPool`
 
 Every count that you pass to them must be an integer, 0 or greater. For any other count, such as `-1`, `0.5`, `Infinity`, or `NaN`, they throw. Version 5 accepted most of these counts. If you want to take or to release everything, pass the real count: `pool.hold(pool.holdAvailable)` or `pool.release(pool.releaseAvailable)`.
 
@@ -213,10 +213,10 @@ The number that you pass to `allocate` of an `ObjectPool` must also be an intege
 
 `release(objects, start, end)` of `ObjectPool` and `StackPool` throws if `start` or `end` is negative or not an integer, and if `start` is greater than `end`. Without an `end`, the length of `objects` counts as the end. Where `start` was greater than `end`, version 5 released nothing, so do not call `release` there.
 
-### `ObjectPool`, `ObjectPoolWrapper`
+### `ObjectPool`, `ObjectPoolWrapper`, `objectPoolUse`
 
 - `getWait(count)` now always gives `count` objects. If fewer are free, it creates the others with your function `create`. Version 5 gave only the free objects, so your code had to create the others, and a new pool gave an empty array. So `create` must now do everything that your code did with a new object after `getWait`, for example log in to a server.
-- `use` calls `create` for all missing objects at the same time. Version 5 waited for each object before it created the next one. If your `create` cannot run several times at once, for example because it looks for a free port, let a `Locker` run it. In this example, `startServer` is your function:
+- The method `use` is now the function `objectPoolUse`: write `objectPoolUse({ objectPool, count, func })` in place of `objectPool.use(count, func)`. It calls `create` for all missing objects at the same time. `use` of version 5 waited for each object before it created the next one. If your `create` cannot run several times at once, for example because it looks for a free port, let a `Locker` run it. In this example, `startServer` is your function:
 
   ```ts
   const locker = new Locker()
@@ -229,7 +229,7 @@ The number that you pass to `allocate` of an `ObjectPool` must also be an intege
 - `release` throws if you give back more objects than `objectPool.pool` has held slots. Version 5 took back only as many objects as there were held slots, and dropped the others without an error. This happens if you take objects with `get`, because `get` holds no slots. Take them with `getWait` instead, or call `objectPool.pool.hold(count)` before `get`, and call `get` only if `hold` returns `true`. It is not enough to hold slots of the pool that you have passed to the constructor.
 - `release(objects, start, end)` frees one slot for each object that you give back. If `end` was greater than `objects.length`, version 5 also freed slots for the indexes without an object. If you hold more slots than you have objects, free the other slots with `objectPool.pool.release(count)`.
 
-### `PriorityQueue`, `poolWait`, `poolRunWait`, `ObjectPool`, `ObjectPoolWrapper`, `walkPaths`, `createTestE2e`, `createTestE2eVariants`
+### `PriorityQueue`, `poolWait`, `poolRunWait`, `ObjectPool`, `ObjectPoolWrapper`, `objectPoolUse`, `walkPaths`, `createTestE2e`, `createTestE2eVariants`
 
 The calls of these functions, and of the methods of these classes such as `run`, wait in a queue, and you can pass a priority to each call. Calls with the same pool wait in one queue, and so do the calls of one `ObjectPool`. The call with the smallest priority starts first: -1 before 0, and 0 before 1. Calls with equal priorities start in the order in which you made them. All this is the same as in version 5.
 

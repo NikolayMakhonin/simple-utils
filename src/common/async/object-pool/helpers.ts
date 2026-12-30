@@ -44,31 +44,3 @@ export function checkCreated<TObject extends object>(
   }
   return obj
 }
-
-export type ObjectsSplit<TObject> = {
-  /** The objects for which isBroken has given false, in their order */
-  usable: TObject[]
-  /** The objects for which isBroken has given true, in their order, or null if there is none */
-  broken: TObject[] | null
-}
-
-/** Asks isBroken for each object from the index `start` up to the index `end`, without the one at `end` */
-export function splitBroken<TObject>(
-  objects: readonly TObject[],
-  start: number,
-  end: number,
-  isBroken: (obj: TObject) => boolean,
-): ObjectsSplit<TObject> {
-  const usable: TObject[] = []
-  let broken: TObject[] | null = null
-  for (let i = start; i < end; i++) {
-    const obj = objects[i]
-    if (isBroken(obj)) {
-      broken ??= []
-      broken.push(obj)
-    } else {
-      usable.push(obj)
-    }
-  }
-  return { usable, broken }
-}

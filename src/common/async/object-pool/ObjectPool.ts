@@ -14,7 +14,7 @@ import { toPromise } from 'src/common/async/promise/toPromise'
 import { throwErrors } from 'src/common/async/throwErrors'
 import { checkRange } from './checkRange'
 import { type IObjectPool } from './contracts'
-import { callAll, checkCreated, splitBroken } from './helpers'
+import { callAll, checkCreated } from './helpers'
 import { type IStackPool, StackPool } from './StackPool'
 
 export type ObjectPoolArgs<TObject extends object> = {
@@ -28,12 +28,6 @@ export type ObjectPoolArgs<TObject extends object> = {
   create: () => PromiseLikeOrValue<TObject>
   /** Destroys an object that leaves the object pool. Several calls of it can run at the same time too */
   destroy?: null | ((obj: TObject) => PromiseLikeOrValue<void>)
-  /**
-   * Tells whether an object can no longer be used, such as a connection that has closed. The object pool asks it for each
-   * object that comes back, and destroys a broken one in place of keeping it for the next caller. An object that breaks
-   * while it is free stays among the free ones. Default: no object is broken
-   */
-  isBroken?: null | ((obj: TObject) => boolean)
 }
 
 /** An object pool that creates an object when a caller needs one and none is free, and keeps it for the next callers */
@@ -52,7 +46,6 @@ export class ObjectPool<
   readonly #create: () => PromiseLikeOrValue<TObject>
   readonly #destroy:
     null | undefined | ((obj: TObject) => PromiseLikeOrValue<void>)
-  readonly #isBroken: null | undefined | ((obj: TObject) => boolean)
 
   constructor({
     pool,
@@ -60,7 +53,6 @@ export class ObjectPool<
     heldObjects,
     create,
     destroy,
-    isBroken,
   }: ObjectPoolArgs<TObject>) {
     this.#ownPool = new Pool(pool.heldCountMax)
     this.#pool = new Pools(pool, this.#ownPool)
@@ -69,7 +61,6 @@ export class ObjectPool<
     this.#heldObjects = heldObjects === true ? new Set() : heldObjects || null
     this.#create = create
     this.#destroy = destroy
-    this.#isBroken = isBroken
   }
 
   get pool(): IPool {
@@ -108,51 +99,67 @@ export class ObjectPool<
       false,
       '[ObjectPool][release]',
     )
-    const isBroken = this.#isBroken
-    // It comes before any change, so an error of isBroken leaves the objects with their caller
-    const split = isBroken
-      ? splitBroken(objects, startIndex, startIndex + count, isBroken)
-      : null
-    if (this.#heldObjects) {
-      for (let i = 0; i < count; i++) {
-        this.#heldObjects.delete(objects[startIndex + i])
-      }
-    }
-    return split
-      ? this.#keepOrDestroy(split.usable, 0, split.usable.length, split.broken)
-      : this.#keepOrDestroy(objects, startIndex, startIndex + count, null)
-  }
-
-  /**
-   * Stores as many of the objects from start up to end as the object pool keeps, and frees their slots. Destroys the
-   * others together with the broken ones, and frees the slots of all these objects after that
-   */
-  #keepOrDestroy(
-    objects: readonly TObject[],
-    start: number,
-    end: number,
-    broken: TObject[] | null,
-  ): PromiseOrValue<void> {
+    this.#deleteHeld(objects, startIndex, count)
     // There can be more objects than the object pool keeps, because an empty pool lets one caller hold more slots than
     // heldCountMax. The number of the free slots would be a wrong limit. A call of getWait holds its slots a moment before
     // it takes the objects for them, and in between, these objects are still free ones
     const keptCount = Math.min(
-      end - start,
+      count,
       Math.max(0, this.#ownPool.heldCountMax - this.#availableObjects.size),
     )
-    const keptEnd = start + keptCount
-    this.#availableObjects.release(objects, start, keptEnd)
-    const surplus = keptEnd < end ? objects.slice(keptEnd, end) : null
-    // The objects that leave the object pool
-    const dropped =
-      broken && surplus ? broken.concat(surplus) : (broken ?? surplus)
-    const destroyed = dropped
-      ? this.#destroyAndRelease(dropped, this.#pool)
-      : undefined
+    const keptEnd = startIndex + keptCount
+    this.#availableObjects.release(objects, startIndex, keptEnd)
+    const destroyed =
+      keptCount < count
+        ? this.#destroyAndRelease(
+            objects.slice(keptEnd, startIndex + count),
+            this.#pool,
+          )
+        : undefined
     const released = this.#pool.release(keptCount)
     return isPromiseLike(released)
       ? Promise.all([released, destroyed]).then(EMPTY_FUNC)
       : destroyed
+  }
+
+  async destroy(objects: readonly TObject[]): Promise<void> {
+    const count = limitPoolRelease(
+      objects.length,
+      this.#pool.releaseAvailable,
+      false,
+      '[ObjectPool][destroy]',
+    )
+    this.#deleteHeld(objects, 0, count)
+    await this.#destroyAndRelease(objects, this.#pool)
+  }
+
+  async replace(objects: readonly TObject[]): Promise<TObject[]> {
+    const count = limitPoolRelease(
+      objects.length,
+      this.#pool.releaseAvailable,
+      false,
+      '[ObjectPool][replace]',
+    )
+    this.#deleteHeld(objects, 0, count)
+    const destroy = this.#destroy
+    const errors = destroy ? await callAll(count, i => destroy(objects[i])) : []
+    if (errors.length > 0) {
+      // The caller gets no objects, so the slots of the given ones must not stay held either
+      void this.#pool.release(count)
+      throwErrors(
+        errors,
+        `[ObjectPool] destroy failed for ${errors.length} objects`,
+      )
+    }
+    // A new object takes the slot of a given one, so it is created only after the given ones are destroyed
+    const created: TObject[] = []
+    const createErrors = await this.#createMissing(created, count)
+    if (createErrors.length > 0) {
+      void this.release(created)
+      void this.#pool.release(count - created.length)
+      throw createErrors[0]
+    }
+    return created
   }
 
   tick(abortSignal?: null | IAbortSignalFast): PromiseOrValue<void> {
@@ -173,12 +180,7 @@ export class ObjectPool<
     })
     const objects = this.get(count)
     if (objects.length < count) {
-      const errors = await callAll(count - objects.length, () =>
-        this.#createObject(obj => {
-          this.#heldObjects?.add(obj)
-          objects.push(obj)
-        }),
-      )
+      const errors = await this.#createMissing(objects, count)
       if (errors.length > 0) {
         void this.release(objects)
         void this.#pool.release(count - objects.length)
@@ -188,20 +190,29 @@ export class ObjectPool<
     return objects
   }
 
-  async use<TResult>(
-    count: number,
-    func: (
-      objects: readonly TObject[],
-      abortSignal?: null | IAbortSignalFast,
-    ) => PromiseLikeOrValue<TResult>,
-    priority?: null | Priority,
-    abortSignal?: null | IAbortSignalFast,
-  ): Promise<TResult> {
-    const objects = await this.getWait(count, priority, abortSignal)
-    try {
-      return await func(objects, abortSignal)
-    } finally {
-      void this.release(objects)
+  /**
+   * Starts the creation of as many objects as the array lacks to `count`, all at the same time. Each created object comes
+   * into the array and onto the list of the objects in use. Gives the errors of the creations that failed, after all of
+   * them have ended
+   */
+  #createMissing(objects: TObject[], count: number): PromiseOrValue<unknown[]> {
+    // Its callers handle the errors themselves. As an async method that handled them too, it allocated 424 bytes more
+    // for each call that creates an object
+    return callAll(count - objects.length, () =>
+      this.#createObject(obj => {
+        this.#heldObjects?.add(obj)
+        objects.push(obj)
+      }),
+    )
+  }
+
+  /** Takes `count` objects, from the index `start` on, off the list of the objects in use */
+  #deleteHeld(objects: readonly TObject[], start: number, count: number): void {
+    const heldObjects = this.#heldObjects
+    if (heldObjects) {
+      for (let i = 0; i < count; i++) {
+        heldObjects.delete(objects[start + i])
+      }
     }
   }
 

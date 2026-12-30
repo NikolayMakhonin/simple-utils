@@ -9,6 +9,6 @@ describe('ObjectPool', () => {
         new URL('./checkRange.ts', import.meta.url),
         new URL('./helpers.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(3248)
+    ).toBeLessThanOrEqual(3334)
   })
 })
