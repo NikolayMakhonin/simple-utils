@@ -9,6 +9,7 @@ import { waitClockTimeMock } from 'src/common/async/wait/waitClockTimeMock'
 import { isNotNullish } from 'src/common/object/isNullish'
 import { Random, randomInt } from 'src/common/random'
 import { ClockMock, type IClock } from 'src/common/time/clock'
+import { ClockTimeMock } from 'src/common/time/clock-time'
 import { TimeLimitPool } from './TimeLimitPool'
 
 /** What makes up a TimeLimitPool */
@@ -116,46 +117,92 @@ async function runCalls(limits: Limit[], calls: Call[]): Promise<Start[]> {
 }
 
 /**
- * Computes the starts that runCalls should give. The calls take turns. Each turn goes to the call with the smallest
- * priority of those that wait at this time, and among equal priorities to the one that was made first. The call with the
- * turn starts as soon as every limit has room for it, and then the next turn comes
+ * Computes the starts that runCalls should give, by the timers that runCalls and the pools set. Timers that are due at
+ * the same time run in the order in which they were set, and the calls that can start after a timer start before the
+ * next timer runs, as they do in a browser and in Node.js.
+ * The calls take turns. A turn goes to the call with the smallest priority of those that wait when the call before it
+ * has started, and among equal priorities to the one that was made first. The call with the turn starts as soon as every
+ * limit has room for it
  */
 function calcStarts(limits: Limit[], calls: Call[]): Start[] {
   const starts: Start[] = []
-  let time = 0
+  const clockTime = new ClockTimeMock()
+  const timeOrigin = clockTime.value()
+  /** How many slots of each limit are held */
+  const heldCounts = limits.map(() => 0)
+  /** The calls that wait for their turn, in the order in which they were made */
+  const waiting: number[] = []
+  /** The call whose turn has come, while it waits for room */
+  let turn: number | null = null
 
-  /** Tells whether count more slots of the limit can be held at this time */
-  function hasRoom({ time: timeLimit, size }: Limit, count: number) {
-    let heldCount = 0
-    for (const { index, time: timeStart } of starts) {
-      // A slot stays held for the time of the limit after the function of its call has ended
-      if (timeStart + calls[index].duration + timeLimit > time) {
-        heldCount += calls[index].count
+  /** Gives back the slots of a call whose function has ended. Each slot stays held for the time of its limit */
+  function release(index: number) {
+    limits.forEach(({ time }, i) => {
+      function releaseLimit() {
+        heldCounts[i] -= calls[index].count
       }
-    }
-    // An empty pool can hold any count
-    return heldCount === 0 || heldCount + count <= size
+      // For the time 0, TimeLimitPool sets no timer
+      if (time > 0) {
+        clockTime.setTimeout(releaseLimit, time)
+      } else {
+        releaseLimit()
+      }
+    })
   }
 
-  const waiting = new Set(calls.keys())
-  while (waiting.size > 0) {
-    // The calls stand in the order of their times, so the first one that is left was made first
-    let [index] = waiting
-    time = Math.max(time, calls[index].timeCall)
-    for (const i of waiting) {
-      if (
-        calls[i].timeCall <= time &&
-        calls[i].priority < calls[index].priority
-      ) {
-        index = i
+  /** Takes out of `waiting` the call with the smallest priority, and among equal priorities the one that was made first */
+  function takeNextCall(): number {
+    let first = 0
+    for (let i = 1; i < waiting.length; i++) {
+      if (calls[waiting[i]].priority < calls[waiting[first]].priority) {
+        first = i
       }
     }
-    const { count } = calls[index]
-    while (!limits.every(limit => hasRoom(limit, count))) {
-      time++
+    return waiting.splice(first, 1)[0]
+  }
+
+  /** Starts the calls one by one, until the call with the turn has to wait for room, or no call waits */
+  function startCalls() {
+    while (true) {
+      if (turn == null) {
+        if (waiting.length === 0) {
+          return
+        }
+        turn = takeNextCall()
+      }
+      const index = turn
+      const { count, duration } = calls[index]
+      // An empty pool can hold any count
+      const hasRoom = limits.every(
+        ({ size }, i) => heldCounts[i] === 0 || heldCounts[i] + count <= size,
+      )
+      if (!hasRoom) {
+        return
+      }
+      turn = null
+      limits.forEach((_, i) => {
+        heldCounts[i] += count
+      })
+      starts.push({ index, time: clockTime.value() - timeOrigin })
+      // With the duration 0, the function of runCalls ends at once
+      if (duration > 0) {
+        clockTime.setTimeout(() => {
+          release(index)
+        }, duration)
+      } else {
+        release(index)
+      }
     }
-    starts.push({ index, time })
-    waiting.delete(index)
+  }
+
+  calls.forEach(({ timeCall }, index) => {
+    clockTime.setTimeout(() => {
+      waiting.push(index)
+    }, timeCall)
+  })
+  while (clockTime.queueSize > 0) {
+    clockTime.runNextTimer()
+    startCalls()
   }
   return starts
 }

@@ -60,6 +60,42 @@ describe('ClockTimeMock', () => {
     expect(clockTimeMock.timeNextQueued).toBe(8)
   })
 
+  it('runNextTimer runs one timer per call, at the time of this timer, and does nothing without timers', () => {
+    const clockTimeMock = new ClockTimeMock()
+    const events: string[] = []
+    function addTimer(name: string, timeout: number, onRun?: () => void) {
+      clockTimeMock.setTimeout(() => {
+        events.push(`${name} at ${clockTimeMock.value()}`)
+        onRun?.()
+      }, timeout)
+    }
+    clockTimeMock.runNextTimer()
+    expect(clockTimeMock.value()).toBe(1)
+
+    addTimer('last', 5)
+    // This timer creates one that is due at the same time, which a later call has to run
+    addTimer('first', 2, () => {
+      addTimer('created by first', 0)
+    })
+    addTimer('second', 2)
+    const eventsExpected = [
+      'first at 3',
+      'second at 3',
+      'created by first at 3',
+      'last at 6',
+    ]
+    for (let i = 1; i <= eventsExpected.length; i++) {
+      clockTimeMock.runNextTimer()
+      expect(events).toEqual(eventsExpected.slice(0, i))
+    }
+    expect(clockTimeMock.value()).toBe(6)
+    expect(clockTimeMock.queueSize).toBe(0)
+
+    clockTimeMock.runNextTimer()
+    expect(events).toEqual(eventsExpected)
+    expect(clockTimeMock.value()).toBe(6)
+  })
+
   it('valueUnique', () => {
     const clockTimeMock = new ClockTimeMock()
     expect(clockTimeMock.valueUnique()).toBe(2)

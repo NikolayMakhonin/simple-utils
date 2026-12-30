@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { AbortControllerFast } from '@flemist/abort-controller-fast'
 import { EMPTY_FUNC } from 'src/common/constants'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
-import { ClockTimeMock } from 'src/common/time/clock-time'
+import {
+  ClockTimeMock,
+  clockTimeReal,
+  type IClockTime,
+} from 'src/common/time/clock-time'
 import { waitClockTimeMock } from './waitClockTimeMock'
 import { waitMicrotasks } from './waitMicrotasks'
 
@@ -74,6 +78,31 @@ describe('waitClockTimeMock', () => {
       ).rejects.toBe(error)
       expect(clockTimeMock.value()).toBe(11)
       expect(clockTimeMock.queueSize).toBe(1)
+    }
+  })
+
+  it('with a promise, leaves also a timer that is due at the same time as the timer that settles the promise', async () => {
+    for (const awaitsPerIteration of [null, 1]) {
+      const clockTimeMock = new ClockTimeMock()
+      let hasRun = false
+      const promise = new Promise<string>(resolve => {
+        clockTimeMock.setTimeout(() => {
+          resolve('value')
+        }, 5)
+      })
+      clockTimeMock.setTimeout(() => {
+        hasRun = true
+      }, 5)
+
+      expect(
+        await waitClockTimeMock(clockTimeMock, promise, { awaitsPerIteration }),
+      ).toBe('value')
+      expect(hasRun).toBe(false)
+      expect(clockTimeMock.queueSize).toBe(1)
+
+      await waitClockTimeMock(clockTimeMock, null, { awaitsPerIteration })
+      expect(hasRun).toBe(true)
+      expect(clockTimeMock.value()).toBe(6)
     }
   })
 
@@ -149,7 +178,54 @@ describe('waitClockTimeMock', () => {
     }
   })
 
-  it('awaitsPerIteration is the count of awaits before each step', async () => {
+  it('with timeout, runs every timer that is due by its end, also one that is created for that time during the wait', async () => {
+    async function test(awaitsPerIteration: number | null) {
+      const clockTimeMock = new ClockTimeMock()
+      const events: string[] = []
+      function addTimer(name: string, timeout: number, onRun?: () => void) {
+        clockTimeMock.setTimeout(() => {
+          events.push(`${name} at ${clockTimeMock.value()}`)
+          onRun?.()
+        }, timeout)
+      }
+
+      addTimer('first', 5)
+      // A microtask of this timer creates a timer that is due at once, which is the end of the timeout
+      addTimer('second', 5, () => {
+        void Promise.resolve().then(() => {
+          addTimer('created by second', 0)
+        })
+      })
+      addTimer('later', 6)
+      await waitClockTimeMock(clockTimeMock, null, {
+        timeout: 5,
+        awaitsPerIteration,
+      })
+      const eventsExpected = [
+        'first at 6',
+        'second at 6',
+        'created by second at 6',
+      ]
+      expect(events).toEqual(eventsExpected)
+      expect(clockTimeMock.value()).toBe(6)
+      expect(clockTimeMock.queueSize).toBe(1)
+
+      // The timeout 0 lets the timers run that are due at the present time
+      addTimer('due at once', 0)
+      await waitClockTimeMock(clockTimeMock, null, {
+        timeout: 0,
+        awaitsPerIteration,
+      })
+      expect(events).toEqual([...eventsExpected, 'due at once at 6'])
+      expect(clockTimeMock.value()).toBe(6)
+      expect(clockTimeMock.queueSize).toBe(1)
+    }
+
+    await test(null)
+    await test(1)
+  })
+
+  it('awaitsPerIteration is the count of awaits before each timer', async () => {
     async function setTimerAfterAwaits(
       clockTimeMock: ClockTimeMock,
       awaitsCount: number,
@@ -230,6 +306,59 @@ describe('waitClockTimeMock', () => {
       expect(leavesCount).toBe(count ** count)
       expect(clockTimeMock.value()).toBe(timeMax)
     }
+  })
+
+  it('runs the microtasks of a timer before the next timer, also when both timers are due at the same time', async () => {
+    for (const awaitsPerIteration of [null, 1]) {
+      const clockTimeMock = new ClockTimeMock()
+      const events: string[] = []
+      for (const name of ['first', 'second']) {
+        clockTimeMock.setTimeout(() => {
+          events.push(`${name} timer`)
+          void Promise.resolve().then(() => {
+            events.push(`${name} microtask`)
+          })
+        }, 5)
+      }
+      await waitClockTimeMock(clockTimeMock, null, { awaitsPerIteration })
+      expect(events).toEqual([
+        'first timer',
+        'first microtask',
+        'second timer',
+        'second microtask',
+      ])
+    }
+  })
+
+  it('runs timers and microtasks in the order in which clockTimeReal runs them', async () => {
+    // Three timers are due at the same time. Each of the first two starts a chain of microtasks, and the last one ends
+    // the scenario with the events until then
+    function runScenario(clockTime: IClockTime): Promise<string[]> {
+      const events: string[] = []
+      return new Promise<string[]>(resolve => {
+        for (const name of ['first', 'second']) {
+          clockTime.setTimeout(() => {
+            events.push(`${name} timer`)
+            let chain = Promise.resolve()
+            for (let i = 0; i < 10; i++) {
+              chain = chain.then(() => {
+                events.push(`${name} microtask ${i}`)
+              })
+            }
+          }, 1)
+        }
+        clockTime.setTimeout(() => {
+          resolve([...events])
+        }, 1)
+      })
+    }
+
+    const expected = await runScenario(clockTimeReal)
+    expect(expected).toHaveLength(22)
+    const clockTimeMock = new ClockTimeMock()
+    expect(
+      await waitClockTimeMock(clockTimeMock, runScenario(clockTimeMock)),
+    ).toEqual(expected)
   })
 
   it('rejects with the error that a timer throws', async () => {

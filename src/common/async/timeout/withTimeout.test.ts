@@ -6,7 +6,9 @@ import {
 } from '@flemist/abort-controller-fast'
 import { EMPTY_FUNC } from 'src/common/constants'
 import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
-import { ClockMock } from 'src/common/time/clock'
+import { delay } from 'src/common/async/wait/delay'
+import { waitClockTimeMock } from 'src/common/async/wait/waitClockTimeMock'
+import { ClockMock, clockReal, type IClock } from 'src/common/time/clock'
 import { TIMEOUT_MAXIMUM } from 'src/common/time/clock-time'
 import type { TimeoutArgs } from './timeoutAbortController'
 import { TimeoutError } from './TimeoutError'
@@ -73,6 +75,19 @@ describe('withTimeout', () => {
     clock.time.addValue(1)
     expect(signals[0]?.reason).toBeInstanceOf(TimeoutError)
     await expect(result).rejects.toBe(signals[0]?.reason)
+  })
+
+  it('gives the result of func if func ends by a timer that was set before the timeout and is due at the same time', async () => {
+    // A browser and Node.js run timers of one time in the order in which they were set, and the microtasks of a timer
+    // before the next timer. So func has ended before the timer of the timeout runs
+    function call(clock: IClock): Promise<string> {
+      const work = delay(1, null, clock).then(() => 'result')
+      return withTimeout(() => work, { timeout: 1, clock })
+    }
+    expect(await call(clockReal)).toBe('result')
+    const clock = new ClockMock()
+    expect(await waitClockTimeMock(clock.time, call(clock))).toBe('result')
+    expect(clock.time.queueSize).toBe(0)
   })
 
   it('the signal of func aborts with an AbortError when the call ends, and nothing stays behind', async () => {

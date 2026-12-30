@@ -14,8 +14,9 @@ function timerLessThan(a: ClockTimeMockTimer, b: ClockTimeMockTimer): boolean {
 }
 
 /**
- * A clock for tests. Its time stands still until setValue() or addValue() moves it, and these calls run the timers that
- * are due by the new time
+ * A clock for tests. Its time stands still until setValue(), addValue(), or runNextTimer() moves it, and these calls
+ * run the timers that are due by the new time. Timers that are due at the same time run in the order in which they were
+ * set
  */
 export class ClockTimeMock implements IClockTime<ClockTimeMockHandle> {
   readonly #queue = new PairingHeap<ClockTimeMockTimer>({
@@ -43,7 +44,9 @@ export class ClockTimeMock implements IClockTime<ClockTimeMockHandle> {
 
   /**
    * Moves value() forward to `time`, and runs the timers that are due by then, in the order of their times. Each of
-   * them runs while value() is the time at which it is due. Throws if `time` is below value() or not finite
+   * them runs while value() is the time at which it is due. They all run inside this call, so no microtask runs between
+   * two of them, while a browser and Node.js run the microtasks after each timer. Throws if `time` is below value() or
+   * not finite
    */
   setValue(time: number): void {
     if (!Number.isFinite(time) || time < this.#time) {
@@ -62,6 +65,18 @@ export class ClockTimeMock implements IClockTime<ClockTimeMockHandle> {
 
     // A handler can have moved the time further
     this.#time = Math.max(this.#time, time)
+  }
+
+  /**
+   * Moves value() forward to the time at which the next timer is due, and runs this timer alone. So the caller can let
+   * other code run before the timer after it. Does nothing if there is no timer
+   */
+  runNextTimer(): void {
+    const timer = this.#queue.deleteMin()
+    if (timer != null) {
+      this.#time = timer.time
+      timer.handler()
+    }
   }
 
   value(): number {

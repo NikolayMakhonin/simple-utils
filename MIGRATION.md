@@ -310,6 +310,28 @@ These changes concern calls with a signal that is already aborted at the time of
 
 `delay` rejects with the reason of the signal, whatever time you pass. In version 5 it resolved if the time was 0, negative, `null`, or `undefined`.
 
+### `waitClockTimeMock`
+
+`waitClockTimeMock` runs the timers of a mock clock one by one, and lets your other code run before each of them. So what a timer starts in microtasks, such as the code after an `await`, runs before the next timer, also if both timers are due at the same time. Browsers and Node.js do the same with real timers. Version 5 ran all timers that are due at the same time one after another, and the microtasks of all of them after that:
+
+```ts
+const clock = new ClockMock()
+for (const name of ['first', 'second']) {
+  clock.time.setTimeout(() => {
+    console.log(`${name} timer`)
+    void Promise.resolve().then(() => console.log(`${name} microtask`))
+  }, 100)
+}
+await waitClockTimeMock(clock.time)
+// Now: first timer, first microtask, second timer, second microtask
+// Version 5: first timer, second timer, first microtask, second microtask
+```
+
+So a test in which several timers are due at the same time can now take another course, the one that it takes with real timers. For example, if two such timers each add a call to a `PriorityQueue` that is free, the call of the first timer now starts first, unless you limit the wait by `awaitsPerIteration`. In version 5 the call with the smaller priority started first, because both calls were in the queue before either of them started. Check what such tests expect. Two more things have changed:
+
+- If you pass a promise, the wait ends when this promise settles. A timer that is due at the same time as the timer that settles the promise, and that was set after it, now stays in the clock. Version 5 ran it before the wait ended. If your test needs this timer, call `await waitClockTimeMock(clock.time)` after the wait.
+- With the option `timeout`, every timer that is due by the end of this time runs, also a timer that your code sets for this moment during the wait. Version 5 left such a timer in the clock. With `timeout: 0`, the timers that are due at once now run, while version 5 ran no timer.
+
 ### `Subject`, `Derived`
 
 - `subscribe` can call your listener with the last value before it returns. If the listener throws an error then, `subscribe` throws this error, as in version 5. But now the listener is not subscribed after that. In version 5 it got the later values all the same. If your code catches the error of `subscribe` and needs the later values, catch the error inside the listener instead.

@@ -43,6 +43,7 @@ import {
   type IAbortSignalFast,
 } from '@flemist/abort-controller-fast'
 import { ClockMock } from 'src/common/time/clock'
+import { ClockTimeMock } from 'src/common/time/clock-time'
 import { delay } from 'src/common/async/wait/delay'
 import { waitClockTimeMock } from 'src/common/async/wait/waitClockTimeMock'
 import {
@@ -178,69 +179,135 @@ type Events = {
   ends: { time: number; result: number | string }[]
 }
 
-/** An action as the queue gets it. It can start from timeReady on, unless timeAbort has come by then */
+/** An action that waits in the queue */
 type Call = {
   action: Action
-  timeReady: number
-  timeAbort: number
+  /** An action that runTask has added is not ready before its setReadyToRun(true) */
+  isReady: boolean
 }
 
-function createCall(action: Action): Call {
-  const { addTime, readyToRunTime, abortTime } = action
-  return {
-    action,
-    // A timer of 0 ms fires within the same millisecond, but only after the queue has started an action that was ready
-    // already. The added half a millisecond puts the action after that one
-    timeReady: addTime + (readyToRunTime === 0 ? 0.5 : (readyToRunTime ?? 0)),
-    timeAbort: abortTime == null ? Infinity : addTime + abortTime,
-  }
-}
-
-function compareAddTime(a: Action, b: Action): number {
-  return a.addTime > b.addTime ? 1 : a.addTime < b.addTime ? -1 : 0
-}
-
-/** The call whose turn comes next in a queue that is free from timeFree on */
-function getNextCall(waiting: Set<Call>, timeFree: number): Call {
-  // eslint-disable-next-line sonarjs/reduce-initial-value -- The function calcExpectedEvents stops once the set `waiting` is empty
-  return [...waiting].reduce((a, b) => {
-    // The set keeps the order in which the calls came, so `a` is always the earlier one
-    const timeA = Math.max(timeFree, a.timeReady)
-    const timeB = Math.max(timeFree, b.timeReady)
-    const isFirst =
-      timeA === timeB
-        ? (a.action.priority ?? 0) <= (b.action.priority ?? 0)
-        : timeA < timeB
-    return isFirst ? a : b
-  })
+/** The action whose function runs, with the timer that ends this function */
+type RunningCall = {
+  call: Call
+  timer: ReturnType<ClockTimeMock['setTimeout']>
 }
 
 /**
- * What the queue should do with the actions. Whenever no function runs, it starts the action that can start at the
- * earliest time. If there are several, it starts the one with the smallest priority, where null counts as 0. If several
- * of them have this priority, it starts the one that was added first
+ * What the queue should do with the actions, by the timers that runAction sets. Timers that are due at the same time
+ * run in the order in which they were set, and the actions that can start after a timer start before the next timer
+ * runs, as they do in a browser and in Node.js.
+ * Whenever no function runs, the queue starts the ready action with the smallest priority, where null counts as 0. If
+ * several of them have this priority, it starts the one that was added first
  */
 function calcExpectedEvents(actions: Action[]): Events {
   const events: Events = { starts: [], ends: [] }
-  const waiting = new Set([...actions].sort(compareAddTime).map(createCall))
-  let timeFree = 0
-  while (waiting.size > 0) {
-    const call = getNextCall(waiting, timeFree)
-    waiting.delete(call)
-    const { id, duration, throwError } = call.action
-    const timeTurn = Math.max(timeFree, call.timeReady)
-    const timeStart = Math.floor(timeTurn)
-    // An abort before the turn of an action ends it too
-    const timeEnd = Math.min(timeStart + duration, call.timeAbort)
+  const clockTime = new ClockTimeMock()
+  const timeOrigin = clockTime.value()
+  /** The actions that wait in the queue, in the order in which they were added */
+  const waiting: Call[] = []
+  let running: RunningCall | null = null
+
+  function end({ id }: Action, result: number | string) {
+    events.ends[id] = { time: clockTime.value() - timeOrigin, result }
+  }
+
+  /** An abort ends an action that waits, and the function of an action that runs */
+  function abort(call: Call) {
+    const index = waiting.indexOf(call)
+    if (index >= 0) {
+      waiting.splice(index, 1)
+    } else if (running?.call === call) {
+      clockTime.clearTimeout(running.timer)
+      running = null
+    } else {
+      // The function has ended already, so the abort changes nothing
+      return
+    }
+    end(call.action, `TEST_ABORT: ${call.action.id}`)
+  }
+
+  /** Does what runAction does once the addTime of the action has passed */
+  function add(action: Action) {
+    const { id, readyToRunTime, abortTime } = action
+    if (abortTime === 0) {
+      end(action, `TEST_ABORT: ${id}`)
+      return
+    }
+    const call: Call = { action, isReady: readyToRunTime == null }
+    if (abortTime != null) {
+      clockTime.setTimeout(() => {
+        abort(call)
+      }, abortTime)
+    }
+    waiting.push(call)
+    if (readyToRunTime != null) {
+      clockTime.setTimeout(() => {
+        call.isReady = true
+      }, readyToRunTime)
+    }
+  }
+
+  /** The ready action with the smallest priority, and among equal priorities the one that was added first */
+  function getNextCall(): Call | null {
+    let next: Call | null = null
+    for (const call of waiting) {
+      if (
+        call.isReady &&
+        (next == null ||
+          (call.action.priority ?? 0) < (next.action.priority ?? 0))
+      ) {
+        next = call
+      }
+    }
+    return next
+  }
+
+  /** Runs the function of an action. With a duration, the function ends by a timer, and without it at once */
+  function start(call: Call) {
+    const { action } = call
+    const { id, duration, throwError } = action
     const result = throwError ? `TEST_ERROR: ${id}` : id
-    events.ends[id] = {
-      time: timeEnd,
-      result: timeEnd === call.timeAbort ? `TEST_ABORT: ${id}` : result,
+    waiting.splice(waiting.indexOf(call), 1)
+    events.starts.push({ id, time: clockTime.value() - timeOrigin })
+    if (duration === 0) {
+      end(action, result)
+      return
     }
-    if (timeTurn < call.timeAbort) {
-      events.starts.push({ id, time: timeStart })
-      timeFree = duration === 0 ? timeTurn : timeEnd
+    const timer = clockTime.setTimeout(() => {
+      running = null
+      end(action, result)
+    }, duration)
+    running = { call, timer }
+  }
+
+  /** Starts the ready actions one by one, until a function runs that takes time, or no ready action waits */
+  function startActions() {
+    while (running == null) {
+      const call = getNextCall()
+      if (call == null) {
+        return
+      }
+      start(call)
     }
+  }
+
+  // For an addTime above 0, runAction sets a timer at once. For 0, it sets none, and adds the action right after that
+  for (const action of actions) {
+    if (action.addTime > 0) {
+      clockTime.setTimeout(() => {
+        add(action)
+      }, action.addTime)
+    }
+  }
+  for (const action of actions) {
+    if (action.addTime === 0) {
+      add(action)
+    }
+  }
+  startActions()
+  while (clockTime.queueSize > 0) {
+    clockTime.runNextTimer()
+    startActions()
   }
   return events
 }
