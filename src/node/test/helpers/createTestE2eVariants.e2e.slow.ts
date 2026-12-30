@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { TestVariantsError } from '@flemist/test-variants'
 import { type Browser, chromium } from 'playwright'
 import { Pool } from 'src/common/async/pool/Pool'
 import { useBrowser } from '../e2e/test/useBrowser'
@@ -30,7 +31,7 @@ describe('createTestE2eVariants', () => {
     )
   })
 
-  it('an error of one variant ends the variants beside it, and the run throws this error', async () => {
+  it('an error of one variant ends the variants beside it, and the run rejects with a TestVariantsError of this error', async () => {
     const error = new Error('failed variant')
     const started: number[] = []
     const ended: number[] = []
@@ -56,7 +57,9 @@ describe('createTestE2eVariants', () => {
           log: false,
           pauseDebuggerOnError: false,
         }),
-      ).rejects.toBe(error)
+      ).rejects.toSatisfy(
+        (o: unknown) => o instanceof TestVariantsError && o.cause === error,
+      )
     })
     expect(new Set(ended)).toEqual(new Set([0, 1]))
   })

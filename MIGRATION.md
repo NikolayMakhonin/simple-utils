@@ -595,6 +595,10 @@ await testE2e(args, abortController.signal).catch(error => {
 })
 ```
 
+### `createTestE2eVariants`
+
+`createTestE2eVariants` returns the function of `createTestVariants` of `@flemist/test-variants`, as in version 5. But simple-utils now uses version 6 of that library, and version 5 used its version 5. So the migration guide of that library, its file `MIGRATION.md`, also concerns your calls of `createTestE2eVariants`. Check by it the options that you pass, the values that you list for the arguments, and what you do with the result of a run. For example, the error with which a run rejects after a failed test is now another one.
+
 ### `createTestE2e`, `createTestE2eVariants`, `testPage`, `initPage`, `subscribeJsErrors`
 
 `filters.js.filter`, which is the option `filter` in `subscribeJsErrors`, gets another text for three kinds of errors. If your filter looks for one of the old texts, change it:
