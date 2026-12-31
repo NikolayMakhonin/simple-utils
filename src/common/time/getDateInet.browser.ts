@@ -46,6 +46,13 @@ describe('getDateInet', () => {
     test(await getDateInetInWorker())
   })
 
+  // The fetch of a page resolves a blank address to the address of the page, and the server of the page answers
+  it('throws for a blank url', async () => {
+    for (const url of ['', ' ']) {
+      await expect(getDateInet({ url })).rejects.toThrow('should not be blank')
+    }
+  })
+
   // The fetch of WebKit rejects with an error of its own, whatever the reason of the abort is
   it('rejects with a TimeoutError after a timeout, and with the reason of an abort', async () => {
     const clock = new ClockMock()

@@ -123,8 +123,14 @@ describe('getDateInet', () => {
   })
 
   it('errors', async () => {
-    // An empty address is not a missing one, so the request does not go to the default address
-    await expect(getDateInet({ url: '' })).rejects.toThrow(TypeError)
+    // A blank address is not a missing one, so no request goes to the default address
+    const fetchStub = stubFetch(DATE_HEADER)
+    for (const url of ['', ' ']) {
+      await expect(getDateInet({ url })).rejects.toThrow(
+        new Error(`[getDateInet] url (${url}) should not be blank`),
+      )
+    }
+    expect(fetchStub).not.toHaveBeenCalled()
 
     stubFetch(null)
     await expect(getDateInet({ url: 'https://example.test/' })).rejects.toThrow(
@@ -140,6 +146,6 @@ describe('getDateInet', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./getDateInet.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(466)
+    ).toBeLessThanOrEqual(543)
   })
 })

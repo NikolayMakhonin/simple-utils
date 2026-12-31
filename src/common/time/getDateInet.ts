@@ -4,7 +4,7 @@ export type GetDateInetOptions = TimeoutArgs & {
   /**
    * The address of the request. The Date header of each response must hold the time at which this response was sent,
    * also when it comes from the cache of a CDN. In browsers, a server of another origin must expose this header to the
-   * page by Access-Control-Expose-Headers.
+   * page by Access-Control-Expose-Headers. A blank text is an error.
    * Default: location.origin in pages and web workers, and https://google.com elsewhere, such as in Node.js
    */
   url?: null | string
@@ -26,6 +26,10 @@ export async function getDateInet(
   const url =
     options?.url ??
     (typeof location === 'undefined' ? 'https://google.com' : location.origin)
+  // In a page, fetch would ask the page itself for a blank address, so nobody would notice an empty setting
+  if (!url.trim()) {
+    throw new Error(`[getDateInet] url (${url}) should not be blank`)
+  }
   const abortController = new AbortController()
   const response = await withTimeout(
     () =>

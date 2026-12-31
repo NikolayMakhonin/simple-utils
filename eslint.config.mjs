@@ -150,6 +150,12 @@ export default ts.config([
         'warn',
         { ignoreArrowShorthand: true },
       ],
+      // A promise rejects with the reason of an abort, or with the error of a callback, as it is. This can be any value, so
+      // its type is any or unknown. The rule still reports a value that is known to be no Error, such as a text
+      '@typescript-eslint/prefer-promise-reject-errors': [
+        'warn',
+        { allowThrowingAny: true, allowThrowingUnknown: true },
+      ],
       '@typescript-eslint/restrict-template-expressions': [
         'warn',
         { allowBoolean: true, allowNullish: true, allowNumber: true },

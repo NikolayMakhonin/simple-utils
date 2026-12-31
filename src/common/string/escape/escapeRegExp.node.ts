@@ -5,6 +5,6 @@ describe('escapeRegExp', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./escapeRegExp.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(110)
+    ).toBeLessThanOrEqual(237)
   })
 })

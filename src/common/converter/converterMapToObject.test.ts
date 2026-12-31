@@ -23,6 +23,18 @@ describe('converterMapToObject', () => {
     ])
   })
 
+  it('order of the entries', () => {
+    function test(keys: string[], keysExpected: string[]) {
+      const obj = converterMapToObject.to(new Map(keys.map(key => [key, 1])))
+      const map = converterMapToObject.from(obj)
+      expect(Array.from(map.keys())).toEqual(keysExpected)
+    }
+    test(['b', 'a', '-1', '1.5', '010'], ['b', 'a', '-1', '1.5', '010'])
+    test(['b', '10', 'a', '9', '0'], ['0', '9', '10', 'b', 'a'])
+    test(['4294967295', '4294967294'], ['4294967294', '4294967295'])
+    test(['4294967296', '4294967295'], ['4294967296', '4294967295'])
+  })
+
   it('special keys', () => {
     const obj = converterMapToObject.to(
       new Map<string, unknown>([

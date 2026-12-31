@@ -19,7 +19,6 @@ export function abortSignalToPromise(
       if (options?.dontThrow) {
         resolve()
       } else {
-        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- The promise has to reject with the reason of the abort itself, and this can be a value of any type
         reject(reason)
       }
     })

@@ -26,6 +26,11 @@ describe('expectedToString', () => {
     test([1, 2, 3, 4, 5, 6], '[1, 2, 3, 4, 5, ...]')
     test(matchInt({ min: 1 }), 'number({min: 1})')
     test({ a: matchInt({ min: 1 }) }, '{a: number({min: 1})}')
+    test(function func() {}, 'function func')
+    class Item {
+      a = 1
+    }
+    test(new Item(), 'Item {a: 1}')
   })
 
   it('a name that depends on the actual value', () => {

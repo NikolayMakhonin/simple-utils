@@ -3,7 +3,6 @@ import type {
   IUnsubscribe,
 } from '@flemist/abort-controller-fast'
 import { EMPTY_FUNC } from 'src/common/constants'
-import { rejectAsResolve } from 'src/common/async/promise/rejectAsResolve'
 
 /**
  * Gives a promise that settles as the given one does, but rejects as soon as abortSignal aborts, with the reason of the
@@ -18,7 +17,7 @@ export function promiseToAbortable<T>(
     return promise
   }
 
-  return new Promise<T>(function executor(resolve) {
+  return new Promise<T>(function executor(resolve, reject) {
     // Does nothing until subscribe returns, because subscribe calls onReject before it returns when the signal is
     // aborted already
     let unsubscribe: IUnsubscribe = EMPTY_FUNC
@@ -29,7 +28,7 @@ export function promiseToAbortable<T>(
 
     function onReject(reason: unknown) {
       unsubscribe()
-      rejectAsResolve(resolve, reason)
+      reject(reason)
     }
 
     // Subscribes before the call of promise.then, because the then method of a subclass of Promise can call onResolve

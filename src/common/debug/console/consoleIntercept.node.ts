@@ -9,7 +9,7 @@ describe('consoleIntercept', () => {
       await calcMinifiedSize([
         new URL('./consoleIntercept.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(970)
+    ).toBeLessThanOrEqual(994)
   })
 })
 

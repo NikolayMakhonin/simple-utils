@@ -76,6 +76,17 @@ describe('consoleIntercept', () => {
     ])
   })
 
+  it('emits an object of a class with its properties, and a function as its name', () => {
+    class Item {
+      a = 1
+    }
+    function func() {}
+    const { messages } = intercept(() => {
+      console.warn(new Item(), { func })
+    })
+    expect(messages[0].args).toEqual(['Item {a: 1}', '{func: function func}'])
+  })
+
   it('prints an error of a listener after the message, and does not throw it', async () => {
     const error = new Error('listener')
     const listeners: Listener<ConsoleMessage>[] = [

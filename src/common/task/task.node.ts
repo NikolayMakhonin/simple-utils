@@ -21,6 +21,6 @@ describe('task', () => {
         new URL('./status.ts', import.meta.url),
         new URL('./taskSuccessPredicateDefault.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(13811)
+    ).toBeLessThanOrEqual(13788)
   })
 })

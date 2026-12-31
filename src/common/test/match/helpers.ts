@@ -10,6 +10,8 @@ export function isMatcher(value: unknown): value is Matcher<unknown> {
 }
 
 const FORMAT_OPTIONS: FormatAnyOptions = {
+  // A report has to show how two objects of one class differ
+  expandClassInstances: true,
   maxDepth: 1,
   maxItems: 5,
   customToString: value =>

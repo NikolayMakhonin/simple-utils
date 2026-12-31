@@ -46,8 +46,6 @@ describe('formatAny perf', () => {
       maxDepth: 20,
       maxItems: 100,
       maxStringLength: 5000,
-      dontExpandClassInstances: true,
-      dontExpandFunctions: true,
     }
     const result = calcPerformance({
       time: 5000,
@@ -81,6 +79,8 @@ describe('formatAny perf', () => {
         createRepeatedCall(i => Array.from({ length: 100 }, (_, j) => i + j)),
         createRepeatedCall(i => new Map([[i, `value ${i}`]])),
         createRepeatedCall(i => new Set([i, i + 1])),
+        // An object of a class inside another object, of which only the name of the class is printed
+        createRepeatedCall(i => ({ item: new Item(i) })),
       ],
     })
     console.log(
@@ -88,9 +88,17 @@ describe('formatAny perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [8118 +/- 558, 510648 +/- 52243, 1114777 +/- 97007, 1023381 +/- 77106, 187905 +/- 17663,
-    // 996301 +/- 57531, 637572 +/- 99476, 2650044 +/- 110128, 220493 +/- 23481, 178531 +/- 17181]
+    // cycles.absoluteDiff: [7038 +/- 1472, 443409 +/- 11864, 997568 +/- 15307, 907903 +/- 11953, 165944 +/- 8640,
+    // 888726 +/- 6028, 576495 +/- 15449, 2288684 +/- 55120, 189131 +/- 1721, 158592 +/- 5481, 175753 +/- 7298]
     // gc.allocatedBytes.absoluteDiff: [0 +/- 0, 106400 +/- 0, 357240 +/- 0, 274688 +/- 0, 81888 +/- 0, 299488 +/- 0,
-    // 225600 +/- 0, 401448 +/- 0, 88800 +/- 0, 71200 +/- 0]
+    // 225600 +/- 0, 401448 +/- 0, 88800 +/- 0, 71200 +/- 0, 68800 +/- 0]
   })
 })
+
+class Item {
+  readonly id: number
+
+  constructor(id: number) {
+    this.id = id
+  }
+}

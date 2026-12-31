@@ -74,9 +74,9 @@ describe('waitMicrotasks perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\noutput: ${typeof output}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [1308942 +/- 929448, 1632690 +/- 744313, 792931 +/- 376435, 588003 +/- 264959,
-    // 1507283 +/- 631733, 902502 +/- 529746]
-    // gc.allocatedBytes.absoluteDiff: [81752 +/- 0, 147352 +/- 0, 144968 +/- 0, 122568 +/- 0, 148984 +/- 0,
+    // cycles.absoluteDiff: [484663 +/- 3795, 577154 +/- 14740, 519640 +/- 13319, 215865 +/- 4524, 559026 +/- 6919,
+    // 352657 +/- 31662]
+    // gc.allocatedBytes.absoluteDiff: [81752 +/- 0, 148152 +/- 0, 127664 +/- 0, 122568 +/- 0, 148984 +/- 0,
     // 550664 +/- 0]
   })
 })

@@ -7,6 +7,6 @@ describe('workerConsoleToPage', () => {
       await calcMinifiedSize([
         new URL('./workerConsoleToPage.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(552)
+    ).toBeLessThanOrEqual(576)
   })
 })

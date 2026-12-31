@@ -33,11 +33,11 @@ export function formatNotObject(
     return depth > 0 ? JSON.stringify(text) : text
   }
   if (typeof value === 'function') {
-    if (options.dontExpandFunctions) {
-      const id = options.showObjectId ? `#${getObjectId(value)}` : ''
-      return `function ${value.name || 'anonymous'}${id}`
+    if (options.expandFunctions) {
+      return indentLines(truncate(String(value), options), options, depth)
     }
-    return indentLines(truncate(String(value), options), options, depth)
+    const id = options.showObjectId ? `#${getObjectId(value)}` : ''
+    return `function ${value.name || 'anonymous'}${id}`
   }
   return typeof value === 'bigint' ? `${value}n` : String(value)
 }
@@ -62,7 +62,7 @@ export function formatWithoutItems(
 }
 
 /** Gives an empty text for a plain object, and for an object whose class has no name */
-function getClassName(obj: object): string {
+export function getClassName(obj: object): string {
   if (isPlainObject(obj)) {
     return ''
   }
@@ -92,24 +92,19 @@ const ERROR_TEXT_KEYS = ['name', 'message', 'stack']
 // the error of the network
 const ERROR_CAUSE_KEYS = ['cause', 'errors']
 
-/**
- * Gives the keys of the properties of the error that its text does not hold, with cause and errors at the end. If
- * isExpanded is false, it gives only these two
- */
-export function getErrorKeys(error: Error, isExpanded: boolean): string[] {
+/** Gives the keys of the properties of the error that its text does not hold, with cause and errors at the end */
+export function getErrorKeys(error: Error): string[] {
   const keys: string[] = []
-  if (isExpanded) {
-    const isDomException = error instanceof DOMException
-    for (const key in error) {
-      if (
-        !ERROR_TEXT_KEYS.includes(key) &&
-        !ERROR_CAUSE_KEYS.includes(key) &&
-        // A DOMException, such as the error of an aborted fetch, inherits 25 constants of an old standard, and the
-        // property code, which is only a number for its name
-        !(isDomException && key in DOMException.prototype)
-      ) {
-        keys.push(key)
-      }
+  const isDomException = error instanceof DOMException
+  for (const key in error) {
+    if (
+      !ERROR_TEXT_KEYS.includes(key) &&
+      !ERROR_CAUSE_KEYS.includes(key) &&
+      // A DOMException, such as the error of an aborted fetch, inherits 25 constants of an old standard, and the
+      // property code, which is only a number for its name
+      !(isDomException && key in DOMException.prototype)
+    ) {
+      keys.push(key)
     }
   }
   // Error and AggregateError create cause and errors as hidden properties, which for...in leaves out

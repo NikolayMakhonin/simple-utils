@@ -59,7 +59,7 @@ describe('waitObservable perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [38531 +/- 5226, 38262 +/- 7843, 136392 +/- 940, 238287 +/- 38592]
-    // gc.allocatedBytes.absoluteDiff: [76000 +/- 0, 76016 +/- 0, 111248 +/- 17200, 182424 +/- 0]
+    // cycles.absoluteDiff: [31520 +/- 568, 31475 +/- 644, 111855 +/- 3240, 425013 +/- 7156]
+    // gc.allocatedBytes.absoluteDiff: [76800 +/- 0, 76816 +/- 0, 108048 +/- 0, 164824 +/- 0]
   })
 })

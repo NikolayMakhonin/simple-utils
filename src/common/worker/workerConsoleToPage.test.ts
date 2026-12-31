@@ -88,12 +88,16 @@ describe('workerConsoleToPage', () => {
   })
 
   it('an object, a function, and a symbol arrive as their texts, of a large object only a part, and every other argument as it is', () => {
+    class Item {
+      a = 1
+    }
     function func() {}
     const items = Array.from({ length: 11 }, (_, i) => i)
     const deep = { a: { a: { a: { a: { a: { a: 1 } } } } } }
     const { posted } = run(console => {
       console.assert(false, '', 'a', 0, 1, 1n, true, null, undefined)
-      console.log({ b: 1 }, items, deep, Symbol('c'), func, new Error('d'))
+      console.log({ b: 1 }, items, deep, Symbol('c'), func, new Item())
+      console.log(new Error('d'))
     })
     expect(posted).toEqual([
       {
@@ -109,9 +113,14 @@ describe('workerConsoleToPage', () => {
           '[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, ...]',
           '{a: {a: {a: {a: {a: Object}}}}}',
           'Symbol(c)',
-          expect.stringContaining('func'),
-          expect.stringContaining('Error: d'),
+          'function func',
+          'Item {a: 1}',
         ],
+      },
+      {
+        type: 'console',
+        level: 'log',
+        args: [expect.stringContaining('Error: d')],
       },
     ])
   })

@@ -156,6 +156,26 @@ mergeRepeatStrategies(
 )
 ```
 
+### `escapeRegExp`
+
+In a character class, a hyphen of the text is now a plain hyphen. In version 5 it made a range: a class with `escapeRegExp('a-z')` matched every letter from `a` to `z`, and now it matches only `a`, `-`, and `z`. If you need a range, write it into the pattern without `escapeRegExp`:
+
+```ts
+const regExp = new RegExp(`[a-z${escapeRegExp(otherCharacters)}]`, 'u')
+```
+
+The function now writes a digit at the start of the text, and each of the characters `` -&!#%,:;<=>@`~ ``, by its code, such as `\x2d` for a hyphen. In JavaScript, a pattern outside of a character class matches the same texts as before. If you give the result to a program with regular expressions of its own, check that it knows this form.
+
+### `formatAny`
+
+Without options, `formatAny` now prints a function only as its name, such as `function save`, and an object of a class only as the name of its class, such as `Item`. Version 5 printed the source of the function and the properties of the object. If you need them, turn them on:
+
+```ts
+formatAny(value, { expandFunctions: true, expandClassInstances: true })
+```
+
+Delete the options `dontExpandFunctions` and `dontExpandClassInstances`, because `formatAny` now does without options what they did. Two values differ. In version 5 `dontExpandClassInstances` left out the properties of an error, such as `code`, and printed an object whose class has no name only as `Object`. Now both always show their properties.
+
 ### `consoleReplace`, `withConsoleReplace`, `consoleIntercept`
 
 These functions now also replace the methods `dir`, `dirxml`, `table`, `group`, `groupCollapsed`, `groupEnd`, `time`, `timeEnd`, `timeLog`, `count`, `countReset`, and `clear` of the console.
@@ -321,6 +341,14 @@ function measureAgain() {
     stop = dateSyncStart(options)
   }, 1000)
 }
+```
+
+### `getDateInet`, `getDateInetRange`, `dateSyncStart`
+
+If you pass an empty text as `url`, for example from a setting that nobody has filled in, `getDateInet` and `getDateInetRange` now fail with an error, and so does every measurement of `dateSyncStart`. In version 5 an empty text meant the default address. If your setting can be empty, pass `null` in its place:
+
+```ts
+const date = await getDateInet({ url: settings.timeUrl || null })
 ```
 
 ### `withAbortSignal`, `delay`
@@ -734,6 +762,12 @@ await page.goto('https://example.test/')
 `subscribeJsErrors` no longer writes the errors of the page to the console. If you need them there, write them in your `onError`.
 
 If your `filter` or `onError` throws an error, this error is now an uncaught exception, which ends a Node.js process by default. In version 5, `onError` got the error of `filter`, and the error of `onError` was only written to the console. If one of your functions can throw, catch its error inside of it.
+
+### `delay`, `promiseToAbortable`, `waitObservable` in old versions of Node.js
+
+The library no longer supports Node.js 20.0 to 20.14, 21, 22.0, and 22.1. Use Node.js 20.15 or a later 20.x, or Node.js 22.2 or later.
+
+The old versions have a [defect](https://github.com/nodejs/node/issues/43655): when tens of thousands of promises reject before they have a handler, the whole process stands still for seconds. This now happens when you call these three functions so often with a signal that is already aborted. 60,000 such calls stopped the process for 2 to 10 seconds. In version 5 these functions avoided the defect.
 
 ### `require` of the package in Node.js
 

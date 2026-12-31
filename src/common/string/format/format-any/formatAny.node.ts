@@ -9,6 +9,6 @@ describe('formatAny', () => {
         new URL('./context.ts', import.meta.url),
         new URL('./helpers.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(5082)
+    ).toBeLessThanOrEqual(5117)
   })
 })

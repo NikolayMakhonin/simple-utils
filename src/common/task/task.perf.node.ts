@@ -68,8 +68,8 @@ describe('task perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\noutput: ${typeof output}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [72980 +/- 8897, 250796 +/- 41117, 263094 +/- 40919, 19981 +/- 578]
-    // gc.allocatedBytes.absoluteDiff: [156000 +/- 20640, 505683 +/- 62081, 498408 +/- 61886, 1600 +/- 0]
+    // cycles.absoluteDiff: [74781 +/- 7227, 256076 +/- 23038, 266633 +/- 19224, 19701 +/- 134]
+    // gc.allocatedBytes.absoluteDiff: [157600 +/- 7161, 510459 +/- 21629, 503205 +/- 21466, 1600 +/- 0]
   })
 
   it('a run of each kind of task, of a base task with a listener, and of one whose function fails', async () => {
@@ -152,9 +152,9 @@ describe('task perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\noutput: ${typeof output}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [272431 +/- 7220, 533747 +/- 23300, 893827 +/- 32868, 1507575 +/- 38219, 1047008 +/- 44375,
-    // 1173626 +/- 53946, 2239333 +/- 133551, 307837 +/- 14018, 942706 +/- 13145]
-    // gc.allocatedBytes.absoluteDiff: [299909 +/- 14941, 531643 +/- 29796, 829093 +/- 44697, 1197957 +/- 44663,
-    // 1006747 +/- 44812, 1162728 +/- 44789, 1997531 +/- 74843, 299909 +/- 14941, 329533 +/- 15010]
+    // cycles.absoluteDiff: [272346 +/- 12561, 535965 +/- 12009, 894693 +/- 14273, 1430004 +/- 20744, 1045064 +/- 49069,
+    // 1167537 +/- 53207, 2522156 +/- 47675, 308553 +/- 14048, 914027 +/- 16050]
+    // gc.allocatedBytes.absoluteDiff: [296435 +/- 14941, 524717 +/- 29813, 818699 +/- 44697, 1162016 +/- 44961,
+    // 996261 +/- 44950, 1152333 +/- 44881, 1958115 +/- 74281, 296435 +/- 14941, 326043 +/- 15010]
   })
 })

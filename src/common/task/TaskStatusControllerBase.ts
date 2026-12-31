@@ -4,7 +4,6 @@ import {
 } from '@flemist/abort-controller-fast'
 import { AbortControllerReusable } from 'src/common/async/abort/AbortControllerReusable'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
-import { promiseRejected } from 'src/common/async/promise/rejectAsResolve'
 import { EMPTY_FUNC } from 'src/common/constants'
 import { type Invalidate, type Listener, Subject } from 'src/common/rx'
 import { clockReal, type IClock } from 'src/common/time/clock'
@@ -148,7 +147,7 @@ export class TaskStatusControllerBase<
     }
     if (this.abortSignal.aborted) {
       // Only the option abortSignal leaves the signal aborted, and then for ever
-      const promiseAborted = promiseRejected(this.abortSignal.reason)
+      const promiseAborted = Promise.reject(this.abortSignal.reason)
       promiseAborted.catch(EMPTY_FUNC)
       return promiseAborted
     }

@@ -57,7 +57,7 @@ describe('delay perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [20498 +/- 760, 45998 +/- 1102, 72716 +/- 3310, 153889 +/- 1698]
-    // gc.allocatedBytes.absoluteDiff: [26416 +/- 0, 71216 +/- 0, 87216 +/- 0, 128712 +/- 0]
+    // cycles.absoluteDiff: [20462 +/- 759, 46555 +/- 1384, 71834 +/- 1224, 368541 +/- 15931]
+    // gc.allocatedBytes.absoluteDiff: [26416 +/- 0, 72016 +/- 0, 88016 +/- 0, 111112 +/- 0]
   })
 })

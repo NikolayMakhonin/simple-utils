@@ -5,10 +5,6 @@ import type {
 import { EMPTY_FUNC } from 'src/common/constants'
 import { type IClock, clockReal } from 'src/common/time/clock'
 import { TIMEOUT_MAXIMUM } from 'src/common/time/clock-time'
-import {
-  promiseRejected,
-  rejectAsResolve,
-} from 'src/common/async/promise/rejectAsResolve'
 
 /**
  * Like setTimeout() as a promise: it resolves after `milliseconds`, measured by `clock`, which is clockReal by default.
@@ -37,12 +33,12 @@ export function delay(
     )
   }
   if (abortSignal?.aborted) {
-    return promiseRejected(abortSignal.reason)
+    return Promise.reject(abortSignal.reason)
   }
   if (timeout <= 0) {
     return Promise.resolve()
   }
-  return new Promise<void>(resolve => {
+  return new Promise<void>((resolve, reject) => {
     const { time } = clock ?? clockReal
     let unsubscribe: IUnsubscribe = EMPTY_FUNC
     const handle: unknown = time.setTimeout(() => {
@@ -52,7 +48,7 @@ export function delay(
     if (abortSignal) {
       unsubscribe = abortSignal.subscribe(reason => {
         time.clearTimeout(handle)
-        rejectAsResolve(resolve, reason)
+        reject(reason)
       })
     }
   })

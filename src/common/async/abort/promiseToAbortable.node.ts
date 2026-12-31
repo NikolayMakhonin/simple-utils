@@ -7,6 +7,6 @@ describe('promiseToAbortable', () => {
       await calcMinifiedSize([
         new URL('./promiseToAbortable.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(237)
+    ).toBeLessThanOrEqual(201)
   })
 })

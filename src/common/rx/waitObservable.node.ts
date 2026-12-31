@@ -5,6 +5,6 @@ describe('waitObservable', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./waitObservable.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(373)
+    ).toBeLessThanOrEqual(331)
   })
 })

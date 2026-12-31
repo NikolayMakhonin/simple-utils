@@ -70,7 +70,7 @@ describe('promiseToAbortable perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\noutput: ${typeof output}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [13221 +/- 297, 77567 +/- 2887, 179877 +/- 11557, 280024 +/- 11037]
-    // gc.allocatedBytes.absoluteDiff: [20152 +/- 0, 90552 +/- 0, 119360 +/- 0, 113760 +/- 0]
+    // cycles.absoluteDiff: [10739 +/- 171, 61603 +/- 2319, 120847 +/- 1153, 447976 +/- 16706]
+    // gc.allocatedBytes.absoluteDiff: [20152 +/- 0, 91352 +/- 0, 95360 +/- 0, 96160 +/- 0]
   })
 })

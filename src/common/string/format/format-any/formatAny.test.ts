@@ -166,7 +166,10 @@ describe('formatAny', () => {
     test('abcdef', 'abc', { maxStringLength: 3 })
     test(['abcdef'], '["abc"]', { maxStringLength: 3 })
     test(/abcdef/u, '/ab', { maxStringLength: 3 })
-    test(function func() {}, 'function', { maxStringLength: 8 })
+    test(function func() {}, 'function', {
+      maxStringLength: 8,
+      expandFunctions: true,
+    })
     test('abcdef', 'ab…', {
       maxStringLength: 3,
       truncateOptions: { appendEllipsis: true },
@@ -206,7 +209,10 @@ describe('formatAny', () => {
       a = 1
     }
     const item = new Item()
-    test(item, `Item#${getObjectId(item)} {a: 1}`, options)
+    test(item, `Item#${getObjectId(item)} {a: 1}`, {
+      ...options,
+      expandClassInstances: true,
+    })
     const map = new Map([['a', 1]])
     test(map, `Map#${getObjectId(map)} [["a", 1]]`, options)
     const set = new Set([1])
@@ -222,7 +228,6 @@ describe('formatAny', () => {
     function func() {}
     test(func, `function func#${getObjectId(func)}`, {
       showObjectId: true,
-      dontExpandFunctions: true,
     })
 
     const inner = { b: 1 }
@@ -238,7 +243,6 @@ describe('formatAny', () => {
     const item = new Item()
     test(item, `Item#${getObjectId(item)}`, {
       showObjectId: true,
-      dontExpandClassInstances: true,
     })
   })
 
@@ -267,7 +271,9 @@ describe('formatAny', () => {
     }
     const item = new Item()
     const itemId = getObjectId(item)
-    test([item, item], `[Item#${itemId} {a: 1}, Item#${itemId}]`)
+    test([item, item], `[Item#${itemId} {a: 1}, Item#${itemId}]`, {
+      expandClassInstances: true,
+    })
 
     // Only repeated objects show ids
     test(
@@ -296,32 +302,51 @@ describe('formatAny', () => {
       { maxDepth: 2 },
     )
 
-    test([item, item], `[Item#${itemId}, Item#${itemId}]`, {
-      dontExpandClassInstances: true,
-    })
+    test([item, item], `[Item#${itemId}, Item#${itemId}]`)
   })
 
   it('showArrayIndex', () => {
     test(['a', 'b'], '[0: "a", 1: "b"]', { showArrayIndex: true })
   })
 
-  it('dontExpandClassInstances', () => {
+  it('an object of a class shows its properties only with expandClassInstances', () => {
     class Item {
       value = 1
     }
-    const options = { dontExpandClassInstances: true }
-    test(new Item(), 'Item', options)
-    test([new Item()], '[Item]', options)
-    test({ constructor: 'x' }, '{constructor: "x"}', options)
-    test({ constructor: { name: 'x' } }, '{constructor: {name: "x"}}', options)
-    test(Object.create({ __proto__: null }), 'Object', options)
+    test(new Item(), 'Item')
+    test([new Item()], '[Item]', { expandClassInstances: false })
+    const options = { expandClassInstances: true }
+    test(new Item(), 'Item {value: 1}', options)
+    test([new Item()], '[Item {value: 1}]', options)
   })
 
-  it('dontExpandFunctions', () => {
-    const options = { dontExpandFunctions: true }
-    test(function func() {}, 'function func', options)
-    test(() => {}, 'function anonymous', options)
-    test({ func: function func() {} }, '{func: function func}', options)
+  it('an object without a class name always shows its properties', () => {
+    for (const expandClassInstances of [false, true]) {
+      const options = { expandClassInstances }
+      test({ constructor: 'x' }, '{constructor: "x"}', options)
+      test(
+        { constructor: { name: 'x' } },
+        '{constructor: {name: "x"}}',
+        options,
+      )
+      // A plain object of an iframe has such a prototype too
+      test(Object.create({ a: 1 }), '{a: 1}', options)
+      test(Object.create({ __proto__: null }), '{}', options)
+      const obj = new (class {
+        a = 1
+      })()
+      test(obj, '{a: 1}', options)
+    }
+  })
+
+  it('a function shows its source only with expandFunctions', () => {
+    function func() {}
+    test(func, 'function func')
+    test(() => {}, 'function anonymous')
+    test({ func }, '{func: function func}', { expandFunctions: false })
+    const options = { expandFunctions: true }
+    test(func, String(func), options)
+    test({ func }, `{func: ${String(func)}}`, options)
   })
 
   it('customToString', () => {
@@ -355,7 +380,6 @@ describe('formatAny', () => {
     test(new Date(NaN), 'Invalid Date')
     test(new Uint8Array(2), 'Uint8Array[2]')
     test(new ArrayBuffer(3), 'ArrayBuffer[3]')
-    test(Object.create({ a: 1 }), '{a: 1}')
     test(
       {
         get a() {
@@ -376,8 +400,8 @@ describe('formatAny', () => {
 
   /* eslint-disable no-new-wrappers, sonarjs/no-primitive-wrappers -- The test needs exactly these objects */
   it('objects of Number, String, and Boolean show their value', () => {
-    for (const dontExpandClassInstances of [false, true]) {
-      const options = { dontExpandClassInstances }
+    for (const expandClassInstances of [false, true]) {
+      const options = { expandClassInstances }
       test(new Number(1), 'Number(1)', options)
       test([new String('a')], '[String("a")]', options)
       test(new Boolean(false), 'Boolean(false)', options)
@@ -439,14 +463,19 @@ describe('formatAny', () => {
       test(error, 'Error: msg {code: 5}', {
         filter: path => path[0] !== 'data',
       })
+
+      class Item {
+        a = 1
+      }
+      error.data = new Item()
+      test(error, 'Error: msg {code: 5, data: Item}')
     })
 
-    it('properties are not printed at maxDepth and with dontExpandClassInstances', () => {
+    it('properties are not printed at maxDepth', () => {
       const error = createError('msg')
       error.code = 5
       test(error, 'Error: msg', { maxDepth: 0 })
       test({ e: error }, '{e: Error: msg}', { maxDepth: 1 })
-      test(error, 'Error: msg', { dontExpandClassInstances: true })
     })
 
     it('name, message and stack are not printed as properties', () => {
@@ -486,12 +515,9 @@ describe('formatAny', () => {
       aggregate.stack = 'AggregateError: many'
       test(aggregate, 'AggregateError: many {errors: [Error: inner]}')
 
-      // Both stay with dontExpandClassInstances, because they say what went wrong
-      const options = { dontExpandClassInstances: true }
       const errorWithCode = createError('outer', { cause })
       errorWithCode.code = 5
-      test(errorWithCode, 'Error: outer {cause: Error: inner}', options)
-      test(aggregate, 'AggregateError: many {errors: [Error: inner]}', options)
+      test(errorWithCode, 'Error: outer {code: 5, cause: Error: inner}')
     })
 
     it('inherited properties are printed, except those of DOMException', () => {

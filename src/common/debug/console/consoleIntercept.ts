@@ -10,8 +10,10 @@ import { formatDateFileName } from 'src/common/string/format/formatDateFileName'
 import { clockDateReal } from 'src/common/time/clock-date'
 import { ConsoleMethod, consoleReplace } from './consoleReplace'
 
-// Limits for the text of an argument, because an argument can be a large object
 const FORMAT_OPTIONS: FormatAnyOptions = {
+  // A production build often shortens the name of a class to a letter, so the name alone would tell nothing
+  expandClassInstances: true,
+  // An argument can be a large object
   maxDepth: 5,
   maxItems: 10,
 }

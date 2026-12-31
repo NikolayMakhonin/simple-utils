@@ -5,6 +5,6 @@ describe('delay', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./delay.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(545)
+    ).toBeLessThanOrEqual(503)
   })
 })

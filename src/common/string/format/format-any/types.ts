@@ -26,19 +26,20 @@ export type FormatAnyOptions = {
   truncateOptions?: null | TruncateStringOptions
   /**
    * Prints the id of each object, such as `Item#5 {...}`, but not of a Date or a RegExp. A function shows its id only
-   * together with dontExpandFunctions. Without showObjectId, only an object that occurs several times has an id
+   * without expandFunctions. Without showObjectId, only an object that occurs several times has an id
    */
   showObjectId?: null | boolean
   /** Prints the index of each item of an array, such as `[0: "a"]` */
   showArrayIndex?: null | boolean
   /**
-   * Prints an object of a class as the name of the class alone, such as `Item`. An error still has its text, and of its
-   * properties only `cause` and `errors`. An Array, a Map, a Set, a Date, a RegExp, an ArrayBuffer with its views, and
-   * an object such as `new Number(1)` are printed as usual
+   * Prints an object of a class with its properties, such as `Item {a: 1}`. Without this option, it is only the name of
+   * its class, such as `Item`. The option has no effect on an error, an Array, a Map, a Set, a Date, a RegExp, an
+   * ArrayBuffer with its views, and an object such as `new Number(1)`. An object whose class has no name always shows
+   * its properties
    */
-  dontExpandClassInstances?: null | boolean
-  /** Prints a function as its name, such as `function name`, in place of its source */
-  dontExpandFunctions?: null | boolean
+  expandClassInstances?: null | boolean
+  /** Prints the source of a function. Without this option, a function is only its name, such as `function name` */
+  expandFunctions?: null | boolean
   /** Gives a text of its own for some of the values */
   customToString?: null | FormatAnyToString
 }

@@ -1,8 +1,4 @@
 import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
-import {
-  promiseRejected,
-  rejectAsResolve,
-} from 'src/common/async/promise/rejectAsResolve'
 import { EMPTY_FUNC } from 'src/common/constants'
 import type { Unsubscribe } from 'src/common/types/common'
 import type { IObservable } from './types'
@@ -20,9 +16,9 @@ export function waitObservable<T>(
   abortSignal?: null | IAbortSignalFast,
 ): Promise<T> {
   if (abortSignal?.aborted) {
-    return promiseRejected(abortSignal.reason)
+    return Promise.reject(abortSignal.reason)
   }
-  return new Promise<T>(resolve => {
+  return new Promise<T>((resolve, reject) => {
     let isFirst = true
     let isEnded = false
     // Both do nothing until the calls of subscribe below return, because the observable and the signal can call back
@@ -38,7 +34,7 @@ export function waitObservable<T>(
     }
 
     function onError(error: unknown): void {
-      rejectAsResolve(resolve, error)
+      reject(error)
       end()
     }
 

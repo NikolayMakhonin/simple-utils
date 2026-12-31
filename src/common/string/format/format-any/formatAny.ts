@@ -8,6 +8,7 @@ import {
   enterItem,
   formatNotObject,
   formatWithoutItems,
+  getClassName,
   getErrorKeys,
   getErrorText,
   getPrefix,
@@ -24,8 +25,9 @@ import type { FormatAnyOptions, FormatAnyToString } from './types'
 /**
  * Gives a text of any value for a person who reads a log or a message. It looks like the value in the code, such as
  * `{a: 1, b: "x"}`, but a string that is the value itself has no quotes. Unlike JSON, it also shows undefined, a
- * bigint, a function, a Map, a Set, an error with its stack and its cause, and the name of a class. An ArrayBuffer and
- * its views show only their size in bytes, such as `Uint8Array[16]`.
+ * bigint, a Map, a Set, and an error with its stack, its cause, and its other properties. A function is only its name,
+ * unless expandFunctions is set, and an object of a class is only the name of its class, unless expandClassInstances
+ * is set. An ArrayBuffer and its views show only their size in bytes, such as `Uint8Array[16]`.
  * An object that occurs several times, for example inside itself, has its items only at one place, with an id in front,
  * such as `#5 {a: 1}`. Its other places have only the id, such as `#5`, or `Item#5` for an object of a class. The same
  * object has the same id in every call.
@@ -138,9 +140,23 @@ function formatContents(context: Context, obj: object, depth: number): string {
     const text = formatNotObject(obj.valueOf(), context, depth + 1)
     return `${getTitle(context, obj)}(${text})`
   }
-  return context.dontExpandClassInstances
-    ? getShortText(context, obj)
-    : formatProperties(context, obj, depth)
+  return formatClassInstance(context, obj, depth)
+}
+
+/** Gives the name of the class of the object alone, or the object with its properties if the option asks for them */
+function formatClassInstance(
+  context: Context,
+  obj: object,
+  depth: number,
+): string {
+  if (!context.expandClassInstances) {
+    const name = getClassName(obj)
+    // An object whose class has no name, such as a plain object of an iframe, would be only `Object`, which tells nothing
+    if (name) {
+      return getTitle(context, obj, name)
+    }
+  }
+  return formatProperties(context, obj, depth)
 }
 
 function formatArray(
@@ -249,7 +265,7 @@ function formatError(context: Context, error: Error, depth: number): string {
     return text
   }
   const items: string[] = []
-  const keys = getErrorKeys(error, !context.dontExpandClassInstances)
+  const keys = getErrorKeys(error)
   for (let i = 0, len = keys.length; i < len; i++) {
     if (!addProperty(context, items, error, keys[i], depth)) {
       break

@@ -66,8 +66,10 @@ const METHODS_TO_PAGE: Partial<Record<ConsoleMethod, true>> = {
   table: true,
 }
 
-// Limits for the text of an argument, because an argument can be a large object
 const FORMAT_OPTIONS: FormatAnyOptions = {
+  // The console of the worker would show the properties of an object of a class too
+  expandClassInstances: true,
+  // An argument can be a large object
   maxDepth: 5,
   maxItems: 10,
 }
