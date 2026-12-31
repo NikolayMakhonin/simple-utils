@@ -43,6 +43,9 @@ export class WorkerServer<RequestData, ResponseData> implements IWorkerServer<
   }
 
   emit(event: WorkerServerResponse<ResponseData>): void {
+    if (this.#status === WorkerServerStatus.closed) {
+      return
+    }
     if (this.#status !== WorkerServerStatus.connected) {
       throw new WorkerError(
         WorkerErrorType.closed,
@@ -119,7 +122,8 @@ export const WorkerServerStatus = {
 
 /**
  * One connection from the side of the worker. Emits messages to the client, and gives its listeners what the client sends.
- * An error of the thread that nothing has caught goes to both, the client and the listeners
+ * An error of the thread that nothing has caught goes to both, the client and the listeners.
+ * Like the method send of a WebSocket, `emit` throws before connect(), and drops a message without an error after close()
  */
 export interface IWorkerServer<RequestData, ResponseData> extends ISubject<
   WorkerServerRequest<RequestData>,

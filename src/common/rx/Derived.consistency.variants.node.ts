@@ -41,7 +41,7 @@ describe('Derived', () => {
       way1: ways,
       way2: ways,
       actionsSeed: Array.from({ length: 20 }, (_, i) => i),
-    })()
+    })
     // There are 1 + 4 + 4 x 4 = 21 ways
     expect(iterations).toBe(21 * 21 * 20)
   })

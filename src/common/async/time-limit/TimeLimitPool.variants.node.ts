@@ -55,7 +55,7 @@ describe('TimeLimitPool', () => {
       limit3: ({ limit2 }) => (limit2 ? [null, ...limits] : [null]),
       countMax: [1, 4],
       callsSeed: Array.from({ length: 10 }, (_, i) => i),
-    })()
+    })
     // 6 x (1 + 6 x 7) = 258 sets of limits, each with 20 sets of calls
     expect(iterations).toBe(5160)
   })

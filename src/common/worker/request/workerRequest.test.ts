@@ -1,5 +1,5 @@
 import { AbortControllerFast } from '@flemist/abort-controller-fast'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { TimeoutError } from 'src/common/async/timeout/TimeoutError'
 import { waitClockTimeMock } from 'src/common/async/wait/waitClockTimeMock'
 import { Subject } from 'src/common/rx'
@@ -91,6 +91,16 @@ describe('workerRequest', () => {
     const reasonEnd = new Error('the call has ended')
     abortController.abort(reasonEnd)
     await expect(promiseEnded).rejects.toBe(reasonEnd)
+    expect(events.hasListeners).toBe(false)
+  })
+
+  it('after the end of the call, rejects with its reason and sends nothing', async () => {
+    const onRequest = vi.fn()
+    const { eventBus, events, abortController } = createEventBus(onRequest)
+    const reason = new Error('the call has ended')
+    abortController.abort(reason)
+    await expect(workerRequest(eventBus, { data: 1 })).rejects.toBe(reason)
+    expect(onRequest).not.toHaveBeenCalled()
     expect(events.hasListeners).toBe(false)
   })
 

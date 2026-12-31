@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import {
   AbortControllerFast,
   AbortError,
@@ -22,15 +22,15 @@ import { createWorkerVite } from './create/createWorkerVite'
 import { createWorkerWeb } from './create/createWorkerWeb'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
 import { AbortSignalMock } from 'src/common/test/AbortSignalMock'
+import type { IWorker } from './create/types'
 import {
-  type IWorker,
   WorkerClientRequestType,
   WorkerClientResponseType,
   WorkerClientStatus,
   type WorkerConnect,
   type WorkerEventFire,
 } from './types'
-import { type WorkerError, WorkerErrorType } from './WorkerError'
+import { WorkerErrorType } from './WorkerError'
 import { WorkerClient } from './WorkerClient'
 import { createConnectDirect } from './-test/createConnectDirect'
 import {
@@ -129,6 +129,23 @@ async function sendInputsDirect(
   await closed.promise
   return errors
 }
+
+/** Expects a call to end with a WorkerError, by which its caller knows that the function itself has not failed */
+async function expectWorkerError(
+  callEnd: Promise<unknown>,
+  type: WorkerErrorType,
+  text: string,
+) {
+  await expect(callEnd).rejects.toMatchObject({
+    name: 'WorkerError',
+    type,
+    message: expect.stringContaining(text) as string,
+  })
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 afterAll(async () => {
   await pool.terminate()
@@ -252,7 +269,9 @@ describe('workerFunction', () => {
       connect: pool.connect,
       connectionName: 'missing',
     })
-    await expect(missing({ data: { data: null } }).end()).rejects.toThrow(
+    await expectWorkerError(
+      missing({ data: { data: null } }).end(),
+      WorkerErrorType.closed,
       'no handler for connectionName missing',
     )
   })
@@ -262,9 +281,11 @@ describe('workerFunction', () => {
       const poolFailing = createWorkerConnectPool({ createWorker, maxCount: 1 })
       try {
         const busy = createBusy(poolFailing.connect)
-        await expect(
+        await expectWorkerError(
           busy({ data: { data: { holdTime: 0 } } }).end(),
-        ).rejects.toThrow('[test] start failed')
+          WorkerErrorType.fatalError,
+          '[test] start failed',
+        )
       } finally {
         await poolFailing.terminate()
       }
@@ -287,9 +308,9 @@ describe('workerFunction', () => {
       const busy = createBusy(poolMissing.connect)
       // In browsers the pool ends the worker at its error event and gives the call that error.
       // In Node.js createWorkerVite rejects, and the call gets its error
-      await expect(
+      await expectWorkerError(
         busy({ data: { data: { holdTime: 0 } } }).end(),
-      ).rejects.toThrow(
+        WorkerErrorType.fatalError,
         typeof Worker === 'undefined'
           ? 'missing.ts'
           : 'error event without a message',
@@ -315,7 +336,7 @@ describe('workerFunction', () => {
       }).end()
       // Whichever reaches the call first, the message of the worker or the error event
       // at which the pool ends the worker, it holds the error of the worker
-      await expect(failingEnd).rejects.toThrow(message)
+      await expectWorkerError(failingEnd, WorkerErrorType.fatalError, message)
       expect((await waitingEnd).data.startCount).toBe(1)
     }
 
@@ -327,14 +348,49 @@ describe('workerFunction', () => {
     }
   })
 
+  it('a rejection that nothing handles also ends a worker that serves no call, and the next call gets a new one', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockReturnValue()
+    const poolSingle = createWorkerConnectPool({
+      createWorker: createTestWorker,
+      maxCount: 1,
+    })
+    try {
+      const busy = createBusy(poolSingle.connect)
+      const resultBefore = await busy({ data: { data: { holdTime: 0 } } }).end()
+      await createWorkerFunctionClient<null, null>({
+        connect: poolSingle.connect,
+        connectionName: 'lateRejection',
+      })({ data: { data: null } }).end()
+      await vi.waitFor(
+        () => {
+          expect(consoleError).toHaveBeenCalledWith(
+            '[createWorkerConnectPool] a worker that serves no connection has failed',
+            expect.objectContaining({
+              message: expect.stringContaining(
+                '[test] late rejection',
+              ) as string,
+            }),
+          )
+        },
+        { timeout: 10_000 },
+      )
+      const resultAfter = await busy({ data: { data: { holdTime: 0 } } }).end()
+      expect(resultAfter.data.workerId).not.toBe(resultBefore.data.workerId)
+    } finally {
+      await poolSingle.terminate()
+    }
+  })
+
   it('a call through a connector that throws ends with its error and leaves no subscription', async () => {
     const abortSignal = new AbortSignalMock()
     const busy = createBusy(() => {
       throw new Error('[test] connect failed')
     })
-    await expect(
+    await expectWorkerError(
       busy({ data: { data: { holdTime: 0 } }, abortSignal }).end(),
-    ).rejects.toThrow('[test] connect failed')
+      WorkerErrorType.closed,
+      '[test] connect failed',
+    )
     expect(abortSignal.subscriptionCount).toBe(0)
   })
 
@@ -374,9 +430,15 @@ describe('workerFunction', () => {
         })
         const errors = await sendInputsDirect(worker, connectionName, [null])
         expect(errors).toHaveLength(1)
-        expect((errors[0] as WorkerError).type).toBe(WorkerErrorType.fatalError)
-        // The client also learns where in the script of the worker the error was created
-        expect((errors[0] as WorkerError).message).toContain('worker.ts:')
+        expect(errors[0]).toMatchObject({
+          name: 'WorkerError',
+          type: WorkerErrorType.fatalError,
+          cause: {
+            message,
+            // The client also learns where in the script of the worker the error was created
+            stack: expect.stringContaining('worker.ts:') as string,
+          },
+        })
         expect((await workerError.promise).message).toContain(message)
       } finally {
         await worker.terminate()
@@ -511,9 +573,10 @@ describe('workerFunction', () => {
         connectionName: 'throws',
       })
       const resultBefore = await busy({ data: { data: { holdTime: 0 } } }).end()
-      await expect(throws({ data: { data: null } }).end()).rejects.toThrow(
-        '[test] function',
-      )
+      // It is no WorkerError, by which the caller would take the worker for the cause
+      await expect(
+        throws({ data: { data: null } }).end(),
+      ).rejects.toMatchObject({ name: 'Error', message: '[test] function' })
       const resultAfter = await busy({ data: { data: { holdTime: 0 } } }).end()
       expect(resultAfter.data.workerId).toBe(resultBefore.data.workerId)
     } finally {

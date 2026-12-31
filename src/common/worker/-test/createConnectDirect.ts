@@ -1,4 +1,5 @@
-import type { IWorker, WorkerConnect, WorkerConnectRequest } from '../types'
+import type { IWorker } from '../create/types'
+import type { WorkerConnect, WorkerConnectRequest } from '../types'
 
 /**
  * Connects to the worker directly, without the pool, which ends a worker at its error,

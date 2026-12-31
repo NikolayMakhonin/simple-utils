@@ -2,8 +2,9 @@ import {
   AbortError,
   type IAbortSignalFast,
 } from '@flemist/abort-controller-fast'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
+import { waitMicrotasks } from 'src/common/async/wait/waitMicrotasks'
 import { waitObservable } from 'src/common/rx'
 import {
   WorkerClientRequestType,
@@ -25,6 +26,8 @@ type TestOptions = WorkerFunctionServerOptions<string, TestEvent, TestEvent>
 
 const MESSAGE_CONNECTED = { type: WorkerServerResponseType.connected }
 const MESSAGE_CLOSE = { type: WorkerServerResponseType.close }
+const MESSAGE_LATE_ERROR =
+  '[createWorkerFunctionServer] error after the end of the call'
 const REQUEST_CLOSE = { type: WorkerClientRequestType.close }
 const REQUEST_INPUT = createRequest({
   type: WorkerFunctionRequestType.input,
@@ -63,6 +66,10 @@ function createResponseError(props: { name?: string; message?: string }) {
 }
 
 describe('createWorkerFunctionServer', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   /** Opens a connection to func, and lets the test play the caller by the other port */
   function connect(func: TestFunc) {
     const { port1, port2 } = new MessageChannel()
@@ -259,7 +266,7 @@ describe('createWorkerFunctionServer', () => {
     port.postMessage(request)
     expect(await getMessages()).toMatchObject([
       MESSAGE_CONNECTED,
-      createError({ message }),
+      createError({ name: 'WorkerError', message }),
       MESSAGE_CLOSE,
     ])
     expect(func).toHaveBeenCalledTimes(1)
@@ -298,5 +305,71 @@ describe('createWorkerFunctionServer', () => {
         '[createWorkerFunctionServer] the caller has cancelled the call or is gone',
       ),
     )
+  })
+
+  it.each([
+    [new Error('[test] cleanup'), 'goes', 1],
+    [new AbortError('[test] aborted'), 'does not go', 0],
+  ])(
+    'the error "%s" with which func ends after a cancel %s to the console',
+    async (error, _, logCount) => {
+      const consoleError = vi.spyOn(console, 'error').mockReturnValue()
+      const { port, getMessages } = connect(
+        ({ abortSignal }) =>
+          new Promise((_resolve, reject) => {
+            abortSignal.subscribe(() => {
+              reject(error)
+            })
+          }),
+      )
+      port.postMessage(REQUEST_INPUT)
+      port.postMessage(REQUEST_CLOSE)
+      await getMessages()
+      expect(consoleError.mock.calls).toEqual(
+        Array.from({ length: logCount }, () => [MESSAGE_LATE_ERROR, error]),
+      )
+    },
+  )
+
+  it('the error of an asynchronous listener that comes after the output of func goes to the console', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockReturnValue()
+    const error = new Error('[test] listener')
+    const callEnded = new ManualPromise()
+    const { port, getMessages } = connect(async ({ eventBus }) => {
+      eventBus.subscribe(async () => {
+        await callEnded.promise
+        throw error
+      })
+      await waitObservable(eventBus)
+      return { data: 1 }
+    })
+    port.postMessage(REQUEST_INPUT)
+    port.postMessage(REQUEST_EVENT)
+    expect(await getMessages()).toMatchObject([
+      MESSAGE_CONNECTED,
+      createResponse(WorkerFunctionResponseType.output, 1),
+      MESSAGE_CLOSE,
+    ])
+    expect(consoleError).not.toHaveBeenCalled()
+    callEnded.resolve()
+    await waitMicrotasks()
+    expect(consoleError.mock.calls).toEqual([[MESSAGE_LATE_ERROR, error]])
+  })
+
+  it('the error of a listener that ends the call does not go to the console when func rejects with it', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockReturnValue()
+    const { port, getMessages } = connect(({ abortSignal, eventBus }) => {
+      eventBus.subscribe(() => {
+        throw new Error('[test] listener')
+      })
+      return new Promise((_resolve, reject) => {
+        abortSignal.subscribe(reject)
+      })
+    })
+    port.postMessage(REQUEST_INPUT)
+    port.postMessage(REQUEST_EVENT)
+    await getMessages()
+    await waitMicrotasks()
+    expect(consoleError).not.toHaveBeenCalled()
   })
 })

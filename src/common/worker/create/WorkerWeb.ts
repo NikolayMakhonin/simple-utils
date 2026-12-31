@@ -1,8 +1,11 @@
 import type { ConsoleMethods } from 'src/common/debug/console/consoleReplace'
+import type { Unsubscribe } from 'src/common/types/common'
 import { errorEventToWorkerError } from '../helpers'
-import type { IWorker, TransferableAny } from '../types'
+import type { TransferableAny } from '../types'
 import type { WorkerConsoleMessage } from '../workerConsoleToPage'
 import { WorkerError, WorkerErrorType } from '../WorkerError'
+import type { IWorkerEventMap } from './types'
+import { WorkerBase } from './WorkerBase'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- The contract IWorker gives the data of messages this type */
 
@@ -14,22 +17,15 @@ const EVENT_VALUES = {
     new WorkerError(WorkerErrorType.messageError, '[WorkerWeb] message error'),
 }
 
-/** For each listener of IWorker, the listener of the browser that calls it */
-type EventListeners = Map<(value: any) => void, (event: Event) => void>
-
 /**
  * A Worker of a browser as an IWorker. If the worker sends the calls of its console by workerConsoleToPage, this object
  * makes each of them on the console of its own thread, and no listener of `message` gets the message of such a call
  */
-export class WorkerWeb implements IWorker {
+export class WorkerWeb extends WorkerBase {
   readonly #worker: Worker
-  readonly #listeners: Record<keyof typeof EVENT_VALUES, EventListeners> = {
-    error: new Map(),
-    message: new Map(),
-    messageerror: new Map(),
-  }
 
   constructor(worker: Worker) {
+    super()
     this.#worker = worker
     // The worker calls its listeners in the order in which they were added, so this one gets each message before the
     // listeners that the method `on` adds
@@ -40,38 +36,23 @@ export class WorkerWeb implements IWorker {
     this.#worker.postMessage(message, transfer)
   }
 
-  on(event: 'error', listener: (err: Error) => void): this
-  on(event: 'message', listener: (value: any) => void): this
-  on(event: 'messageerror', listener: (error: Error) => void): this
-  on(event: keyof typeof EVENT_VALUES, listener: (value: any) => void): this {
-    const listeners = this.#listeners[event]
-    if (listeners.has(listener)) {
-      return this
-    }
-    function eventListener(browserEvent: Event): void {
-      listener(EVENT_VALUES[event](browserEvent as ErrorEvent & MessageEvent))
-    }
-    listeners.set(listener, eventListener)
-    this.#worker.addEventListener(event, eventListener)
-    return this
-  }
-
-  off(event: 'error', listener: (err: Error) => void): this
-  off(event: 'message', listener: (value: any) => void): this
-  off(event: 'messageerror', listener: (error: Error) => void): this
-  off(event: keyof typeof EVENT_VALUES, listener: (value: any) => void): this {
-    const listeners = this.#listeners[event]
-    const eventListener = listeners.get(listener)
-    if (eventListener) {
-      listeners.delete(listener)
-      this.#worker.removeEventListener(event, eventListener)
-    }
-    return this
-  }
-
   terminate(): Promise<void> {
     this.#worker.terminate()
     return Promise.resolve()
+  }
+
+  protected subscribe(
+    event: keyof IWorkerEventMap,
+    listener: (value: any) => void,
+  ): Unsubscribe {
+    const worker = this.#worker
+    function eventListener(browserEvent: Event): void {
+      listener(EVENT_VALUES[event](browserEvent as ErrorEvent & MessageEvent))
+    }
+    worker.addEventListener(event, eventListener)
+    return () => {
+      worker.removeEventListener(event, eventListener)
+    }
   }
 }
 

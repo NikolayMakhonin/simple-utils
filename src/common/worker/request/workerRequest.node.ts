@@ -8,6 +8,6 @@ describe('workerRequest and workerRequestHandler', () => {
         new URL('./workerRequest.ts', import.meta.url),
         new URL('./workerRequestHandler.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(1017)
+    ).toBeLessThanOrEqual(1062)
   })
 })

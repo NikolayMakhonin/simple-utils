@@ -8,6 +8,6 @@ describe('serializeError and deserializeError', () => {
         new URL('./serializeError.ts', import.meta.url),
         new URL('./WorkerError.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(1660)
+    ).toBeLessThanOrEqual(1672)
   })
 })

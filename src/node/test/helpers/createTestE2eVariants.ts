@@ -1,6 +1,6 @@
 import {
   createTestVariants,
-  type TestVariantsSetArgs,
+  type TestVariantsRun,
 } from '@flemist/test-variants'
 import type { Obj } from 'src/common/types/common'
 import {
@@ -15,7 +15,7 @@ import {
  */
 export function createTestE2eVariants<Args extends Obj = object>(
   testPageFunc: TestE2ePageFunc<Args>,
-): TestVariantsSetArgs<TestE2eArgs & Args> {
+): TestVariantsRun<TestE2eArgs & Args> {
   const testE2e = createTestE2e(testPageFunc)
   return createTestVariants<TestE2eArgs & Args>((args, { abortSignal }) =>
     testE2e(args, abortSignal),

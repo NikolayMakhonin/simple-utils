@@ -3,16 +3,20 @@ import { ManualPromise } from 'src/common/async/promise/ManualPromise'
 import { waitMicrotasks } from 'src/common/async/wait/waitMicrotasks'
 import { clockDateReal } from 'src/common/time/clock-date'
 import type { PromiseOrValue } from 'src/common/types/common'
+import type { IWorker } from '../create/types'
 import {
-  type IWorker,
   type WorkerConnection,
   type WorkerConnectRequest,
   WorkerServerResponseType,
 } from '../types'
+import { WorkerError, WorkerErrorType } from '../WorkerError'
 import {
   createWorkerConnectPool,
   type WorkerConnectPool,
 } from './createWorkerConnectPool'
+
+const MESSAGE_FREE_FAILED =
+  '[createWorkerConnectPool] a worker that serves no connection has failed'
 
 describe('createWorkerConnectPool', () => {
   afterEach(() => {
@@ -94,7 +98,7 @@ describe('createWorkerConnectPool', () => {
   function connect(
     pool: WorkerConnectPool,
     connectionName: string,
-    onTerminate: (error?: unknown) => void = () => {},
+    onTerminate: (error?: null | WorkerError) => void = () => {},
   ): WorkerConnection {
     return pool.connect(connectionName, new MessageChannel().port1, onTerminate)
   }
@@ -242,7 +246,15 @@ describe('createWorkerConnectPool', () => {
       expect(messages).toMatchObject([
         {
           type: WorkerServerResponseType.error,
-          error: { props: { message: '[test] start failed' } },
+          error: {
+            type: 'worker',
+            props: {
+              type: WorkerErrorType.fatalError,
+              message:
+                '[createWorkerConnectPool] worker failed to start: Error: [test] start failed',
+            },
+            cause: { props: { message: '[test] start failed' } },
+          },
         },
         { type: WorkerServerResponseType.close },
       ])
@@ -291,16 +303,22 @@ describe('createWorkerConnectPool', () => {
   })
 
   it('a worker that reports an error is ended at once with that error, and the connection that waits gets another one', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockReturnValue()
     const { pool, workers, terminatedWorkerIndexes } = createMockPool(1)
     const onTerminate = vi.fn()
     connect(pool, 'a', onTerminate)
     connect(pool, 'b', onTerminate)
     await waitMicrotasks()
     expect(workers).toHaveLength(1)
-    const workerError = new Error('[test] worker error')
+    const workerError = new WorkerError(
+      WorkerErrorType.fatalError,
+      '[test] worker error',
+    )
     workers[0].emitError(workerError)
     // The worker has left the pool already, so this changes nothing
-    workers[0].emitError(new Error('[test] second error'))
+    workers[0].emitError(
+      new WorkerError(WorkerErrorType.fatalError, '[test] second error'),
+    )
     await waitMicrotasks()
     expect(terminatedWorkerIndexes).toEqual([0])
     expect(onTerminate.mock.calls).toEqual([[workerError]])
@@ -308,19 +326,50 @@ describe('createWorkerConnectPool', () => {
     // The end of the pool is no error of the worker
     await pool.terminate()
     expect(onTerminate.mock.calls).toEqual([[workerError], [undefined]])
+    // The connection has got the error, so it does not go to the console
+    expect(consoleError).not.toHaveBeenCalled()
   })
 
-  it('a free worker that reports an error leaves the pool', async () => {
+  it('a free worker that reports an error leaves the pool, and the error goes to the console', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockReturnValue()
     const { pool, workers, served, terminatedWorkerIndexes } = createMockPool(1)
     connect(pool, 'a').release()
     await waitMicrotasks()
-    workers[0].emitError(new Error('[test] worker error'))
+    const error = new WorkerError(
+      WorkerErrorType.fatalError,
+      '[test] worker error',
+    )
+    workers[0].emitError(error)
+    // The worker has left the pool already, so this changes nothing
+    workers[0].emitError(error)
+    expect(consoleError.mock.calls).toEqual([[MESSAGE_FREE_FAILED, error]])
     connect(pool, 'b')
     await waitMicrotasks()
     expect(terminatedWorkerIndexes).toEqual([0])
     expect(served).toEqual(['a0', 'b1'])
     await pool.terminate()
   })
+
+  it.each([
+    ['goes to the console', false],
+    ['does not go to the console if the pool has ended meanwhile', true],
+  ])(
+    'the error of a start whose connection has been released %s',
+    async (_, isPoolEnded) => {
+      const consoleError = vi.spyOn(console, 'error').mockReturnValue()
+      const start = new ManualPromise<IWorker>()
+      const { pool } = createMockPool(1, () => start.promise)
+      connect(pool, 'a').release()
+      const terminated = isPoolEnded ? pool.terminate() : null
+      const error = new Error('[test] start failed')
+      start.reject(error)
+      await terminated
+      await waitMicrotasks()
+      expect(consoleError.mock.calls).toEqual(
+        isPoolEnded ? [] : [[MESSAGE_FREE_FAILED, error]],
+      )
+    },
+  )
 
   it('errors', () => {
     for (const maxCount of [0, 1.5, NaN, Infinity]) {
@@ -341,7 +390,7 @@ class WorkerMock implements IWorker {
   readonly #index: number
   readonly #served: string[]
   readonly #terminatedWorkerIndexes: number[]
-  readonly #errorListeners = new Set<(error: Error) => void>()
+  readonly #errorListeners = new Set<(error: WorkerError) => void>()
 
   constructor(
     index: number,
@@ -360,20 +409,20 @@ class WorkerMock implements IWorker {
 
   on(event: string, listener: (value: never) => void): this {
     if (event === 'error') {
-      this.#errorListeners.add(listener as (error: Error) => void)
+      this.#errorListeners.add(listener as (error: WorkerError) => void)
     }
     return this
   }
 
   off(event: string, listener: (value: never) => void): this {
     if (event === 'error') {
-      this.#errorListeners.delete(listener as (error: Error) => void)
+      this.#errorListeners.delete(listener as (error: WorkerError) => void)
     }
     return this
   }
 
   /** Reports the error to the error listeners, as a real worker does at a failure */
-  emitError(error: Error): void {
+  emitError(error: WorkerError): void {
     for (const listener of this.#errorListeners) {
       listener(error)
     }

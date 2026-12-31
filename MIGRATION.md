@@ -369,7 +369,7 @@ Each worker of a pool now runs only one call at a time. If all `maxCount` worker
 The pool of `createWorkerConnectPool` ends a worker in three cases in which version 5 kept it:
 
 - You abort a call by its signal while the worker runs it. The function of the call stops in the middle of its work, so it does not close or delete what it has opened or created, and the call rejects. In version 5 a function that ignored its signal ran to its end, and its call returned the result.
-- Something throws in the worker, and nothing catches the error. The call that the worker runs at this moment rejects with this error. In version 5 it could wait without end.
+- Something throws in the worker, and nothing catches the error. The call that the worker runs at this moment rejects with a `WorkerError` that contains the text of this error. In version 5 it could wait without end.
 - A listener of the events of a call throws while the worker still runs the function of this call. This can be your listener of the call, or a listener that the function has added to its `eventBus`. The call rejects with this error, and the function stops in the middle of its work, as at an abort.
 
 The next call can then get a new worker. So check two things. A function in a worker must not need what earlier calls have left in the variables of the worker. And `createWorker` must create a new worker every time, because the pool can call it again with the same index.
@@ -377,6 +377,24 @@ The next call can then get a new worker. So check two things. A function in a wo
 In Node.js, an error that nothing catches in the worker now also ends a worker that you connect without the pool. In version 5 this worker went on running. Create a new worker after the `error` event of the old one.
 
 If the signal of a call is already aborted at the time of the call, the call rejects with the reason of the signal. In version 5 it rejected with a `WorkerError` of the type `closed`.
+
+The method `emit` of a call does nothing after the call has ended. In version 5 it threw a `WorkerError`. If this error has stopped your code, for example a loop that sends the parts of a file, check `call.abortSignal.aborted` before each `emit` instead.
+
+### `WorkerNode`, `createWorkerVite`, `createWorkerFunctionClient`
+
+These errors now come to your code as a `WorkerError`, whose property `cause` holds the error itself. In version 5 your code got the error itself:
+
+- An error that nothing catches in a worker thread of Node.js. The listeners of the event `error` of the worker get it, and `createWorkerVite` rejects with it if your script throws while it loads.
+- An error about a message that cannot be read in Node.js. The listeners of the event `messageerror` of the worker get it.
+- An error that your own function `connect` throws, if you pass one to `createWorkerFunctionClient`. The call rejects with it.
+
+If your code checks the class of such an error, its message, or another property, let it check `error.cause` instead. For example, a thread that runs out of memory gives `ERR_WORKER_OUT_OF_MEMORY` as the `code` of `error.cause`, and no longer as `error.code`.
+
+In version 5, the listeners of a worker thread also got a second error after such an error, a `WorkerError`, when the thread had ended. Now they get only the first one. If your code starts a new worker at the second error, let it do so at the first one.
+
+### `workerServerStart`
+
+If you call this function in a page, and not in a worker, the page now serves only its own window and other windows of the same origin. If any other window asks for a connection, the page ignores it and writes a warning to the console. In version 5 the page served every window, also one of another site. If your page has to serve a window of another origin, listen to the event `message` of the page yourself, check `event.origin`, and pass `event.data.messagePort` to the function that `createWorkerFunctionServer` returns.
 
 ### `match`, `check`, `checkFunc`
 

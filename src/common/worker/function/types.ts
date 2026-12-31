@@ -24,8 +24,8 @@ export interface IWorkerFunctionCall<
   start(): Promise<void>
 
   /**
-   * Gives the output of the function when it has ended. Rejects if the function or the worker fails, or if the call is
-   * cancelled. Calls start() itself
+   * Gives the output of the function when it has ended. Rejects with the error that the function has thrown, with a
+   * WorkerError if the worker has failed, or with the reason of a cancel. Calls start() itself
    */
   end(): Promise<WorkerData<Output>>
 }
@@ -88,7 +88,11 @@ export type WorkerFunctionServerOptions<
   eventBus: IWorkerEventBus<EventOutput, EventInput>
 }
 
-/** A function in a worker. The caller gets its result, or the error that it throws */
+/**
+ * A function in a worker. The caller gets its result, or the error that it throws. If the call has ended before that, for
+ * example by a cancel, nobody gets the result, and the error goes to the console, unless it is only the reaction to the
+ * abort: the reason of abortSignal, or an AbortError
+ */
 export type WorkerFunctionServer<
   Input,
   Output,

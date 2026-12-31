@@ -2,7 +2,7 @@ import {
   AbortControllerFast,
   type IAbortSignalFast,
 } from '@flemist/abort-controller-fast'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { waitMicrotasks } from 'src/common/async/wait/waitMicrotasks'
 import { Subject } from 'src/common/rx'
 import { serializeError } from '../serializeError'
@@ -12,6 +12,10 @@ import { workerRequestHandler } from './workerRequestHandler'
 type TestEvent = WorkerEvent<number>
 
 describe('workerRequestHandler', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   /** Lets handler answer the requests of a bus, whose method emit is `send` */
   function createRequests(
     handler: (
@@ -98,23 +102,22 @@ describe('workerRequestHandler', () => {
     ).rejects.toBe(errorSend)
   })
 
-  it('sends nothing after the end of the call, about which handler learns by its signal', async () => {
-    const send = vi.fn()
+  it('handler learns of the end of the call by its signal, and an error that it throws after that goes to the console', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockReturnValue()
     const onAbort = vi.fn()
+    const error = new Error('[test] handler')
     const { requests, abortController } = createRequests(
-      ({ data }, abortSignal) => {
+      (_data, abortSignal) => {
         abortSignal.subscribe(onAbort)
         abortController.abort('the end')
-        if (data === 0) {
-          throw new Error('zero')
-        }
-        return { data }
+        throw error
       },
-      send,
+      () => {},
     )
     await requests.emit({ type: 'request', requestId: 1, data: { data: 1 } })
     expect(onAbort.mock.calls).toEqual([['the end']])
-    await requests.emit({ type: 'request', requestId: 2, data: { data: 0 } })
-    expect(send).not.toHaveBeenCalled()
+    expect(consoleError.mock.calls).toEqual([
+      ['[workerRequestHandler] error after the end of the call', error],
+    ])
   })
 })

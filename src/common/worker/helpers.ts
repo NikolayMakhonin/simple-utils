@@ -15,7 +15,7 @@ export function isWebWorker(): boolean {
 /** Ends a connection that no server will serve. The client gets the error and then the close, as it does from a server */
 export function refuseWorkerConnection(
   messagePort: IMessagePort,
-  error: unknown,
+  error: WorkerError,
 ): void {
   messagePort.postMessage({
     type: WorkerServerResponseType.error,
@@ -50,8 +50,7 @@ function listenInBrowser(emit: (error: WorkerError) => unknown): Unsubscribe {
 
   function onUnhandledRejection({ reason }: PromiseRejectionEvent): void {
     if (!isWebWorker()) {
-      // Not the stack, because it has no message in Firefox and Safari
-      emit(createFatalError(String(reason)))
+      emit(createFatalError(reason))
       return
     }
     // The thread that has created a web worker gets an event for an uncaught error of the worker, but none for a
@@ -72,7 +71,7 @@ function listenInBrowser(emit: (error: WorkerError) => unknown): Unsubscribe {
 
 function listenInNode(emit: (error: WorkerError) => unknown): Unsubscribe {
   function onError(thrown: unknown): void {
-    emit(createFatalError(getStackOrText(thrown)))
+    emit(createFatalError(thrown))
   }
 
   function onBeforeExit(): void {
@@ -94,14 +93,18 @@ function listenInNode(emit: (error: WorkerError) => unknown): Unsubscribe {
   }
 }
 
-function createFatalError(text: string): WorkerError {
+function createFatalError(thrown: unknown): WorkerError {
   return new WorkerError(
     WorkerErrorType.fatalError,
-    `[getWorkerFatalErrors] error: ${text}`,
+    `[getWorkerFatalErrors] uncaught error: ${String(thrown)}`,
+    { cause: thrown },
   )
 }
 
-/** Converts the error event of a web worker into an error whose message holds the text, the place, and the stack */
+/**
+ * Converts the error event of a web worker into an error whose message holds the text and the place, and whose cause is
+ * the thrown error. The event has this error only in the worker itself, not in the thread that has created the worker
+ */
 export function errorEventToWorkerError({
   message,
   filename,
@@ -116,12 +119,9 @@ export function errorEventToWorkerError({
   if (filename) {
     text += `\n${filename}:${lineno}:${colno}`
   }
-  if (error != null) {
-    text += `\n${getStackOrText(error)}`
-  }
-  return new WorkerError(WorkerErrorType.fatalError, text)
-}
-
-function getStackOrText(thrown: unknown): string {
-  return (thrown as null | undefined | Partial<Error>)?.stack ?? String(thrown)
+  return new WorkerError(
+    WorkerErrorType.fatalError,
+    text,
+    error == null ? null : { cause: error },
+  )
 }

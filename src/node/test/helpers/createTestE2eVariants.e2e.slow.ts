@@ -13,11 +13,14 @@ describe('createTestE2eVariants', () => {
       calls.push(`${url} ${contextOptions.locale}`)
     })
     await useBrowser({ browserType: chromium })(async browser => {
-      const { iterations } = await testVariants({
-        ...getTemplates(browser),
-        contextOptions: [{ locale: 'en' }, { locale: 'uk' }],
-        url: ['about:blank#1', 'about:blank#2'],
-      })({ parallel: 4, log: false })
+      const { iterations } = await testVariants(
+        {
+          ...getTemplates(browser),
+          contextOptions: [{ locale: 'en' }, { locale: 'uk' }],
+          url: ['about:blank#1', 'about:blank#2'],
+        },
+        { parallel: 4, log: false },
+      )
       expect(iterations).toBe(4)
     })
     expect(calls).toHaveLength(4)
@@ -52,11 +55,14 @@ describe('createTestE2eVariants', () => {
     )
     await useBrowser({ browserType: chromium })(async browser => {
       await expect(
-        testVariants({ ...getTemplates(browser), index: [0, 1, 2] })({
-          parallel: 3,
-          log: false,
-          pauseDebuggerOnError: false,
-        }),
+        testVariants(
+          { ...getTemplates(browser), index: [0, 1, 2] },
+          {
+            parallel: 3,
+            log: false,
+            pauseDebuggerOnError: false,
+          },
+        ),
       ).rejects.toSatisfy(
         (o: unknown) => o instanceof TestVariantsError && o.cause === error,
       )

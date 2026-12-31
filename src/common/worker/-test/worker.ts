@@ -137,6 +137,16 @@ const unhandledRejection = createWorkerFunctionServer<null, null>({
   },
 })
 
+/** Leaves a rejected promise without a handler too, but only when its call has ended, so that the worker serves no call */
+const lateRejection = createWorkerFunctionServer<null, null>({
+  func() {
+    setTimeout(() => {
+      void Promise.reject(new Error('[test] late rejection'))
+    }, 50)
+    return { data: null }
+  },
+})
+
 /**
  * Ends its thread at once, so that no message tells the client of the end,
  * as when a thread runs out of memory. Works exclusively in Node.js
@@ -152,6 +162,7 @@ workerServerRegister({
   throws,
   listenerThrows,
   unhandledRejection,
+  lateRejection,
   exit,
 })
 

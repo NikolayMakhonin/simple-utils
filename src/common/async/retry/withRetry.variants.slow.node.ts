@@ -288,42 +288,45 @@ function getRetryDelay(
 
 describe('withRetry', () => {
   it('variants', async () => {
-    await testVariants({
-      maxRetriesMax: Array.from({ length: 11 }, (_, i) => i),
-      maxTotalTimeMax: Array.from({ length: 500 }, (_, i) => i),
-      delaysMode: [null, 'array', 'exponential'],
-      failCountMax: Array.from({ length: 11 }, (_, i) => i),
-      useAbort: [false, true],
-      useJitter: [false, true],
-      callDurationMax: [0, 1, 10, 50],
-    })({
-      limitTime: 60 * 1000,
-      parallel: 1,
-      cycles: 1e9,
-      getSeed: () => getRandomSeed(),
-      timeout: 1000,
-      findBestError: {
-        limitArgOnError: true,
+    await testVariants(
+      {
+        maxRetriesMax: Array.from({ length: 11 }, (_, i) => i),
+        maxTotalTimeMax: Array.from({ length: 500 }, (_, i) => i),
+        delaysMode: [null, 'array', 'exponential'],
+        failCountMax: Array.from({ length: 11 }, (_, i) => i),
+        useAbort: [false, true],
+        useJitter: [false, true],
+        callDurationMax: [0, 1, 10, 50],
       },
-      iterationModes: [
-        {
-          mode: 'forward',
-          limitTests: 100,
+      {
+        limitTime: 60 * 1000,
+        parallel: 1,
+        cycles: 1e9,
+        getSeed: () => getRandomSeed(),
+        timeout: 1000,
+        findBestError: {
+          limitArgOnError: true,
         },
-        {
-          mode: 'random',
-          limitTests: 10000,
+        iterationModes: [
+          {
+            mode: 'forward',
+            limitTests: 100,
+          },
+          {
+            mode: 'random',
+            limitTests: 10000,
+          },
+          {
+            mode: 'backward',
+            limitTests: 100,
+          },
+        ],
+        saveErrorVariants: {
+          dir: 'tmp/test/withRetry/variants',
+          attemptsPerVariant: 10,
+          useToFindBestError: false,
         },
-        {
-          mode: 'backward',
-          limitTests: 100,
-        },
-      ],
-      saveErrorVariants: {
-        dir: 'tmp/test/withRetry/variants',
-        attemptsPerVariant: 10,
-        useToFindBestError: false,
       },
-    })
+    )
   })
 })

@@ -26,7 +26,9 @@ import { WorkerError, WorkerErrorType } from './WorkerError'
  * One connection to a worker. Behind it stands one object, or one call of a function, that serves this connection alone.
  * So code can use it like an object with asynchronous methods, or like a call of an asynchronous function, in its own
  * thread. The code need not know where the work runs: in which of several workers, or even without a worker.
- * Emits messages to the worker. Its listeners get what the worker sends, the errors, and each new status
+ * Emits messages to the worker. Its listeners get what the worker sends, the errors, and each new status.
+ * Like the method send of a WebSocket, `emit` throws before the connection is open, and drops a message without an error
+ * when the connection closes or has closed, because the worker can close it at any moment
  */
 export interface IWorkerClient<RequestData, ResponseData> extends ISubject<
   WorkerClientResponse<ResponseData>,
@@ -139,8 +141,13 @@ export class WorkerClient<RequestData, ResponseData> implements IWorkerClient<
         this.#end(error)
       })
     } catch (error) {
-      this.#end(error)
-      throw error
+      const workerError = new WorkerError(
+        WorkerErrorType.closed,
+        `[WorkerClient] connector failed: ${String(error)}`,
+        { cause: error },
+      )
+      this.#end(workerError)
+      throw workerError
     }
   }
 
@@ -185,7 +192,7 @@ export class WorkerClient<RequestData, ResponseData> implements IWorkerClient<
    * Ends the connection once. The worker, its port, and the connector can each tell about the end, and the worker cannot
    * do it if the connector has ended it
    */
-  #end(error?: unknown): void {
+  #end(error?: null | WorkerError): void {
     if (this.#status === WorkerClientStatus.closed) {
       return
     }
@@ -265,6 +272,12 @@ export class WorkerClient<RequestData, ResponseData> implements IWorkerClient<
   }
 
   emit(event: WorkerClientRequest<RequestData>): void {
+    if (
+      this.#status === WorkerClientStatus.closing ||
+      this.#status === WorkerClientStatus.closed
+    ) {
+      return
+    }
     if (this.#status !== WorkerClientStatus.connected) {
       throw new WorkerError(
         WorkerErrorType.closed,

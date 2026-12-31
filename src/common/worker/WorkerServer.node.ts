@@ -24,7 +24,8 @@ describe('WorkerServer', () => {
     process.emit('uncaughtExceptionMonitor', 'text' as unknown as Error)
     const error = new WorkerError(
       WorkerErrorType.fatalError,
-      '[getWorkerFatalErrors] error: text',
+      '[getWorkerFatalErrors] uncaught error: text',
+      { cause: 'text' },
     )
     expect(listener.mock.calls).toEqual([
       [{ type: WorkerServerRequestType.error, error }],
@@ -65,6 +66,6 @@ describe('WorkerServer', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./WorkerServer.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(1392)
+    ).toBeLessThanOrEqual(1416)
   })
 })

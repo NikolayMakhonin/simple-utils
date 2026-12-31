@@ -1,10 +1,11 @@
+import { isAbortError } from 'src/common/async/abort/isAbortError'
 import { Locker, LockerWithId } from 'src/common/async/Locker'
 import { promiseAllWait } from 'src/common/async/promise/promiseAllWait'
 import { clockReal, type IClock } from 'src/common/time/clock'
 import type { NumberRange, PromiseLikeOrValue } from 'src/common/types/common'
 import type { CacheOptions } from './CacheOptions'
 import { CacheStats } from './CacheStats'
-import { isAbortError, type Kept, readStored, warnNotStored } from './helpers'
+import { type Kept, readStored, warnNotStored } from './helpers'
 import type { CacheStat, ICache, ICacheStats } from './types'
 
 /**

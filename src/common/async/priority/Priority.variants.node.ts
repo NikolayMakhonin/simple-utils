@@ -27,7 +27,7 @@ describe('priorityCompare', () => {
       partsA: partsLists,
       partsB: partsLists,
       sharedPartsCount: getSharedPartsCounts,
-    })()
+    })
     // The 121 lists make 121 x 121 = 14641 pairs, and a pair runs once more for
     // every count of first parts that it can share, 6834 more runs in all
     expect(iterations).toBe(21475)

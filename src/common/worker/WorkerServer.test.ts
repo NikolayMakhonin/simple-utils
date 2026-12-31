@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
 import { waitObservable } from 'src/common/rx'
 import { type WorkerServerResponse, WorkerServerResponseType } from './types'
@@ -59,22 +59,32 @@ describe('WorkerServer', () => {
     }).toThrow('[WorkerServer] cannot connect when status is closed')
   })
 
-  it('emit() throws without an open connection, and subscribe() after the close', () => {
+  it('emit() throws before connect()', () => {
     const { server } = createServer()
-    function checkEmit(status: WorkerServerStatus): void {
-      expect(server.status).toBe(status)
-      expect(() => {
-        server.emit(MESSAGE_CONNECTED)
-      }).toThrow(
-        new WorkerError(
-          WorkerErrorType.closed,
-          `[WorkerServer] cannot emit when status is ${status}`,
-        ),
-      )
-    }
-    checkEmit(WorkerServerStatus.disconnected)
+    expect(() => {
+      server.emit(MESSAGE_CONNECTED)
+    }).toThrow(
+      new WorkerError(
+        WorkerErrorType.closed,
+        '[WorkerServer] cannot emit when status is disconnected',
+      ),
+    )
+  })
+
+  it('sends nothing after close(), neither by emit() nor for a message that cannot be read', () => {
+    const { server, portServer } = createServer()
+    server.connect()
     server.close()
-    checkEmit(WorkerServerStatus.closed)
+    const postMessage = vi.spyOn(portServer, 'postMessage')
+    server.emit(MESSAGE_CONNECTED)
+    // In Node.js, a message that the client has sent before the close can come after it
+    portServer.dispatchEvent(new MessageEvent('messageerror'))
+    expect(postMessage).not.toHaveBeenCalled()
+  })
+
+  it('subscribe() throws after close()', () => {
+    const { server } = createServer()
+    server.close()
     expect(() => server.subscribe(() => {})).toThrow(
       new WorkerError(
         WorkerErrorType.closed,

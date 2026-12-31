@@ -7,6 +7,6 @@ describe('createWorkerConnectPool', () => {
       await calcMinifiedSize([
         new URL('./createWorkerConnectPool.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(1723)
+    ).toBeLessThanOrEqual(2022)
   })
 })

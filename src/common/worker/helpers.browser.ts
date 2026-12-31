@@ -53,10 +53,11 @@ describe('getWorkerFatalErrors', () => {
       (event: Event) => void
     >
     listeners.error(new ErrorEvent('error', { message: 'msg' }))
+    const cause = new Error('the reason')
     listeners.unhandledrejection(
       new PromiseRejectionEvent('unhandledrejection', {
         promise: Promise.resolve(),
-        reason: new Error('the reason'),
+        reason: cause,
       }),
     )
     expect(listener.mock.calls).toEqual([
@@ -64,7 +65,8 @@ describe('getWorkerFatalErrors', () => {
       [
         new WorkerError(
           WorkerErrorType.fatalError,
-          '[getWorkerFatalErrors] error: Error: the reason',
+          '[getWorkerFatalErrors] uncaught error: Error: the reason',
+          { cause },
         ),
       ],
     ])
@@ -84,7 +86,7 @@ describe('errorEventToWorkerError', () => {
     )
   })
 
-  it('an ErrorEvent without an error object gives its message and its place', () => {
+  it('an ErrorEvent without an error object, as a page gets it from a worker, gives its message and its place, and no cause', () => {
     const error = errorEventToWorkerError(
       new ErrorEvent('error', {
         message: 'Uncaught Error: x',
@@ -94,23 +96,18 @@ describe('errorEventToWorkerError', () => {
       }),
     )
     expect(error.message).toBe('Uncaught Error: x\nworker.js:2:3')
+    expect(error).not.toHaveProperty('cause')
   })
 
-  it('an ErrorEvent with an error object gives its message and the stack', () => {
-    const errorThrown = new Error('x')
-    const error = errorEventToWorkerError(
-      new ErrorEvent('error', {
-        message: 'Uncaught Error: x',
-        error: errorThrown,
-      }),
-    )
-    expect(error.message).toBe(`Uncaught Error: x\n${errorThrown.stack}`)
-  })
-
-  it('an ErrorEvent with a thrown string gives its message and the string', () => {
-    const error = errorEventToWorkerError(
-      new ErrorEvent('error', { message: 'Uncaught x', error: 'x' }),
-    )
-    expect(error.message).toBe('Uncaught x\nx')
-  })
+  it.each([new Error('x'), 'x'])(
+    'an ErrorEvent with the thrown value %s gives it as the cause',
+    cause => {
+      const message = `Uncaught ${String(cause)}`
+      expect(
+        errorEventToWorkerError(
+          new ErrorEvent('error', { message, error: cause }),
+        ),
+      ).toEqual(new WorkerError(WorkerErrorType.fatalError, message, { cause }))
+    },
+  )
 })

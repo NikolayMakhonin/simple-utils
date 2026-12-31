@@ -42,7 +42,7 @@ describe('Derived in random graphs with cycles', () => {
       derivedCountMax: [5],
       actionsCount: [12],
       hasAsyncFunc: [false],
-    })()
+    })
     expect(iterations).toBe(3000)
   })
 
@@ -53,7 +53,7 @@ describe('Derived in random graphs with cycles', () => {
       derivedCountMax: [14],
       actionsCount: [40],
       hasAsyncFunc: [true],
-    })()
+    })
     expect(iterations).toBe(3000)
   })
 })

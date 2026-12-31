@@ -21,6 +21,6 @@ describe('workerServerStart', () => {
       await calcMinifiedSize([
         new URL('./workerServerStart.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(790)
+    ).toBeLessThanOrEqual(1163)
   })
 })

@@ -43,15 +43,6 @@ export async function readStored<Key, Result, Stored>(
 }
 
 /**
- * Tells whether the error is an AbortError, either that of @flemist/abort-controller-fast or that of the platform. An
- * aborted fetch, for example, throws the second one
- */
-export function isAbortError(error: unknown): boolean {
-  // Both have this name, but they are of different classes
-  return error instanceof Error && error.name === 'AbortError'
-}
-
-/**
  * Warns that a storage has failed to keep something on which the result of a call does not depend. The caller still gets
  * this result, so an error of the storage must not take its place
  */

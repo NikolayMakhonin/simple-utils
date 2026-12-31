@@ -417,43 +417,46 @@ async function test({ context }: TestOptions): Promise<void> {
 
 describe('PriorityQueue', () => {
   it('variants', async () => {
-    await testVariants({
-      actionsCount: Array.from({ length: 100 }, (_, i) => i + 1),
-      readyToRunTimeMax: [null, ...Array.from({ length: 50 }, (_, i) => i)],
-      abortTimeMax: [null, ...Array.from({ length: 50 }, (_, i) => i)],
-      throwError: [false, true],
-      priorityMax: [null, ...Array.from({ length: 10 }, (_, i) => i)],
-      addTimeMax: Array.from({ length: 50 }, (_, i) => i),
-      durationMax: Array.from({ length: 50 }, (_, i) => i),
-    })({
-      limitTime: 60 * 1000,
-      limitTests: 200_000,
-      parallel: 1,
-      cycles: 1e9,
-      getSeed: () => getRandomSeed(),
-      timeout: 1000,
-      findBestError: {
-        limitArgOnError: false,
+    await testVariants(
+      {
+        actionsCount: Array.from({ length: 100 }, (_, i) => i + 1),
+        readyToRunTimeMax: [null, ...Array.from({ length: 50 }, (_, i) => i)],
+        abortTimeMax: [null, ...Array.from({ length: 50 }, (_, i) => i)],
+        throwError: [false, true],
+        priorityMax: [null, ...Array.from({ length: 10 }, (_, i) => i)],
+        addTimeMax: Array.from({ length: 50 }, (_, i) => i),
+        durationMax: Array.from({ length: 50 }, (_, i) => i),
       },
-      iterationModes: [
-        {
-          mode: 'forward',
-          limitTests: 100,
+      {
+        limitTime: 60 * 1000,
+        limitTests: 200_000,
+        parallel: 1,
+        cycles: 1e9,
+        getSeed: () => getRandomSeed(),
+        timeout: 1000,
+        findBestError: {
+          limitArgOnError: false,
         },
-        {
-          mode: 'random',
-          limitTests: 10000,
+        iterationModes: [
+          {
+            mode: 'forward',
+            limitTests: 100,
+          },
+          {
+            mode: 'random',
+            limitTests: 10000,
+          },
+          {
+            mode: 'backward',
+            limitTests: 100,
+          },
+        ],
+        saveErrorVariants: {
+          dir: 'tmp/test/PriorityQueue/variants',
+          attemptsPerVariant: 10,
+          useToFindBestError: true,
         },
-        {
-          mode: 'backward',
-          limitTests: 100,
-        },
-      ],
-      saveErrorVariants: {
-        dir: 'tmp/test/PriorityQueue/variants',
-        attemptsPerVariant: 10,
-        useToFindBestError: true,
       },
-    })
+    )
   })
 })

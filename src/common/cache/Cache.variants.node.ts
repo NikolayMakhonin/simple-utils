@@ -391,7 +391,7 @@ describe('Cache', () => {
           ? [false, true]
           : [false],
       isAsync: [false, true],
-    })()
+    })
     expect(operationsFailed).toEqual(new Set(OPERATIONS))
   })
 })

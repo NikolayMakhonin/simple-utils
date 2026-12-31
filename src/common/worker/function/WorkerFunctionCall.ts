@@ -9,6 +9,7 @@ import { EMPTY_FUNC } from 'src/common/constants'
 import { type Listener, Subject } from 'src/common/rx'
 import { emitHandlingErrors } from 'src/common/rx/emitHandlingErrors'
 import type { PromiseOrValue, Unsubscribe } from 'src/common/types/common'
+import { logErrorAfterEnd } from '../logErrorAfterEnd'
 import { deserializeError } from '../serializeError'
 import {
   WorkerClientRequestType,
@@ -107,11 +108,9 @@ export class WorkerFunctionCall<
     if (this.#startPromise == null) {
       throw new Error('[WorkerFunctionCall] cannot emit before start()')
     }
+    // The call can end at any moment, and the caller learns of it only by a message
     if (this.abortSignal.aborted) {
-      throw new WorkerError(
-        WorkerErrorType.closed,
-        '[WorkerFunctionCall] cannot emit after the end of the call',
-      )
+      return undefined
     }
     return this.#send(
       { type: WorkerFunctionRequestType.event, data: event },
@@ -192,6 +191,7 @@ export class WorkerFunctionCall<
       case WorkerFunctionResponseType.event:
         // An error of a listener ends the call. If it were thrown here, nothing would catch it, and the call would go on
         emitHandlingErrors(this.#events, response.data, error => {
+          logErrorAfterEnd('WorkerFunctionCall', error, this.abortSignal)
           this.#reject(error)
         })
         break

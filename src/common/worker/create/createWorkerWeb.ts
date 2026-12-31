@@ -1,4 +1,4 @@
-import type { IWorker } from '../types'
+import type { IWorker } from './types'
 import { WorkerWeb } from './WorkerWeb'
 
 /**

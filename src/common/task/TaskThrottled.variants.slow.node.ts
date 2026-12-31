@@ -491,43 +491,46 @@ function getThrottleTimes(
 
 describe('TaskThrottled', () => {
   it('variants', async () => {
-    await testVariants({
-      throttleTime: THROTTLE_TIMES,
-      throttleTimeMax: THROTTLE_TIMES_MAX,
-      executionDurationMax: [0, 1, 5, 20],
-      callsCountMax: [1, 2, 3, 5, 10, 20],
-      callIntervalMax: [1, 3, 10, 30],
-      errorProbability: [0, 0.2],
-      otherCallProbability: [0, 0.4],
-      hasRunOptions: [false, true],
-    })({
-      limitTime: 60 * 1000,
-      parallel: 1,
-      cycles: 1e9,
-      getSeed: () => getRandomSeed(),
-      timeout: 1000,
-      findBestError: {
-        limitArgOnError: false,
+    await testVariants(
+      {
+        throttleTime: THROTTLE_TIMES,
+        throttleTimeMax: THROTTLE_TIMES_MAX,
+        executionDurationMax: [0, 1, 5, 20],
+        callsCountMax: [1, 2, 3, 5, 10, 20],
+        callIntervalMax: [1, 3, 10, 30],
+        errorProbability: [0, 0.2],
+        otherCallProbability: [0, 0.4],
+        hasRunOptions: [false, true],
       },
-      iterationModes: [
-        {
-          mode: 'forward',
-          limitTests: 100,
+      {
+        limitTime: 60 * 1000,
+        parallel: 1,
+        cycles: 1e9,
+        getSeed: () => getRandomSeed(),
+        timeout: 1000,
+        findBestError: {
+          limitArgOnError: false,
         },
-        {
-          mode: 'random',
-          limitTests: 10000,
+        iterationModes: [
+          {
+            mode: 'forward',
+            limitTests: 100,
+          },
+          {
+            mode: 'random',
+            limitTests: 10000,
+          },
+          {
+            mode: 'backward',
+            limitTests: 100,
+          },
+        ],
+        saveErrorVariants: {
+          dir: 'tmp/test/TaskThrottled/variants',
+          attemptsPerVariant: 10,
+          useToFindBestError: false,
         },
-        {
-          mode: 'backward',
-          limitTests: 100,
-        },
-      ],
-      saveErrorVariants: {
-        dir: 'tmp/test/TaskThrottled/variants',
-        attemptsPerVariant: 10,
-        useToFindBestError: false,
       },
-    })
+    )
   })
 })

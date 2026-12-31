@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { IWorker } from '../types'
+import type { IWorker } from './types'
 import { WorkerError, WorkerErrorType } from '../WorkerError'
 import { createWorkerWeb } from './createWorkerWeb'
 import { WorkerWeb } from './WorkerWeb'

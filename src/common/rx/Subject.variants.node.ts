@@ -30,7 +30,7 @@ describe('Subject', () => {
       autoClear: [false, true],
       hasNotifier: [false, true],
       actionsSeed: Array.from({ length: 300 }, (_, i) => i),
-    })()
+    })
     expect(iterations).toBe(4800)
   })
 })

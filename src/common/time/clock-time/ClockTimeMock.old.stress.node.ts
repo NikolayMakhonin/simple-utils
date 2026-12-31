@@ -225,7 +225,7 @@ describe('time > ClockTimeMock', () => {
 
         times: createTimes,
         expectedResult: createExpectedResult,
-      })()
+      })
     },
   )
 
@@ -254,7 +254,7 @@ describe('time > ClockTimeMock', () => {
       step1: [null, 0, 1, 2],
       step2: [null, 0, 1, 2],
       step3: [null, 0, 1, 2],
-    })()
+    })
   })
 })
 

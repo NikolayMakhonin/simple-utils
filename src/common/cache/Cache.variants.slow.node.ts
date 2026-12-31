@@ -526,45 +526,48 @@ describe('Cache', () => {
   })
 
   it('variants', async () => {
-    await testVariants({
-      keysCount: [1, 2, 3, 10, 30],
-      callsCount: Array.from({ length: 40 }, (_, i) => i + 1),
-      pauseMax: [0, 1, 10],
-      funcDurationMax: [0, 5, 20],
-      storageDurationMax: [0, 3, 10],
-      totalSizeMax: [0, 3, 10, 30],
-      ageMax: [0, 10],
-      errorsMode: ['none', 'dropped', 'kept'],
-      useRemovals: [false, true],
-      failureProbability: [0, 0.02, 0.2],
-    })({
-      limitTime: 60 * 1000,
-      parallel: 1,
-      cycles: 1e9,
-      getSeed: () => getRandomSeed(),
-      timeout: 1000,
-      findBestError: {
-        limitArgOnError: true,
+    await testVariants(
+      {
+        keysCount: [1, 2, 3, 10, 30],
+        callsCount: Array.from({ length: 40 }, (_, i) => i + 1),
+        pauseMax: [0, 1, 10],
+        funcDurationMax: [0, 5, 20],
+        storageDurationMax: [0, 3, 10],
+        totalSizeMax: [0, 3, 10, 30],
+        ageMax: [0, 10],
+        errorsMode: ['none', 'dropped', 'kept'],
+        useRemovals: [false, true],
+        failureProbability: [0, 0.02, 0.2],
       },
-      iterationModes: [
-        {
-          mode: 'forward',
-          limitTests: 100,
+      {
+        limitTime: 60 * 1000,
+        parallel: 1,
+        cycles: 1e9,
+        getSeed: () => getRandomSeed(),
+        timeout: 1000,
+        findBestError: {
+          limitArgOnError: true,
         },
-        {
-          mode: 'random',
-          limitTests: 10000,
+        iterationModes: [
+          {
+            mode: 'forward',
+            limitTests: 100,
+          },
+          {
+            mode: 'random',
+            limitTests: 10000,
+          },
+          {
+            mode: 'backward',
+            limitTests: 100,
+          },
+        ],
+        saveErrorVariants: {
+          dir: 'tmp/test/Cache/variants',
+          attemptsPerVariant: 10,
+          useToFindBestError: false,
         },
-        {
-          mode: 'backward',
-          limitTests: 100,
-        },
-      ],
-      saveErrorVariants: {
-        dir: 'tmp/test/Cache/variants',
-        attemptsPerVariant: 10,
-        useToFindBestError: false,
       },
-    })
+    )
   })
 })

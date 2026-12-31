@@ -8,7 +8,8 @@ describe('createWorkerWeb', () => {
       await calcMinifiedSize([
         new URL('./createWorkerWeb.ts', import.meta.url),
         new URL('./WorkerWeb.ts', import.meta.url),
+        new URL('./WorkerBase.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(1020)
+    ).toBeLessThanOrEqual(1138)
   })
 })

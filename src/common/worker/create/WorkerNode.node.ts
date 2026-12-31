@@ -86,25 +86,52 @@ describe('WorkerNode', () => {
     ])
   })
 
-  it('uncaught error emits it and then fatalError', async () => {
-    const { errors, exited } = create(`throw new Error('test error')`)
+  it('uncaught error emits one fatalError, whose cause is this error, and nothing for the exit after it', async () => {
+    const { errors, exited } = create(`throw new TypeError('test error')`)
     await exited
-    expect(errors).toHaveLength(2)
-    expect(errors[0].message).toBe('test error')
-    expect(errors[1]).toStrictEqual(
-      new WorkerError(
-        WorkerErrorType.fatalError,
-        '[WorkerNode] worker exited with code 1',
-      ),
-    )
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toBeInstanceOf(WorkerError)
+    expect(errors[0]).toMatchObject({
+      type: WorkerErrorType.fatalError,
+      message:
+        '[WorkerNode] uncaught error in the worker thread: TypeError: test error',
+      cause: { name: 'TypeError', message: 'test error' },
+    })
   })
 
-  it('off removes the listener', async () => {
-    const { worker, errors, listener, exited } = create('process.exit(3)')
-    expect(worker.off('error', listener)).toBe(worker)
-    await exited
-    expect(errors).toEqual([])
+  it('a message that cannot be read gives a WorkerError, whose cause is the error of the thread', async () => {
+    const nodeWorker = new Worker(CODE_KEEP_ALIVE, { eval: true })
+    const worker = new WorkerNode(nodeWorker)
+    const listener = vi.fn()
+    const cause = new Error('test error')
+    worker.on('messageerror', listener)
+    nodeWorker.emit('messageerror', cause)
+    worker.off('messageerror', listener)
+    nodeWorker.emit('messageerror', cause)
+    expect(listener.mock.calls).toEqual([
+      [
+        new WorkerError(
+          WorkerErrorType.messageError,
+          '[WorkerNode] message error: Error: test error',
+          { cause },
+        ),
+      ],
+    ])
+    await worker.terminate()
   })
+
+  it.each(['process.exit(3)', `throw new Error('test error')`])(
+    'off removes the listener before the thread runs: %s',
+    async code => {
+      const { worker, errors, listener, exited } = create(code)
+      const listenerOther = vi.fn()
+      worker.on('error', listenerOther)
+      expect(worker.off('error', listener)).toBe(worker)
+      await exited
+      expect(errors).toEqual([])
+      expect(listenerOther).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it('off of another event or of another listener keeps the listener', async () => {
     const { worker, errors, listener, exited } = create('process.exit(3)')
@@ -129,7 +156,10 @@ describe('WorkerNode', () => {
 
   it('size', async () => {
     expect(
-      await calcMinifiedSize([new URL('./WorkerNode.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(598)
+      await calcMinifiedSize([
+        new URL('./WorkerNode.ts', import.meta.url),
+        new URL('./WorkerBase.ts', import.meta.url),
+      ]),
+    ).toBeLessThanOrEqual(1034)
   })
 })

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { calcMinifiedSize } from 'src/node/test/size/calcMinifiedSize'
-import type { IWorker } from '../types'
+import type { IWorker } from './types'
 import { WorkerErrorType } from '../WorkerError'
 import { createWorkerVite } from './createWorkerVite'
 
@@ -34,19 +34,24 @@ describe('createWorkerVite', () => {
   }
 
   it('rejects when the script throws during import, and writes the error to the console', async () => {
-    await expect(
-      createWorkerVite(new URL('../-test/worker-throw.ts', import.meta.url)),
-    ).rejects.toMatchObject({
-      message: 'test worker error',
-      // The line of the throw in worker-throw.ts. Vite removes a type from that file, which moves the throw to another
-      // line. So only a source map gives this line in the stack
-      stack: expect.stringContaining('worker-throw.ts:6:') as string,
+    const error = await createWorkerVite(
+      new URL('../-test/worker-throw.ts', import.meta.url),
+    ).catch((o: unknown) => o)
+    expect(error).toMatchObject({
+      name: 'WorkerError',
+      type: WorkerErrorType.fatalError,
+      cause: {
+        message: 'test worker error',
+        // The line of the throw in worker-throw.ts. Vite removes a type from that file, which moves the throw to another
+        // line. So only a source map gives this line in the stack
+        stack: expect.stringContaining('worker-throw.ts:6:') as string,
+      },
     })
     expect(console.error).toHaveBeenCalledWith(
       expect.stringMatching(
         /^\[createWorkerVite\] error in the worker thread of script \(.*worker-throw\.ts\)$/u,
       ),
-      expect.objectContaining({ message: 'test worker error' }),
+      error,
     )
   })
 

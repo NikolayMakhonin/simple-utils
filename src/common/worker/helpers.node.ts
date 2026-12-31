@@ -43,7 +43,9 @@ describe('getWorkerFatalErrors', () => {
         data: { data: { type: WorkerFunctionRequestType.input, data: null } },
       })
       // The creating thread gets the uncaught error of a worker thread only if the error ends that thread
-      expect((await firstError.promise).message).toBe('[test] fatal')
+      expect((await firstError.promise).cause).toMatchObject({
+        message: '[test] fatal',
+      })
     } finally {
       await worker.terminate()
     }
@@ -73,25 +75,30 @@ describe('getWorkerFatalErrors', () => {
     )
   })
 
-  it('gives the stack of an uncaught error, or the text of another thrown value', () => {
+  it('gives an uncaught error, or another thrown value, as the cause, and its text in the message', () => {
     const listener = vi.fn()
     const unsubscribe = getWorkerFatalErrors().subscribe(listener)
     const error = new Error('msg')
-    const thrownValues: unknown[] = [error, 'text', null, undefined, { a: 1 }]
-    for (const thrown of thrownValues) {
+    const thrownValues: [thrown: unknown, text: string][] = [
+      [error, 'Error: msg'],
+      ['text', 'text'],
+      [null, 'null'],
+      [undefined, 'undefined'],
+      [{ a: 1 }, '[object Object]'],
+    ]
+    for (const [thrown] of thrownValues) {
       process.emit('uncaughtExceptionMonitor', thrown as Error)
     }
     unsubscribe()
     process.emit('uncaughtExceptionMonitor', error)
     expect(listener.mock.calls).toEqual(
-      [error.stack, 'text', 'null', 'undefined', '[object Object]'].map(
-        text => [
-          new WorkerError(
-            WorkerErrorType.fatalError,
-            `[getWorkerFatalErrors] error: ${text}`,
-          ),
-        ],
-      ),
+      thrownValues.map(([cause, text]) => [
+        new WorkerError(
+          WorkerErrorType.fatalError,
+          `[getWorkerFatalErrors] uncaught error: ${text}`,
+          { cause },
+        ),
+      ]),
     )
   })
 })
@@ -107,7 +114,10 @@ describe('refuseWorkerConnection', () => {
       port2.addEventListener('close', resolve)
       port2.start()
     })
-    refuseWorkerConnection(port1, new Error('msg'))
+    refuseWorkerConnection(
+      port1,
+      new WorkerError(WorkerErrorType.closed, 'msg'),
+    )
     await portClosed
     expect(messages).toMatchObject([
       {
@@ -123,6 +133,6 @@ describe('helpers', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./helpers.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(1471)
+    ).toBeLessThanOrEqual(1443)
   })
 })

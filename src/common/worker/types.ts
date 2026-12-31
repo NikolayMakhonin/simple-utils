@@ -3,6 +3,7 @@ import type { TransferListItem as TransferableNode } from 'worker_threads'
 import type { ISubject } from 'src/common/rx'
 import type { EnumOf } from 'src/common/types/common'
 import type { ErrorSerialized } from './serializeError'
+import type { WorkerError } from './WorkerError'
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Data that comes from another thread can have any type, as the data
    of a MessageEvent. With unknown, a listener that names the type of its data would not fit. An error can be any value
@@ -19,31 +20,6 @@ export type WorkerData<Data> = {
    */
   readonly transferList?: null | readonly TransferableAny[]
 }
-
-// region IWorker
-
-/** A Worker of a browser and a Worker of Node.js in one form */
-export interface IWorker {
-  postMessage(message: any, transfer: TransferableAny[]): void
-
-  /**
-   * An `error` tells that something in the worker has failed and nothing has caught it, that its script could not be
-   * loaded, or in Node.js also that the worker has ended by itself. An end by terminate() is no error.
-   * A `messageerror` tells that a message could not be read
-   */
-  on(event: 'error', listener: (err: Error) => void): this
-  on(event: 'message', listener: (value: any) => void): this
-  on(event: 'messageerror', listener: (error: Error) => void): this
-
-  off(event: 'error', listener: (err: Error) => void): this
-  off(event: 'message', listener: (value: any) => void): this
-  off(event: 'messageerror', listener: (error: Error) => void): this
-
-  /** Ends the worker at once, also in the middle of its work */
-  terminate(): Promise<void>
-}
-
-// endregion
 
 // region IMessagePort
 
@@ -214,7 +190,7 @@ export type WorkerServerResponse<Data> =
 export type WorkerConnect = (
   connectionName: string,
   messagePort: IMessagePort,
-  onTerminate: (error?: unknown) => void,
+  onTerminate: (error?: null | WorkerError) => void,
 ) => WorkerConnection
 
 /** An open connection from the view of the connector */
@@ -279,7 +255,12 @@ export type WorkerEvent<Data> =
   | WorkerEventResponseError
   | WorkerEventFire<Data>
 
-/** One side of a running call: emits events to the other side, and gives the events of the other side to its listeners */
+/**
+ * One side of a running call: emits events to the other side, and gives the events of the other side to its listeners.
+ * The other side can end the call at any moment. So an event that is emitted after the end is dropped without an error,
+ * like data that is sent through a WebSocket after its close.
+ * An error of a listener ends the call with this error. If the call has ended already, the error goes to the console
+ */
 export interface IWorkerEventBus<
   EventInput extends WorkerEvent<unknown> = never,
   EventOutput extends WorkerEvent<unknown> = never,

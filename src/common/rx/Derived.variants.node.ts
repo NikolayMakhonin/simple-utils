@@ -63,7 +63,7 @@ describe('Derived in random graphs', () => {
     const { iterations } = await testVariants({
       isNested: [false, true],
       graphSeed: Array.from({ length: 3000 }, (_, i) => i),
-    })()
+    })
     expect(iterations).toBe(6000)
   })
 })

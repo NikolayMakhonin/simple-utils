@@ -3,7 +3,7 @@ import {
   AbortError,
   type IAbortSignalFast,
 } from '@flemist/abort-controller-fast'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
 import { waitMicrotasks } from 'src/common/async/wait/waitMicrotasks'
 import { Subject } from 'src/common/rx'
@@ -44,6 +44,10 @@ const INPUT_REQUEST = {
 const OUTPUT_RESPONSE = { type: WorkerFunctionResponseType.output, data: 5 }
 
 describe('WorkerFunctionCall', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   /** Creates a call through a client whose other side the test plays */
   function createCall(abortSignal?: null | IAbortSignalFast) {
     const events = new Subject<WorkerClientResponse<TestResponse>>()
@@ -126,7 +130,7 @@ describe('WorkerFunctionCall', () => {
     expect(await end).toEqual({ data: 5, transferList: [] })
   })
 
-  it('emit() sends events between start() and the end of the call, and throws otherwise', async () => {
+  it('emit() sends events between start() and the end of the call. Before start() it throws, and after the end it does nothing', async () => {
     const { call, client, connected, respond } = createCall()
     const transferList = [new ArrayBuffer(1)]
     const event: TestEvent = { type: 'event', data: { data: 1, transferList } }
@@ -161,12 +165,9 @@ describe('WorkerFunctionCall', () => {
       },
     })
     respond(OUTPUT_RESPONSE)
-    expect(() => call.emit(event)).toThrow(
-      new WorkerError(
-        WorkerErrorType.closed,
-        '[WorkerFunctionCall] cannot emit after the end of the call',
-      ),
-    )
+    client.emit.mockClear()
+    expect(call.emit(event)).toBeUndefined()
+    expect(client.emit).not.toHaveBeenCalled()
   })
 
   it('gives the events of the function to the listeners until they unsubscribe', async () => {
@@ -193,6 +194,7 @@ describe('WorkerFunctionCall', () => {
   ])(
     'a listener that %s ends the call with its error',
     async (_, handleEvent) => {
+      const consoleError = vi.spyOn(console, 'error').mockReturnValue()
       const { call, client, connected, respond } = createCall()
       const error = new Error('[test] listener')
       call.subscribe(() => handleEvent(error))
@@ -203,11 +205,33 @@ describe('WorkerFunctionCall', () => {
         data: { type: 'event', data: { data: 1 } },
       })
       await expect(call.end()).rejects.toBe(error)
+      expect(consoleError).not.toHaveBeenCalled()
       // The function can still run, so the call lets the connector end the worker
       expect(client.abort).toHaveBeenCalledTimes(1)
       expect(client.close).not.toHaveBeenCalled()
     },
   )
+
+  it('an error of an asynchronous listener that comes after the output goes to the console, and the call keeps its output', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockReturnValue()
+    const { call, connected, respond } = createCall()
+    const listenerEnd = new ManualPromise()
+    call.subscribe(() => listenerEnd.promise)
+    connected.resolve()
+    await call.start()
+    respond({
+      type: WorkerFunctionResponseType.event,
+      data: { type: 'event', data: { data: 1 } },
+    })
+    respond(OUTPUT_RESPONSE)
+    const error = new Error('[test] listener')
+    listenerEnd.reject(error)
+    await waitMicrotasks()
+    expect(consoleError.mock.calls).toEqual([
+      ['[WorkerFunctionCall] error after the end of the call', error],
+    ])
+    expect(await call.end()).toEqual({ data: 5, transferList: [] })
+  })
 
   it('an error that the function has thrown ends the call and releases the worker, also if end() is called later', async () => {
     const abortSignal = new AbortSignalMock()

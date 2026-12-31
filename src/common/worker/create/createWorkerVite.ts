@@ -1,6 +1,6 @@
 import { Locker } from 'src/common/async/Locker'
 import { formatAny } from 'src/common/string/format/format-any'
-import type { IWorker } from '../types'
+import type { IWorker } from './types'
 import { WorkerError, WorkerErrorType } from '../WorkerError'
 import { WorkerNode } from './WorkerNode'
 
@@ -24,8 +24,8 @@ const locker = /* @__PURE__ */ new Locker()
 
 /**
  * Starts a worker thread of Node.js that runs a source file, for example of TypeScript, through the Vite that the project
- * has installed. Resolves when the thread has run the file. Rejects if the file throws, ends the thread, or posts a
- * message before that.
+ * has installed. Resolves when the thread has run the file. Rejects with a WorkerError if the file throws, ends the
+ * thread, or posts a message before that. An error that the file throws is the cause of the WorkerError.
  * Each error of the thread is also written to the console. Calls at the same time start their threads one after another
  */
 export function createWorkerVite(

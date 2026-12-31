@@ -385,44 +385,47 @@ class RunModel {
 
 describe('TaskRepeated', () => {
   it('variants', async () => {
-    await testVariants({
-      executionDuration: [0, 1, 3, 5],
-      iterationsMax: [1, 2, 3, 5, 10],
-      delayTimeMax: [0, 1, 5, 10],
-      skipRunProbabilityPercent: [0, 30, 50],
-      errorProbabilityPercent: [0, 20],
-      funcDelayProbabilityPercent: [0, 40],
-      useImmediate: [false, true],
-      skipRepeatProbabilityPercent: [0, 30],
-      useCustomSuccessPredicate: [false, true],
-    })({
-      limitTime: 60 * 1000,
-      parallel: 1,
-      cycles: 1e9,
-      getSeed: () => getRandomSeed(),
-      timeout: 1000,
-      findBestError: {
-        limitArgOnError: false,
+    await testVariants(
+      {
+        executionDuration: [0, 1, 3, 5],
+        iterationsMax: [1, 2, 3, 5, 10],
+        delayTimeMax: [0, 1, 5, 10],
+        skipRunProbabilityPercent: [0, 30, 50],
+        errorProbabilityPercent: [0, 20],
+        funcDelayProbabilityPercent: [0, 40],
+        useImmediate: [false, true],
+        skipRepeatProbabilityPercent: [0, 30],
+        useCustomSuccessPredicate: [false, true],
       },
-      iterationModes: [
-        {
-          mode: 'forward',
-          limitTests: 100,
+      {
+        limitTime: 60 * 1000,
+        parallel: 1,
+        cycles: 1e9,
+        getSeed: () => getRandomSeed(),
+        timeout: 1000,
+        findBestError: {
+          limitArgOnError: false,
         },
-        {
-          mode: 'random',
-          limitTests: 10000,
+        iterationModes: [
+          {
+            mode: 'forward',
+            limitTests: 100,
+          },
+          {
+            mode: 'random',
+            limitTests: 10000,
+          },
+          {
+            mode: 'backward',
+            limitTests: 100,
+          },
+        ],
+        saveErrorVariants: {
+          dir: 'tmp/test/TaskRepeated/variants',
+          attemptsPerVariant: 10,
+          useToFindBestError: false,
         },
-        {
-          mode: 'backward',
-          limitTests: 100,
-        },
-      ],
-      saveErrorVariants: {
-        dir: 'tmp/test/TaskRepeated/variants',
-        attemptsPerVariant: 10,
-        useToFindBestError: false,
       },
-    })
+    )
   })
 })

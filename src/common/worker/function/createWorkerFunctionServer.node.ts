@@ -47,7 +47,8 @@ describe('createWorkerFunctionServer', () => {
     expect(abortSignal.reason).toEqual(
       new WorkerError(
         WorkerErrorType.fatalError,
-        '[getWorkerFatalErrors] error: text',
+        '[getWorkerFatalErrors] uncaught error: text',
+        { cause: 'text' },
       ),
     )
     await closed
@@ -66,6 +67,6 @@ describe('createWorkerFunctionServer', () => {
       await calcMinifiedSize([
         new URL('./createWorkerFunctionServer.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(2031)
+    ).toBeLessThanOrEqual(2078)
   })
 })

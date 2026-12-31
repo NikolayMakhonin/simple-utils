@@ -60,7 +60,7 @@ describe('WorkerClient', () => {
       abort,
       events,
       /** Does what a connector does after it has ended the worker */
-      terminate: (error?: unknown) => {
+      terminate: (error?: null | WorkerError) => {
         connect.mock.calls[0][2](error)
       },
     }
@@ -82,6 +82,21 @@ describe('WorkerClient', () => {
       server.connect()
     }, abortSignal)
     return { ...result, requests, getServer: () => server }
+  }
+
+  /** Gives a list that gets the own port of each client that connects after this call */
+  function stubClientPorts(): MessagePort[] {
+    const ports: MessagePort[] = []
+    vi.stubGlobal(
+      'MessageChannel',
+      class extends MessageChannel {
+        constructor() {
+          super()
+          ports.push(this.port2)
+        }
+      },
+    )
+    return ports
   }
 
   function status(value: WorkerClientStatus): WorkerClientResponse<unknown> {
@@ -173,15 +188,17 @@ describe('WorkerClient', () => {
     })
   })
 
-  it('emit throws if the connection is not open', async () => {
+  it('emit throws before the connection is open, and sends nothing after close()', async () => {
+    const ports = stubClientPorts()
     const { client, getServer } = createClient()
-    function check(value: WorkerClientStatus): void {
+    const request = {
+      type: WorkerClientRequestType.data,
+      data: { data: 'request' },
+    }
+    function checkThrows(value: WorkerClientStatus): void {
       expect(client.status).toBe(value)
       expect(() => {
-        client.emit({
-          type: WorkerClientRequestType.data,
-          data: { data: 'request' },
-        })
+        client.emit(request)
       }).toThrow(
         new WorkerError(
           WorkerErrorType.closed,
@@ -189,17 +206,23 @@ describe('WorkerClient', () => {
         ),
       )
     }
-
-    check(WorkerClientStatus.disconnected)
+    checkThrows(WorkerClientStatus.disconnected)
     const connectPromise = client.connect()
-    check(WorkerClientStatus.connecting)
+    checkThrows(WorkerClientStatus.connecting)
     await connectPromise
+
+    const postMessage = vi.spyOn(ports[0], 'postMessage')
     const closePromise = client.close()
     await waitObservable(getServer())
-    check(WorkerClientStatus.closing)
+    expect(client.status).toBe(WorkerClientStatus.closing)
+    client.emit(request)
     getServer().close()
     await closePromise
-    check(WorkerClientStatus.closed)
+    expect(client.status).toBe(WorkerClientStatus.closed)
+    client.emit(request)
+    expect(postMessage.mock.calls).toEqual([
+      [{ type: WorkerClientRequestType.close }],
+    ])
   })
 
   it('a client that is closed or cancelled before connect() opens no connection', async () => {
@@ -329,10 +352,15 @@ describe('WorkerClient', () => {
     const { client, events, terminate } = createClient()
     await client.connect()
     events.length = 0
-    const error = new Error('[test] worker failed')
+    const error = new WorkerError(
+      WorkerErrorType.fatalError,
+      '[test] worker failed',
+    )
     terminate(error)
     // A notice after the close changes nothing
-    terminate(new Error('[test] notice after the close'))
+    terminate(
+      new WorkerError(WorkerErrorType.closed, '[test] notice after the close'),
+    )
     expect(events).toEqual([
       errorEvent(error),
       status(WorkerClientStatus.closed),
@@ -340,7 +368,7 @@ describe('WorkerClient', () => {
   })
 
   it('connect() rejects if the worker refuses the connection', async () => {
-    const error = new Error('[test] refused')
+    const error = new WorkerError(WorkerErrorType.closed, '[test] refused')
     const { client, release, events } = createClientOf(messagePort => {
       refuseWorkerConnection(messagePort, error)
     })
@@ -350,21 +378,27 @@ describe('WorkerClient', () => {
         '[WorkerClient] connection failed; status: closed',
       ),
     )
-    expect(events).toEqual([
+    const { name, type, message } = error
+    expect(events).toMatchObject([
       status(WorkerClientStatus.connecting),
-      errorEvent(error),
+      errorEvent({ name, type, message }),
       status(WorkerClientStatus.closed),
     ])
     expect(release).toHaveBeenCalledTimes(1)
   })
 
-  it('a connector that throws ends the connection with its error', async () => {
+  it('a connector that throws ends the connection with a WorkerError, whose cause is its error', async () => {
     const abortSignal = new AbortSignalMock()
-    const error = new Error('[test] connect failed')
+    const cause = new Error('[test] connect failed')
     const { client, events } = createClientOf(() => {
-      throw error
+      throw cause
     }, abortSignal)
-    await expect(client.connect()).rejects.toBe(error)
+    const error = new WorkerError(
+      WorkerErrorType.closed,
+      '[WorkerClient] connector failed: Error: [test] connect failed',
+      { cause },
+    )
+    await expect(client.connect()).rejects.toEqual(error)
     expect(events).toEqual([
       status(WorkerClientStatus.connecting),
       errorEvent(error),
@@ -425,17 +459,7 @@ describe('WorkerClient', () => {
   })
 
   it('gives an error for a message that it does not know or cannot read', async () => {
-    // Gives the test the port of the client
-    const ports: MessagePort[] = []
-    vi.stubGlobal(
-      'MessageChannel',
-      class extends MessageChannel {
-        constructor() {
-          super()
-          ports.push(this.port2)
-        }
-      },
-    )
+    const ports = stubClientPorts()
     const { client, terminate } = createClientOf(messagePort => {
       messagePort.postMessage({ type: 'other' })
     })

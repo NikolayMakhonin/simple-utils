@@ -1,6 +1,12 @@
+import { EMPTY_FUNC } from 'src/common/constants'
 import { clockDateReal } from 'src/common/time/clock-date'
-import { refuseWorkerConnection } from './helpers'
+import {
+  getWorkerFatalErrors,
+  isWebWorker,
+  refuseWorkerConnection,
+} from './helpers'
 import type { WorkerConnectRequest, WorkerServerHandler } from './types'
+import { WorkerError, WorkerErrorType } from './WorkerError'
 
 /** The handlers of this thread by the names of their connections */
 const workerServerHandlers = new Map<string, WorkerServerHandler>()
@@ -24,7 +30,8 @@ export function workerServerRegister(
 
 /**
  * Lets this thread serve connections, like the method listen of a server. A connection that another thread asks for goes
- * to the handler of its name, or ends with an error if the name has no handler.
+ * to the handler of its name, or ends with an error if the name has no handler. A page serves only the windows of its own
+ * origin, because any other site can send it messages too.
  * Call it once per thread. After a second call, each connection would be served twice
  */
 export function workerServerStart(): void {
@@ -35,13 +42,44 @@ export function workerServerStart(): void {
       parentPort?.on('message', onMessage)
     })
   } else {
+    // A web worker goes on after a rejection that nothing handles, and the thread that has created it learns nothing of
+    // it. While getWorkerFatalErrors has a listener, it throws each such rejection as an uncaught error, which reaches
+    // that thread. An open connection has a listener. This one is for the time between the connections
+    getWorkerFatalErrors().subscribe(EMPTY_FUNC)
     self.addEventListener(
       'message',
-      ({ data }: MessageEvent<null | undefined | WorkerConnectRequest>) => {
+      ({
+        data,
+        source,
+        origin,
+      }: MessageEvent<null | undefined | WorkerConnectRequest>) => {
+        if (data?.type === 'connect' && isOtherOrigin(source, origin)) {
+          console.warn(
+            `[workerServerStart] a connection request of another origin (${origin}) is ignored`,
+          )
+          return
+        }
         onMessage(data)
       },
     )
   }
+}
+
+/**
+ * Tells whether a message with this source and origin comes from a window of another origin. Any site that has opened a
+ * page, or shows it in a frame, can send it messages. Through a connection, the site would call the functions of the page
+ */
+function isOtherOrigin(
+  source: MessageEventSource | null,
+  origin: string,
+): boolean {
+  // Only the thread that has created a web worker can send it messages, and these have neither a source nor an origin
+  if (isWebWorker() || source === self) {
+    return false
+  }
+  // Each sandboxed frame has an origin of its own, but the text of all these origins is `null`. A missing source does not
+  // mean the page itself, because a frame that is removed right after it has sent a message leaves none
+  return origin !== self.origin || origin === 'null'
 }
 
 function onMessage(data: null | undefined | WorkerConnectRequest): void {
@@ -64,7 +102,8 @@ function onMessage(data: null | undefined | WorkerConnectRequest): void {
   } else {
     refuseWorkerConnection(
       messagePort,
-      new Error(
+      new WorkerError(
+        WorkerErrorType.closed,
         `[workerServerStart] no handler for connectionName ${connectionName}`,
       ),
     )

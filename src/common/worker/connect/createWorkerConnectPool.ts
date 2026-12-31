@@ -1,13 +1,14 @@
 import { clockDateReal } from 'src/common/time/clock-date'
 import type { PromiseLikeOrValue } from 'src/common/types/common'
+import type { IWorker } from '../create/types'
 import { refuseWorkerConnection } from '../helpers'
 import type {
   IMessagePort,
-  IWorker,
   WorkerConnect,
   WorkerConnection,
   WorkerConnectRequest,
 } from '../types'
+import { WorkerError, WorkerErrorType } from '../WorkerError'
 
 export type WorkerConnectPoolOptions = {
   /**
@@ -40,7 +41,7 @@ type PoolWorker = {
 type PoolConnection = {
   readonly connectionName: string
   readonly messagePort: IMessagePort
-  readonly onTerminate: (error?: unknown) => void
+  readonly onTerminate: (error?: null | WorkerError) => void
 }
 
 /**
@@ -54,7 +55,8 @@ type PoolConnection = {
  * An abort of a connection ends its worker at once, which stops the work and frees its memory. A connection that still
  * waits in the queue only leaves the queue.
  * An error that nothing in the worker has caught ends the worker too, because nothing can trust it any more. Its
- * connection then ends with this error. A connection whose worker fails to start ends with the error of the start
+ * connection then ends with this error. A connection whose worker fails to start ends with the error of the start. If the
+ * worker has no connection at that moment, the error goes to the console
  */
 export function createWorkerConnectPool(
   options: WorkerConnectPoolOptions,
@@ -167,8 +169,8 @@ class ConnectPool {
           this.#endWorker(poolWorker, error)
         })
       },
-      () => {
-        this.#workers.delete(poolWorker)
+      (error: unknown) => {
+        this.#removeWorker(poolWorker, error)
         this.#connectNext()
       },
     )
@@ -176,12 +178,27 @@ class ConnectPool {
   }
 
   /** Ends the worker together with its connection, and gives its place to the next connection */
-  #endWorker(poolWorker: PoolWorker, error?: unknown): void {
+  #endWorker(poolWorker: PoolWorker, error?: null | WorkerError): void {
     // A worker that the pool has ended already can still report an error
-    if (this.#workers.delete(poolWorker)) {
+    if (this.#removeWorker(poolWorker, error)) {
       void terminateWorker(poolWorker, error)
       this.#connectNext()
     }
+  }
+
+  /**
+   * Takes the worker out of the pool. Gives false if the pool has ended it already.
+   * If the worker has failed while it serves no connection, nobody else can get the error, so it goes to the console
+   */
+  #removeWorker(poolWorker: PoolWorker, error: unknown): boolean {
+    const isRemoved = this.#workers.delete(poolWorker)
+    if (isRemoved && error != null && poolWorker.connection == null) {
+      console.error(
+        '[createWorkerConnectPool] a worker that serves no connection has failed',
+        error,
+      )
+    }
+    return isRemoved
   }
 
   /** Ends the connection if it waits in the queue. One that is not there has ended already */
@@ -204,7 +221,14 @@ async function sendConnectRequest(
   try {
     worker = await workerPromise
   } catch (error) {
-    refuseWorkerConnection(messagePort, error)
+    refuseWorkerConnection(
+      messagePort,
+      new WorkerError(
+        WorkerErrorType.fatalError,
+        `[createWorkerConnectPool] worker failed to start: ${String(error)}`,
+        { cause: error },
+      ),
+    )
     return
   }
   const request: WorkerConnectRequest = {
@@ -220,7 +244,7 @@ async function sendConnectRequest(
 /** Ends the worker, and then tells its connection, because the worker can no longer do that */
 async function terminateWorker(
   poolWorker: PoolWorker,
-  error?: unknown,
+  error?: null | WorkerError,
 ): Promise<void> {
   try {
     // If the worker has failed to start, there is nothing to end, and its connection has got the error already

@@ -59,7 +59,7 @@ describe('ObjectPool', () => {
       poolKind: ['Pool', 'Pools', 'TimeLimitPool'],
       heldCountMax: [0, 1, 2, 4],
       callsSeed: Array.from({ length: 200 }, (_, i) => i),
-    })()
+    })
     expect(iterations).toBe(2400)
   })
 })

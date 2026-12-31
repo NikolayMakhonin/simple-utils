@@ -1,6 +1,7 @@
 import { AbortControllerFast, AbortError } from '@flemist/abort-controller-fast'
 import { Subject } from 'src/common/rx'
 import { emitHandlingErrors } from 'src/common/rx/emitHandlingErrors'
+import { logErrorAfterEnd } from '../logErrorAfterEnd'
 import { serializeError } from '../serializeError'
 import {
   type IMessagePort,
@@ -128,7 +129,10 @@ class ServerFunctionCall<
       case WorkerFunctionRequestType.input:
         if (this.#isStarted) {
           this.#endWithError(
-            new Error('[createWorkerFunctionServer] already running'),
+            new WorkerError(
+              WorkerErrorType.messageError,
+              '[createWorkerFunctionServer] already running',
+            ),
           )
         } else {
           void this.#run({ data: request.data, transferList })
@@ -190,31 +194,31 @@ class ServerFunctionCall<
     this.#end(ABORT_REASON_ENDED)
   }
 
-  /** Does nothing after the close, because nobody can get the response then */
   #send(
     response: WorkerFunctionResponse<Output, EventOutput>,
     transferList: WorkerData<unknown>['transferList'],
   ): void {
-    if (this.#server.status !== WorkerServerStatus.closed) {
-      this.#server.emit({
-        type: WorkerServerResponseType.data,
-        data: { data: response, transferList },
-      })
-    }
+    this.#server.emit({
+      type: WorkerServerResponseType.data,
+      data: { data: response, transferList },
+    })
   }
 
   /** Ends the call with an error, which the caller gets too */
   #endWithError(error: unknown): void {
-    if (this.#server.status !== WorkerServerStatus.closed) {
-      this.#server.emit({
-        type: WorkerServerResponseType.error,
-        error: serializeError(error),
-      })
-    }
+    this.#server.emit({
+      type: WorkerServerResponseType.error,
+      error: serializeError(error),
+    })
     this.#end(error)
   }
 
   #end(reason: unknown): void {
+    logErrorAfterEnd(
+      'createWorkerFunctionServer',
+      reason,
+      this.#abortController.signal,
+    )
     // Comes before the abort. If the abort throws an error of the function, the caller must still learn about the end
     this.#server.close()
     this.#abortController.abort(reason)

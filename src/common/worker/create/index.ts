@@ -1,3 +1,4 @@
+export * from './types'
 export * from './WorkerWeb'
 export * from './WorkerNode'
 export * from './createWorkerWeb'
