@@ -12,8 +12,11 @@ import type { CacheStat, ICache, ICacheStats } from './types'
  * Calls with the same key run one after another. So if several calls of getOrCreate come at the same time, the later ones
  * get the value that the func of the first one has given. For the same reason, func must never wait for a call of the
  * cache with its own key. That call waits for the end of func, so neither of them would ever end.
- * If a storage fails to keep a new value, getOrCreate throws the error of the storage. If it fails to keep an error of
- * func or the date of use, the caller gets the right error or value all the same, and the console gets a warning.
+ * If a storage fails before func runs, getOrCreate throws the error of the storage, because the cache cannot tell then
+ * whether it keeps a value. Once func has run, the caller gets its value or its error, also if the cache fails to keep
+ * it. The console then gets a warning, and the next call with the same key can run func again. A failure to store the
+ * date of use also gives only a warning.
+ * Stored data that a converter cannot read counts as not kept, and the console gets a warning.
  * Without a converter, the value undefined is not kept, because a storage gives undefined for a key that it does not have
  */
 export class Cache<
@@ -110,14 +113,9 @@ export class Cache<
       try {
         value = await func(input)
       } catch (error) {
-        try {
-          await this.#keepError(key, error as FuncError, statOld)
-        } catch (errorStorage) {
-          warnNotStored(key, 'the error of func', errorStorage)
-        }
+        await this.#keepError(key, error as FuncError, statOld)
         throw error
       }
-
       await this.#keepValue(key, value, statOld)
       return value
     })
@@ -149,30 +147,37 @@ export class Cache<
   }
 
   /** Gives the value or the error to which the stat belongs, or null if the cache cannot read it */
-  #read(key: Key, { hasError }: CacheStat): Promise<Kept | null> {
+  #read(key: Key, { hasError }: CacheStat): Promise<Kept<unknown> | null> {
     const { storages, converterValue, converterError } = this.#options
     return hasError
-      ? readStored(key, storages.error, converterError)
-      : readStored(key, storages.value, converterValue)
+      ? readStored('error', key, storages.error, converterError)
+      : readStored('value', key, storages.value, converterValue)
   }
 
-  /** Keeps a new value of func in place of what the cache keeps for the key */
+  /**
+   * Keeps a new value of func in place of what the cache keeps for the key. A failure gives only a warning, because the
+   * caller should get the value all the same
+   */
   async #keepValue(
     key: Key,
     value: Value,
     statOld: CacheStat | null,
   ): Promise<void> {
     const { storages, converterValue, getSize } = this.#options
-    const stored = converterValue
-      ? await converterValue.to(value)
-      : (value as unknown as ValueStored)
-    const size = getSize.value(stored) + getSize.stat()
-    await this.#freeUpSpace(size, statOld)
-    await promiseAllWait([
-      storages.value.set(key, stored),
-      storages.error?.delete(key),
-    ])
-    await this.#keepStat(key, size)
+    try {
+      const stored = converterValue
+        ? await converterValue.to(value)
+        : (value as unknown as ValueStored)
+      const size = getSize.value(stored) + getSize.stat()
+      await this.#freeUpSpace(size, statOld)
+      await promiseAllWait([
+        storages.value.set(key, stored),
+        storages.error?.delete(key),
+      ])
+      await this.#keepStat(key, size)
+    } catch (error) {
+      warnNotStored(key, 'the value of func', error)
+    }
   }
 
   /** Like #keepValue, but for an error of func. Without a storage for errors, it only removes what is kept for the key */
@@ -182,21 +187,25 @@ export class Cache<
     statOld: CacheStat | null,
   ): Promise<void> {
     const { storages, converterError, getSize } = this.#options
-    // An abort tells nothing about the input. If its error were kept, later calls would throw it without a run of func
-    if (storages.error == null || isAbortError(error)) {
-      await this.#remove(key)
-      return
+    try {
+      // An abort tells nothing about the input. If its error were kept, later calls would throw it without a run of func
+      if (storages.error == null || isAbortError(error)) {
+        await this.#remove(key)
+        return
+      }
+      const stored = converterError
+        ? await converterError.to(error)
+        : (error as unknown as ErrorStored)
+      const size = getSize.error(stored) + getSize.stat()
+      await this.#freeUpSpace(size, statOld)
+      await promiseAllWait([
+        storages.error.set(key, stored),
+        storages.value.delete(key),
+      ])
+      await this.#keepStat(key, size, true)
+    } catch (errorStorage) {
+      warnNotStored(key, 'the error of func', errorStorage)
     }
-    const stored = converterError
-      ? await converterError.to(error)
-      : (error as unknown as ErrorStored)
-    const size = getSize.error(stored) + getSize.stat()
-    await this.#freeUpSpace(size, statOld)
-    await promiseAllWait([
-      storages.error.set(key, stored),
-      storages.value.delete(key),
-    ])
-    await this.#keepStat(key, size, true)
   }
 
   /** Keeps the stat of a new value or error */

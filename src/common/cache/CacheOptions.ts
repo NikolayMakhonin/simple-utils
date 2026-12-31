@@ -37,7 +37,11 @@ export type CacheOptions<
   converterValue?: null | ConverterAsync<Value, ValueStored>
   /** Like converterValue, but for the errors */
   converterError?: null | ConverterAsync<FuncError, ErrorStored>
-  /** Like converterValue, but for the stats */
+  /**
+   * Like converterValue, but for the stats. If `from` fails for the stat of a value, the cache cannot use this value any
+   * more. The value stays in its storage until the next call with its key replaces it, or until the method clear removes
+   * it. Until then, it does not count in totalSize, and no eviction removes it
+   */
   converterStat?: null | ConverterAsync<Stat, StatStored>
   storages: CacheStorages<Key, ValueStored, ErrorStored, StatStored>
   /**
@@ -46,7 +50,7 @@ export type CacheOptions<
    * totalSize[0]. So with a lower totalSize[0], evictions come less often.
    * The cache never evicts a key for which a call is running or waiting. So while there are many such keys, or when
    * several values are added at the same time, the size can go above totalSize[1].
-   * A value or an error that alone is larger than totalSize[1] is not kept. For such a value, getOrCreate throws.
+   * A value or an error that alone is larger than totalSize[1] is not kept, and the console gets a warning.
    * Default: no limit
    */
   totalSize?: null | NumberRange

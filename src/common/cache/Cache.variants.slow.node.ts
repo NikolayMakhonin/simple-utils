@@ -2,9 +2,14 @@
  * Makes random calls of a Cache. The storages and the functions of the calls take random times, so the calls and the
  * evictions overlap. The test checks:
  * - A call gives the result of its own func, or without a run of it, the last result that the cache has kept for the key
- * - A func runs only if nothing is kept for its key. If evictions or clear() can remove results, the test cannot know this
+ * - A func runs only if the storages have no result for its key that the cache can give. Without evictions and clear(),
+ *   the storages also lose no result
  * - The functions of one key never run at the same time
  * - At the end, the storages fit each other and the results of the calls, and totalSize is respected
+ *
+ * In a part of the variants, the operations of the storages also fail at random. A call whose func has not run can throw
+ * this failure then. The second and the last of these checks do not hold there. In their place, the test ends the
+ * failures and checks that the cache then keeps a result for each key
  *
  * If a check fails, the test runs once more with the same plan and prints each event when it happens. All times are in
  * milliseconds from the start of the test.
@@ -16,10 +21,11 @@
  * [test] call 0: gives result 0 at 4
  * [test] call 1: gives result 0 at 4
  */
-import { describe, it } from 'vitest'
+import { afterEach, describe, it, vi } from 'vitest'
 import { createTestVariants } from '@flemist/test-variants'
 import { delay } from 'src/common/async/wait/delay'
 import { waitClockTimeMock } from 'src/common/async/wait/waitClockTimeMock'
+import { EMPTY_FUNC } from 'src/common/constants'
 import {
   getRandomSeed,
   Random,
@@ -49,6 +55,8 @@ export type TestVariantsArgs = {
   errorsMode: 'none' | 'dropped' | 'kept'
   /** Whether there are calls of delete and clear */
   useRemovals: boolean
+  /** How often an operation of a storage fails, before or after it takes effect. With 0, none fails */
+  failureProbability: number
 }
 
 const testVariants = createTestVariants(async (args: TestVariantsArgs) => {
@@ -66,6 +74,8 @@ const testVariants = createTestVariants(async (args: TestVariantsArgs) => {
 
 // Small against totalSizeMax, so that many values fit, and an eviction has many of them to choose from
 const SIZE_MAX = 3
+
+const FAILURE = new Error('the failure of a storage')
 
 type Call = {
   /** The pause before this call */
@@ -149,6 +159,8 @@ type Actual = {
   result: Error
   isError: boolean
   hasRun: boolean
+  /** Whether the storages had a result for the key that was not expired when func started */
+  isNeedless: boolean
   /** Whether the func of another call with the same key was still running when this one started */
   isOverlap: boolean
 }
@@ -183,14 +195,31 @@ async function test(
     }
   }
 
+  const consoleWarn = vi.spyOn(console, 'warn')
+  // Without it, the spy keeps the warnings of all tests of the run
+  consoleWarn.mockClear()
+  consoleWarn.mockImplementation((message: string) => {
+    log(`warning: ${message}`)
+    check(
+      args.failureProbability > 0,
+      `a warning without a failure: ${message}`,
+    )
+  })
+
   function isExpired({ dateModified }: { dateModified: number }): boolean {
     return args.ageMax > 0 && clock.date.value() - dateModified > args.ageMax
   }
+
+  let areFailuresOn = args.failureProbability > 0
 
   async function waitStorage(): Promise<void> {
     const duration = randomInt(rnd, 0, args.storageDurationMax + 1)
     if (duration > 0) {
       await delay(duration, null, clock)
+    }
+    if (areFailuresOn && randomBoolean(rnd, args.failureProbability)) {
+      log('a storage fails')
+      throw FAILURE
     }
   }
 
@@ -232,6 +261,9 @@ async function test(
       keepResult(call)
       return
     }
+    if (actual.result === FAILURE) {
+      return
+    }
     const kept = keptByKey.get(key)
     check(
       kept?.result === actual.result && kept.isError === actual.isError,
@@ -247,11 +279,18 @@ async function test(
     { key, funcDuration, result, isError }: Call,
     name: string,
   ): Promise<Actual> {
-    const actual = { result, isError: false, hasRun: false, isOverlap: false }
+    const actual = {
+      result,
+      isError: false,
+      hasRun: false,
+      isNeedless: false,
+      isOverlap: false,
+    }
     try {
       actual.result = await cache.getOrCreate(key, async () => {
         log(`${name}: func starts`)
         actual.hasRun = true
+        actual.isNeedless = hasStoredResult(key)
         actual.isOverlap = keysRunning.has(key)
         keysRunning.add(key)
         await delay(funcDuration, null, clock)
@@ -268,6 +307,15 @@ async function test(
     return actual
   }
 
+  /** Tells whether the cache can give a result for the key without a run of func. The plain storages show it at once */
+  function hasStoredResult(key: string): boolean {
+    const stat = storages.stat.get(key)
+    if (stat == null || isExpired(stat)) {
+      return false
+    }
+    return (stat.hasError ? storages.error : storages.value).get(key) != null
+  }
+
   /** Checks a call whose func has run */
   function checkNewResult(
     { key, result, isError }: Call,
@@ -278,6 +326,15 @@ async function test(
       actual.result === result && actual.isError === isError,
       `${description}, but its func does not`,
     )
+    if (args.failureProbability > 0) {
+      // A write that fails after it took effect leaves a result in the storages for which the cache runs func again
+      return
+    }
+    check(
+      !actual.isNeedless,
+      `${description}, but its storages had a result when func started`,
+    )
+    // The storages can also have lost a result that nothing has removed
     const kept = keptByKey.get(key)
     const canBeRemoved = totalSize != null || hasCleared
     check(
@@ -291,8 +348,12 @@ async function test(
       keptByKey.delete(key)
       return
     }
-    // If the result has been evicted already, no later call can get it
-    const dateModified = storages.stat.get(key)?.dateModified ?? 0
+    // If the result has been evicted already, no later call can get it.
+    // After a failure, the cache can use a stat that the storages do not have. No date of it is later than the present one
+    const dateModified =
+      args.failureProbability > 0
+        ? clock.date.value()
+        : (storages.stat.get(key)?.dateModified ?? 0)
     keptByKey.set(key, { result, isError, dateModified, index: endedCount })
   }
 
@@ -310,13 +371,20 @@ async function test(
   async function makeCall(call: Call, index: number): Promise<void> {
     const name = `call ${index}`
     log(`${name}: ${call.method}(${call.method === 'clear' ? '' : call.key})`)
-    if (call.method === 'getOrCreate') {
-      await callGetOrCreate(call, name)
-    } else if (call.method === 'delete') {
-      await cache.delete(call.key)
-      keptByKey.delete(call.key)
-    } else {
-      await callClear()
+    try {
+      if (call.method === 'getOrCreate') {
+        await callGetOrCreate(call, name)
+      } else if (call.method === 'delete') {
+        await cache.delete(call.key)
+        keptByKey.delete(call.key)
+      } else {
+        await callClear()
+      }
+    } catch (error) {
+      // A removal that fails can leave the results, so the model keeps them
+      if (error !== FAILURE) {
+        throw error
+      }
     }
     endedCount++
   }
@@ -327,7 +395,11 @@ async function test(
       if (calls[i].pause > 0) {
         await delay(calls[i].pause, null, clock)
       }
-      promises.push(makeCall(calls[i], i))
+      const promise = makeCall(calls[i], i)
+      // Promise.all throws the error of a failed check, but only after all calls have started. Until then, the rejection
+      // would count as unhandled
+      promise.catch(EMPTY_FUNC)
+      promises.push(promise)
     }
     await Promise.all(promises)
   }
@@ -338,9 +410,34 @@ async function test(
     )
   }
   await waitClockTimeMock(clock.time, makeCalls())
-  checkStorages()
-  if (totalSize != null) {
-    await checkTotalSize(totalSize)
+  if (args.failureProbability > 0) {
+    areFailuresOn = false
+    await waitClockTimeMock(clock.time, checkAfterFailures())
+  } else {
+    checkStorages()
+    if (totalSize != null) {
+      await checkTotalSize(totalSize)
+    }
+  }
+
+  /** Checks that the cache works for every key of the calls as if no storage had failed before */
+  async function checkAfterFailures(): Promise<void> {
+    for (const key of new Set(calls.map(o => o.key))) {
+      const call: Call = {
+        pause: 0,
+        method: 'getOrCreate',
+        key,
+        funcDuration: 0,
+        result: new Error(`result of ${key} after the failures`),
+        isError: false,
+        size: 1,
+      }
+      sizes.set(call.result, call.size)
+      const name = `the call for ${key} after the failures`
+      await callGetOrCreate(call, name)
+      const { hasRun } = await runGetOrCreate(call, `${name} once more`)
+      check(!hasRun || args.ageMax > 0, `${name}: its result is not kept`)
+    }
   }
 
   function checkStorages(): void {
@@ -424,6 +521,10 @@ function checkEqual(name: string, actual: unknown, expected: unknown): void {
 }
 
 describe('Cache', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('variants', async () => {
     await testVariants({
       keysCount: [1, 2, 3, 10, 30],
@@ -435,6 +536,7 @@ describe('Cache', () => {
       ageMax: [0, 10],
       errorsMode: ['none', 'dropped', 'kept'],
       useRemovals: [false, true],
+      failureProbability: [0, 0.02, 0.2],
     })({
       limitTime: 60 * 1000,
       parallel: 1,

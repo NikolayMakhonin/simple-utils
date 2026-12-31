@@ -8,6 +8,6 @@ describe('Cache', () => {
         new URL('./Cache.ts', import.meta.url),
         new URL('./helpers.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(3219)
+    ).toBeLessThanOrEqual(3257)
   })
 })

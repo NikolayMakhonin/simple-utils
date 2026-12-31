@@ -40,7 +40,11 @@ export type FileCacheOptions<Input, Value> = {
    * Default: getHashKey, whose keys have none of these problems
    */
   converterInput?: null | ConvertToAsync<Input, string>
-  /** Gives the bytes that the file of a value holds. Default: the JSON text of the value, with compressOptions as gzip */
+  /**
+   * Gives the bytes that the file of a value holds. Default: the JSON text of the value, with compressOptions as gzip.
+   * With this default, the cache does not keep a value that JSON cannot hold exactly, for example one with a Date, an
+   * object of a class, or NaN inside. The console then gets a warning
+   */
   converterValue?: null | ConverterAsync<Value, Uint8Array>
   /**
    * If true, the cache also keeps an error that the function throws, and later calls with the same input throw it. An

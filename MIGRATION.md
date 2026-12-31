@@ -174,17 +174,20 @@ consoleReplace((console, level, args) => {
 
 With `consoleIntercept`, these methods now print nothing, like `console.log`. If you need one of them, save the original method before you call `consoleIntercept`, for example `const { table } = console`, and call `table(data)`.
 
-### `getNormalizedObject`, `deepCloneJsonLike`, `deepEqualJsonLike`, `deepEqualJsonLikeMap`, `compareJsonLike`, `getJsonKey`, `getHashKey`
+### `getNormalizedObject`, `deepCloneJsonLike`, `deepEqualJsonLike`, `deepEqualJsonLikeMap`, `compareJsonLike`, `getJsonKey`, `getHashKey`, `converterJson`, `converterJsonBuffer`, `createConverterJsonGzip`
 
-These functions throw when they find one of these in your data: an object of a class, such as a `Date` or a `Map`, a function, a symbol, a bigint, `NaN`, or `Infinity`. They still accept `undefined`. Version 5 threw only for a few of these. In most cases it went on, for example:
+These functions, and the function `to` of the three converters, throw when they find one of these in your data: an object of a class, such as a `Date` or a `Map`, a function, a symbol, a bigint, `NaN`, or `Infinity`. They still accept `undefined`. Version 5 threw only for a few of these. In most cases it went on, for example:
 
 - The copy that `deepCloneJsonLike` returned held the same `Date` object as your data.
 - `getJsonKey` wrote `null` in place of `NaN`.
 - `deepEqualJsonLike` returned `false` for two `Date` objects with the same date.
+- `converterJson` wrote a `Date` as a text, and its function `from` returned this text.
 
 Convert such values before the call, for example a date with `toISOString()`.
 
 A cache with `createFileCacheOptions` makes its keys with `getHashKey`, so the `input` that you pass to `getOrCreate` must not contain such values either. If you pass your own `converterInput`, this limit does not apply.
+
+Such a cache also no longer keeps a value of your function that contains one of these. `getOrCreate` returns the value, writes a warning to the console, and calls your function again the next time. In version 5 only the first call returned the value itself. Later calls returned what JSON makes of it, for example a text in place of a `Date`. Let your function return a value without them, or pass a `converterValue` that also converts them back.
 
 ### Numbers outside of the allowed range
 
@@ -530,6 +533,20 @@ loadGlobs({
 If the function that you pass to `getOrCreate` returns `null`, the cache now keeps this `null`. Later calls with the same input return it and do not call the function again. In version 5 the function was called every time. This concerns only a cache without a `converterValue`, for example one with a `MemoryStorage`. A cache with `createFileCacheOptions` kept `null` in version 5 too.
 
 If `null` means in your code that there is no value yet, throw an error instead. A cache without `storages.error` does not keep the error, so the next call calls the function again.
+
+If the cache cannot keep the value that your function has returned, `getOrCreate` now returns this value and writes a warning to the console. The next call with the same input calls the function again. This happens, for example, when the disk is full, or when the value alone is larger than `totalSize[1]`. In version 5 `getOrCreate` threw an error, and the value was lost.
+
+If your code calls `getOrCreate` only to fill the cache, it no longer notices that a value is missing. Let it look at the keys of the storage after these calls. Without a `converterInput`, a file cache makes its keys with `getHashKey`:
+
+```ts
+const options = createFileCacheOptions({ dir, tmpDir })
+const cache = new Cache(options)
+for (const input of inputs) {
+  await cache.getOrCreate(input, func)
+}
+const keys = new Set(await options.storages.value.getKeys())
+const inputsMissing = inputs.filter(input => !keys.has(getHashKey(input)))
+```
 
 ### `FileStorage`, `FileStatStorage`, `createFileCacheOptions`
 

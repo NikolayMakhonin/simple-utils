@@ -7,6 +7,6 @@ describe('converterErrorToBuffer', () => {
       await calcMinifiedSize([
         new URL('./converterErrorToBuffer.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(307)
+    ).toBeLessThanOrEqual(384)
   })
 })

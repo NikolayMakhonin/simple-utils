@@ -62,6 +62,21 @@ describe('createFileCacheOptions', () => {
     expect(func).not.toHaveBeenCalled()
   })
 
+  it('does not keep a value that JSON would change, so every call gets the value of func', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockReturnValue()
+    const value = { date: new Date(0) }
+    const func = vi.fn(() => value)
+    for (let i = 0; i < 2; i++) {
+      expect(await createCache(INPUT_AS_KEY).getOrCreate('a', func)).toBe(value)
+    }
+    expect(func).toHaveBeenCalledTimes(2)
+    expect(consoleWarn).toHaveBeenLastCalledWith(
+      '[Cache] storing the value of func failed for key',
+      'a',
+      new Error('[converterJson] an object of class Date is not a JSON value'),
+    )
+  })
+
   it('cacheErrors: keeps the errors in files too', async () => {
     const error: NodeJS.ErrnoException = new TypeError('the failure of func')
     error.code = 'E_TEST'

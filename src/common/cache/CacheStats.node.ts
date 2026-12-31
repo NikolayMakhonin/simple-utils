@@ -5,6 +5,6 @@ describe('CacheStats', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./CacheStats.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(1020)
+    ).toBeLessThanOrEqual(1213)
   })
 })

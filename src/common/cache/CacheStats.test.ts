@@ -1,13 +1,16 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ManualPromise } from 'src/common/async/promise/ManualPromise'
 import { delay } from 'src/common/async/wait/delay'
 import type { ConverterAsync } from 'src/common/converter'
-import type { PromiseOrValue } from 'src/common/types/common'
 import { CacheStats } from './CacheStats'
 import { MemoryStorage } from './MemoryStorage'
 import type { CacheStat, IStorageDb } from './types'
 
 describe('CacheStats', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   type Entries = [key: string, stat: CacheStat][]
 
   function createStat(size: number): CacheStat {
@@ -140,32 +143,66 @@ describe('CacheStats', () => {
     ])
   })
 
-  /** A converter whose `from` throws at its first call and rejects at its second one */
-  function createConverterFailing() {
-    const errorThrown = new Error('thrown by the converter')
-    const errorRejected = new Error('rejected by the converter')
-    const from = vi
-      .fn((stat: CacheStat): PromiseOrValue<CacheStat> => stat)
+  it.each([
+    ['throws', (text: string) => JSON.parse(text) as CacheStat],
+    [
+      'rejects',
+      (text: string) =>
+        Promise.resolve(text).then(o => JSON.parse(o) as CacheStat),
+    ],
+  ])('a stat for which the converter %s counts as absent', async (_, from) => {
+    const storage = new MemoryStorage<string, string>()
+    storage.set('a', 'damaged')
+    storage.set('b', JSON.stringify(createStat(3)))
+    storage.set('c', 'damaged too')
+    const stats = new CacheStats({
+      storage,
+      converter: { to: (stat: CacheStat) => JSON.stringify(stat), from },
+    })
+    const consoleWarn = vi.spyOn(console, 'warn').mockReturnValue()
+    const error = expect.any(SyntaxError) as unknown
+
+    expect(await stats.get('c')).toBeNull()
+    expect(consoleWarn.mock.calls).toEqual([
+      ['[Cache] converter.from failed for the stored stat of key', 'c', error],
+    ])
+    consoleWarn.mockClear()
+
+    await test(stats, [['b', createStat(3)]])
+    expect(consoleWarn.mock.calls).toEqual([
+      [
+        '[Cache] converter.from failed for the stored stats of 2 keys, first for key',
+        'a',
+        error,
+      ],
+    ])
+
+    await stats.set('a', createStat(4))
+    await test(stats, [
+      ['b', createStat(3)],
+      ['a', createStat(4)],
+    ])
+  })
+
+  /** A storage with the stat of the key a. The first call of its method throws, and the second one rejects */
+  function createStorageFailing(method: 'get' | 'getEntries') {
+    const memory = new MemoryStorage<string, CacheStat>()
+    memory.set('a', createStat(3))
+    const storage: IStorageDb<string, CacheStat> = memory
+    const errorThrown = new Error('thrown by the storage')
+    const errorRejected = new Error('rejected by the storage')
+    vi.spyOn(storage, method)
       .mockImplementationOnce(() => {
         throw errorThrown
       })
       .mockRejectedValueOnce(errorRejected)
-    return {
-      converter: { to: (stat: CacheStat) => stat, from },
-      errors: [errorThrown, errorRejected],
-    }
+    return { storage, errors: [errorThrown, errorRejected] }
   }
 
   it('after a failed read of all stats, the next call reads them again', async () => {
-    const storage = new MemoryStorage<string, CacheStat>()
-    storage.set('a', createStat(3))
-    const errorStorage = new Error('storage')
-    vi.spyOn(storage, 'getEntries').mockImplementationOnce(() => {
-      throw errorStorage
-    })
-    const { converter, errors } = createConverterFailing()
-    const stats = new CacheStats({ storage, converter })
-    for (const error of [errorStorage, ...errors]) {
+    const { storage, errors } = createStorageFailing('getEntries')
+    const stats = new CacheStats({ storage })
+    for (const error of errors) {
       const calls = [stats.getTotalSize(), stats.getEntries()]
       await expect(Promise.allSettled(calls)).resolves.toEqual([
         { status: 'rejected', reason: error },
@@ -176,15 +213,9 @@ describe('CacheStats', () => {
   })
 
   it('after a failed read of one stat, the next call reads it again', async () => {
-    const storage = new MemoryStorage<string, CacheStat>()
-    storage.set('a', createStat(3))
-    const errorStorage = new Error('storage')
-    vi.spyOn(storage, 'get').mockImplementationOnce(() => {
-      throw errorStorage
-    })
-    const { converter, errors } = createConverterFailing()
-    const stats = new CacheStats({ storage, converter })
-    for (const error of [errorStorage, ...errors]) {
+    const { storage, errors } = createStorageFailing('get')
+    const stats = new CacheStats({ storage })
+    for (const error of errors) {
       await expect(stats.get('a')).rejects.toBe(error)
     }
     expect(await stats.get('a')).toEqual(createStat(3))

@@ -2,15 +2,19 @@ import { isPromiseLike } from 'src/common/async/promise/isPromiseLike'
 import type { ConverterAsync } from 'src/common/converter'
 import type { IStorage } from './types'
 
-/** A value or an error of func that a cache keeps. It stands in an object, because it can be null itself */
-export type Kept = { readonly result: unknown }
+/** What a storage keeps for a key: a value, an error, or a stat. It stands in an object, because it can be null itself */
+export type Kept<Result> = { readonly result: Result }
 
-/** Gives null if the storage has nothing for the key, or, after a warning, if the converter cannot read what it has */
+/**
+ * Gives null if the storage has nothing for the key, or, after a warning, if the converter cannot read what it has. The
+ * argument `name` stands in the text of this warning
+ */
 export async function readStored<Key, Result, Stored>(
+  name: 'value' | 'error' | 'stat',
   key: Key,
   storage: null | undefined | IStorage<Key, Stored>,
   converter: null | undefined | ConverterAsync<Result, Stored>,
-): Promise<Kept | null> {
+): Promise<Kept<Result> | null> {
   const storedOrPromise = storage?.get(key)
   // With a wait also for a value that is no promise, a call of getOrCreate with a kept value in memory took 8% longer
   const stored = isPromiseLike(storedOrPromise)
@@ -21,12 +25,17 @@ export async function readStored<Key, Result, Stored>(
     return null
   }
   try {
-    return { result: converter ? await converter.from(stored) : stored }
+    return {
+      result: converter
+        ? await converter.from(stored)
+        : (stored as unknown as Result),
+    }
   } catch (error) {
     // The data can be damaged, or come from another version of the converter. After null, the cache runs func again and
     // replaces the data. After an error, every call for this key would fail
     console.warn(
-      `[Cache] converter.from failed for the stored data of key (${String(key)})`,
+      `[Cache] converter.from failed for the stored ${name} of key`,
+      key,
       error,
     )
     return null
@@ -51,8 +60,7 @@ export function warnNotStored(
   description: string,
   error: unknown,
 ): void {
-  console.warn(
-    `[Cache] storing ${description} failed for key (${String(key)})`,
-    error,
-  )
+  // The key goes to the console as it is, because String(key) throws for an object without a prototype, and the caller
+  // would get this error in place of the result
+  console.warn(`[Cache] storing ${description} failed for key`, key, error)
 }

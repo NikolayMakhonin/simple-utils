@@ -43,6 +43,15 @@ describe('converterErrorToBuffer', () => {
     expect(result.errors[1]).toBe('text')
   })
 
+  it('a property that JSON cannot hold exactly comes back in the form that JSON gives it', () => {
+    const error: Error & { data?: unknown } = new Error('msg')
+    error.data = [new Date(0), NaN, new Map([[1, 2]])]
+    expect(convert(error)).toMatchObject({
+      message: 'msg',
+      data: ['1970-01-01T00:00:00.000Z', null, {}],
+    })
+  })
+
   it('a thrown value that is no error comes back as it was', () => {
     for (const thrown of [undefined, null, 0, '', 'text', { a: [1] }]) {
       expect(convert(thrown)).toEqual(thrown)

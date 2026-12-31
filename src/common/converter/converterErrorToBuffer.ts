@@ -4,7 +4,9 @@ import {
   type ErrorSerialized,
   serializeError,
 } from 'src/common/worker/serializeError'
-import { converterJsonBuffer } from './converterJsonBuffer'
+import { converterStringToBuffer } from './converterStringToBuffer'
+
+const INDENT_SIZE = 2
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-return -- Code can throw any value, and
    a caller can read the message of an error without a cast */
@@ -18,9 +20,16 @@ import { converterJsonBuffer } from './converterJsonBuffer'
  * refers to itself, also inside of a property, because JSON cannot hold them
  */
 export const converterErrorToBuffer: Converter<any, Uint8Array> = {
-  to: thrown => converterJsonBuffer.to(leaveOutErrors(serializeError(thrown))),
-  from: bytes =>
-    deserializeError(converterJsonBuffer.from(bytes) as ErrorSerialized),
+  // Without converterJsonBuffer, because it throws for a property that JSON changes, such as a Date. An error should be
+  // converted also if such a property comes back in another form
+  to: thrown => {
+    const data = leaveOutErrors(serializeError(thrown))
+    return converterStringToBuffer.to(JSON.stringify(data, null, INDENT_SIZE))
+  },
+  from: bytes => {
+    const json = converterStringToBuffer.from(bytes)
+    return deserializeError(JSON.parse(json) as ErrorSerialized)
+  },
 }
 
 /**

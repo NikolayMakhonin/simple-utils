@@ -178,13 +178,17 @@ describe('Cache', () => {
     expect(getEntries).not.toHaveBeenCalled()
   })
 
-  it('throws the error of a storage that fails to keep a new value', async () => {
+  it('gives the value of func also if it cannot be stored', async () => {
     const { cache, storages } = createCache()
     const errorStorage = new Error('the failure of the storage')
     vi.spyOn(storages.value, 'set').mockImplementationOnce(() => {
       throw errorStorage
     })
-    await expect(cache.getOrCreate('a', () => 1)).rejects.toBe(errorStorage)
+    const consoleWarn = vi.spyOn(console, 'warn').mockReturnValue()
+    expect(await cache.getOrCreate('a', () => 1)).toBe(1)
+    expect(consoleWarn.mock.calls).toEqual([
+      ['[Cache] storing the value of func failed for key', 'a', errorStorage],
+    ])
     expect(await cache.getOrCreate('a', () => 2)).toBe(2)
   })
 
@@ -198,8 +202,18 @@ describe('Cache', () => {
     const error = new Error('the failure of func')
     await expect(cache.getOrCreate('a', fail(error))).rejects.toBe(error)
     expect(consoleWarn.mock.calls).toEqual([
-      ['[Cache] storing the error of func failed for key (a)', errorStorage],
+      ['[Cache] storing the error of func failed for key', 'a', errorStorage],
     ])
+  })
+
+  it('gives the value of func also if its key has no text, and the cache fails to keep it', async () => {
+    const { cache } = createCache({
+      converterInput: () => Object.create(null) as string,
+      totalSize: [0, 1],
+    })
+    const consoleWarn = vi.spyOn(console, 'warn').mockReturnValue()
+    expect(await cache.getOrCreate('a', () => 2)).toBe(2)
+    expect(consoleWarn).toHaveBeenCalledTimes(1)
   })
 
   it.each([
@@ -309,14 +323,53 @@ describe('Cache', () => {
 
     expect(await cache.getOrCreate('a', () => 2)).toBe(2)
     expect(await cache.getOrCreate('b', () => 3)).toBe(3)
-    const message = '[Cache] converter.from failed for the stored data of key'
+    const message = '[Cache] converter.from failed for the stored'
     expect(consoleWarn.mock.calls).toEqual([
-      [`${message} (a)`, errorRead],
-      [`${message} (b)`, errorRead],
+      [`${message} value of key`, 'a', errorRead],
+      [`${message} error of key`, 'b', errorRead],
     ])
     // The new values are kept
     expect(await cache.getOrCreate('a', () => 4)).toBe(2)
     expect(await cache.getOrCreate('b', () => 4)).toBe(3)
+  })
+
+  it('a stat that its converter cannot read costs its key one more run of func, and the other keys nothing', async () => {
+    const errorRead = new Error('the stored stat is damaged')
+    const { cache, storages } = createCache({
+      totalSize: [0, 100],
+      converterStat: {
+        to: stat => stat,
+        from(stat) {
+          if (stat.size < 0) {
+            throw errorRead
+          }
+          return stat
+        },
+      },
+    })
+    storages.value.set('a', 1)
+    storages.stat.set('a', { dateModified: 0, dateUsed: 0, size: -1 })
+    storages.value.set('b', 2)
+    storages.stat.set('b', { dateModified: 0, dateUsed: 0, size: 2 })
+    const consoleWarn = vi.spyOn(console, 'warn').mockReturnValue()
+
+    // This call reads all stats
+    expect(await cache.getOrCreate('c', () => 3)).toBe(3)
+    expect(await cache.getOrCreate('b', () => 4)).toBe(2)
+    expect(await cache.getOrCreate('a', () => 5)).toBe(5)
+    expect(consoleWarn.mock.calls).toEqual([
+      [
+        '[Cache] converter.from failed for the stored stats of 1 keys, first for key',
+        'a',
+        errorRead,
+      ],
+      [
+        '[Cache] converter.from failed for the stored stat of key',
+        'a',
+        errorRead,
+      ],
+    ])
+    expect(await cache.getOrCreate('a', () => 6)).toBe(5)
   })
 
   it('an expired value or error gives way to the next result of func', async () => {
@@ -469,13 +522,20 @@ describe('Cache', () => {
       ])
     })
 
-    it('throws for a value whose size is not from 0 to totalSize[1], and does not keep it', async () => {
+    it('gives a value whose size is not from 0 to totalSize[1], and does not keep it', async () => {
       const { cache, storages } = createCache({ totalSize: [0, 10] })
+      const consoleWarn = vi.spyOn(console, 'warn').mockReturnValue()
       for (const size of [NaN, -1, 11]) {
-        await expect(cache.getOrCreate('a', () => size)).rejects.toThrow(
-          `[Cache] size (${size}) of a value or an error should be from 0 to totalSize[1] (10)`,
+        expect(await cache.getOrCreate('a', () => size)).toBe(size)
+        expect(consoleWarn).toHaveBeenLastCalledWith(
+          '[Cache] storing the value of func failed for key',
+          'a',
+          new Error(
+            `[Cache] size (${size}) of a value or an error should be from 0 to totalSize[1] (10)`,
+          ),
         )
       }
+      expect(consoleWarn).toHaveBeenCalledTimes(3)
       expect(storages.value.getKeys()).toEqual([])
       expect(storages.stat.getKeys()).toEqual([])
       expect(await cache.getOrCreate('a', () => 10)).toBe(10)
@@ -492,15 +552,19 @@ describe('Cache', () => {
       expect(await cache.getOrCreate('a', () => 1)).toBe(1)
     })
 
-    it('throws the error of a failed eviction, and the next addition evicts again', async () => {
+    it('gives a new value also if an eviction for it fails, and the next addition evicts again', async () => {
       const test = createCache({ totalSize: [0, 10] })
-      const { storages } = test
+      const { cache, storages } = test
       await add(test, { a: 10 })
-      const error = new Error('the failure of the storage')
+      const errorStorage = new Error('the failure of the storage')
       vi.spyOn(storages.value, 'delete').mockImplementationOnce(() => {
-        throw error
+        throw errorStorage
       })
-      await expect(add(test, { b: 10 })).rejects.toBe(error)
+      const consoleWarn = vi.spyOn(console, 'warn').mockReturnValue()
+      expect(await cache.getOrCreate('b', () => 10)).toBe(10)
+      expect(consoleWarn.mock.calls).toEqual([
+        ['[Cache] storing the value of func failed for key', 'b', errorStorage],
+      ])
       expect(storages.value.getKeys()).toEqual(['a'])
       expect(storages.stat.getKeys()).toEqual(['a'])
       await add(test, { b: 10 })
@@ -546,8 +610,8 @@ describe('Cache', () => {
     await expect(cache.getOrCreate('b', () => 2)).rejects.toBe(error)
     const message = '[Cache] storing the date of use failed for key'
     expect(consoleWarn.mock.calls).toEqual([
-      [`${message} (a)`, errorStorage],
-      [`${message} (b)`, errorStorage],
+      [message, 'a', errorStorage],
+      [message, 'b', errorStorage],
     ])
   })
 

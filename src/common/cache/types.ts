@@ -20,8 +20,8 @@ export interface IStorageDb<Key, Value> extends IStorage<Key, Value> {
 export interface ICache<Input, Value> {
   /**
    * Gives the value that the cache keeps for the input. If it keeps none, it calls func with the input, keeps the value
-   * of func, and gives it. If func throws, it throws this error. A cache can keep the error too, and then throws it for
-   * later calls without a call of func.
+   * of func, and gives it. The caller gets the value of func also if the cache fails to keep it. If func throws, the call
+   * throws this error. A cache can keep the error too, and then throws it for later calls without a call of func.
    * A kept value can come from an earlier call, so all calls with the same input need a func that gives the same value
    */
   getOrCreate<T extends Value>(
