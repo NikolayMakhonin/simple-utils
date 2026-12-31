@@ -1,5 +1,6 @@
 export * from './compareJsonLike'
 export * from './deepCloneJsonLike'
+export * from './deepEqual'
 export * from './deepEqualJsonLike'
 export * from './deepEqualJsonLikeMap'
 export * from './equalArray'

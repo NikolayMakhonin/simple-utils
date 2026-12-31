@@ -23,7 +23,12 @@ describe('createMatchPath perf', () => {
     ],
     rootDir: path.resolve('/projects/app'),
   }
-  const matchPath = createMatchPath(options)
+  const matchPathDefault = createMatchPath(options)
+  // The last glob opens the folder data, so each call looks at the folders above its path too
+  const matchPathOpening = createMatchPath({
+    ...options,
+    globs: ['**/*', '!data/**', 'data/run.json'],
+  })
   // Each call gets another path, as in a walk of a folder
   const PATHS_COUNT = 16
   // The time is measured in steps of a counter. Each measured function makes many calls, so that it lasts many steps
@@ -32,6 +37,7 @@ describe('createMatchPath perf', () => {
   function createRepeatedCall(
     getSubPath: (index: number) => string,
     isDirectory: boolean,
+    matchPath = matchPathDefault,
   ) {
     const paths: string[] = []
     for (let i = 0; i < PATHS_COUNT; i++) {
@@ -62,6 +68,13 @@ describe('createMatchPath perf', () => {
         createRepeatedCall(i => `src/folder${i}/node_modules`, true),
         createRepeatedCall(i => `src/folder${i}/object`, true),
         createRepeatedCall(i => `docs/folder${i}/object`, true),
+        // An included file, and one inside the folder that the last glob opens
+        createRepeatedCall(
+          i => `src/folder${i}/object/file${i}.ts`,
+          false,
+          matchPathOpening,
+        ),
+        createRepeatedCall(i => `data/file${i}.json`, false, matchPathOpening),
         // A single call, because it takes about as long as 100 calls of matchPath
         () => createMatchPath(options),
       ],
@@ -71,9 +84,9 @@ describe('createMatchPath perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [474739 +/- 78629, 469330 +/- 72696, 484360 +/- 79355, 456647 +/- 71832, 513860 +/- 83650,
-    // 462335 +/- 63376, 419292 +/- 96726]
-    // gc.allocatedBytes.absoluteDiff: [61088 +/- 0, 61088 +/- 0, 61600 +/- 0, 52288 +/- 0, 60800 +/- 0, 60800 +/- 0,
-    // 126312 +/- 0]
+    // cycles.absoluteDiff: [365969 +/- 8257, 359273 +/- 8319, 236677 +/- 2569, 276274 +/- 1064, 391577 +/- 6395,
+    // 352985 +/- 1833, 259730 +/- 3341, 413579 +/- 4453, 275162 +/- 8269]
+    // gc.allocatedBytes.absoluteDiff: [61088 +/- 0, 61088 +/- 0, 61600 +/- 0, 52288 +/- 0, 51200 +/- 0, 51200 +/- 0,
+    // 64288 +/- 0, 54400 +/- 0, 118496 +/- 0]
   })
 })

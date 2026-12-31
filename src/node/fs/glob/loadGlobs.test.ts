@@ -79,6 +79,14 @@ describe('loadGlobs', () => {
     ])
   })
 
+  it('gives no glob for a line that names no file', async () => {
+    vi.spyOn(fs.promises, 'readFile').mockResolvedValue('/\n!\nsrc/\n.\n!/')
+    const globs = [file('globs.txt', true)]
+    await expect(loadGlobs({ rootDir: __dirname, globs })).resolves.toEqual([
+      `^${DIR_FILES}/**/src/`,
+    ])
+  })
+
   it('takes the current folder without rootDir, and an absolute path of a file as it is', async () => {
     const { value } = file('subdir/anchored.txt', false)
     const filePath = path.resolve(__dirname, value)

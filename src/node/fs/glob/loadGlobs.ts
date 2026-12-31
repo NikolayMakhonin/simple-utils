@@ -52,7 +52,8 @@ function trimPattern(line: string): string {
 
 /**
  * Gives the globs of the list for createMatchPath. In place of each file, it gives the patterns of this file, converted
- * into globs. The order of the list stays the same, because a later glob overrides an earlier one
+ * into globs, without those that name no file, such as `/`. The order of the list stays the same, because a later glob
+ * overrides an earlier one
  */
 export async function loadGlobs({
   rootDir,
@@ -84,7 +85,7 @@ async function loadGlob(
         func: () => loadGlobsFromFile(filePath),
       })
       const relativePath = path.relative(rootDir, path.dirname(filePath))
-      return patterns.map(o => globToRelative(o, relativePath))
+      return patterns.map(o => globToRelative(o, relativePath)).filter(o => o)
     }
     default:
       throw new Error(

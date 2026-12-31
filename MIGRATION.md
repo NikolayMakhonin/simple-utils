@@ -523,6 +523,10 @@ For some folders, the result is now `false`, while version 5 gave `null`. This h
 const matchPath = createMatchPath({ globs: ['**', '!dist', 'dist/keep'], rootDir })
 ```
 
+If a glob with `!` or `^` excludes a folder, and a later glob includes something inside this folder, `walkPaths` now enters the folder and finds what the later glob includes. The result for the folder is `null` then. In version 5 it was `false`, and `walkPaths` left out the folder with everything inside it. So look for lists in which a glob that includes many files stands after a glob that excludes a folder, such as `['!node_modules', '**/*.ts']`. With this list, `walkPaths` now also finds the `.ts` files in `node_modules`. Put the globs that exclude after those that include, here `['**/*.ts', '!node_modules']`.
+
+Everything else in such a folder is excluded now, also if you ask for a single path, or if a walk begins inside the folder. With `['**', '!dist', 'dist/keep']`, `matchPath` gives `false` for `dist/b.ts`, and a walk of `dist/other` finds nothing. In version 5, `!dist` concerned only the folder itself, so the result was `true`, and the walk found the files. If you need these files, pass a list without `!dist`.
+
 Three kinds of globs match other paths than in version 5:
 
 - Parentheses in a name match themselves, so `src/(app)/**` matches the folder `(app)`. In version 5 it matched the folder `app`. If you need that folder, remove the parentheses. A list of variants, such as `*.(js|ts)`, works as before.

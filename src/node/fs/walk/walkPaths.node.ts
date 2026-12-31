@@ -93,7 +93,7 @@ describe('walkPaths', () => {
         new URL('./logWalkItem.ts', import.meta.url),
         new URL('./helpers.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(4306)
+    ).toBeLessThanOrEqual(4444)
   })
 
   it('gives each file and folder with its level and totals, a folder after the items inside it', async () => {
@@ -326,6 +326,27 @@ describe('walkPaths', () => {
       expect(sorted).toEqual(['0 . 0/0/2/0', '1 a 0/0/1/0'])
     })
 
+    it('finds what a later glob of createMatchPath includes inside an excluded folder', async () => {
+      await writeFiles({
+        'a.txt': '1',
+        'dist/keep.txt': '12',
+        'dist/b.txt': '123',
+        'dist/c/keep.txt': '1234',
+      })
+      const { sorted } = await walk({
+        matchPath: createMatchPath({
+          globs: ['**', '!dist', 'dist/keep.txt'],
+          rootDir: DIR_TMP,
+        }),
+      })
+      expect(sorted).toEqual([
+        '0 . 3/2/2/0',
+        '1 a.txt 1/1/0/0',
+        '1 dist 2/1/1/0',
+        '2 dist/keep.txt 2/1/0/0',
+      ])
+    })
+
     it('applies to the given paths too', async () => {
       await writeFiles({
         'a/file.txt': '1',
@@ -458,10 +479,15 @@ describe('walkPaths', () => {
         '1 a/link 1/1/1/1',
         '2 a/link/file.ts 1/1/0/0',
       ])
+      const spy = vi.spyOn(fs.promises, 'realpath')
       const isNotLink = await walkLinks(
         itemPath => itemPath !== resolve('a/link'),
       )
       expect(isNotLink.sorted).toEqual(['0 a 1/1/1/1', '1 a/l.ts 1/1/0/1'])
+      // The target of an excluded link can lie on a drive that does not answer, so the walk leaves it alone
+      const names = spy.mock.calls.map(([o]) => path.basename(o as string))
+      expect(names).toContain('l.ts')
+      expect(names).not.toContain('link')
       expect((await walkLinks(() => null)).items).toEqual([])
     })
 
@@ -529,6 +555,42 @@ describe('walkPaths', () => {
             '2 b/file.txt 1/1/0/0',
             '3 b/c/target 3/1/1/0',
             '4 b/c/target/file.txt 3/1/0/0',
+          ])
+        }
+      })
+
+      it('also after false, so the walk includes the link to a folder, and not the one to a file', async () => {
+        const { sorted } = await walkLinks(
+          (itemPath, isDirectory) =>
+            !!isDirectory || path.basename(itemPath) === 'file.txt',
+        )
+        expect(sorted).toEqual([
+          '0 . 4/2/5/1',
+          '1 a 3/1/2/1',
+          '1 b 1/1/2/0',
+          '2 a/link 3/1/1/1',
+          '2 b/c 0/0/1/0',
+          '2 b/file.txt 1/1/0/0',
+          '3 a/link/file.txt 3/1/0/0',
+        ])
+      })
+
+      it('also after false, so a later glob of createMatchPath includes something inside an excluded link', async () => {
+        const matchPath = createMatchPath({
+          globs: ['**', '!a/link*', 'a/link/file.txt', 'a/linkFile/file.txt'],
+          rootDir: DIR_TMP,
+        })
+        for (const givenPath of ['a', 'a/link']) {
+          const { sorted } = await walk({
+            paths: [resolve(givenPath)],
+            walkLinks: true,
+            matchPath,
+          })
+          const level = givenPath === 'a' ? 1 : 0
+          expect(sorted).toEqual([
+            ...(level ? ['0 a 3/1/2/1'] : []),
+            `${level} a/link 3/1/1/1`,
+            `${level + 1} a/link/file.txt 3/1/0/0`,
           ])
         }
       })

@@ -77,8 +77,8 @@ describe('globToRelative perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [323202 +/- 96934, 576569 +/- 174939, 435096 +/- 136541, 654951 +/- 183069,
-    // 599392 +/- 168040, 1079762 +/- 307438, 682168 +/- 201133]
+    // cycles.absoluteDiff: [270922 +/- 4852, 473741 +/- 9427, 357984 +/- 10461, 539753 +/- 13294, 493375 +/- 9941,
+    // 871971 +/- 4424, 555294 +/- 2886]
     // gc.allocatedBytes.absoluteDiff: [40576 +/- 0, 93376 +/- 0, 46400 +/- 0, 95616 +/- 0, 80000 +/- 0, 124800 +/- 0,
     // 117376 +/- 0]
   })

@@ -3,6 +3,12 @@ import { createMatchPath } from './createMatchPath'
 import { globToRelative } from './globToRelative'
 import * as path from 'path'
 
+/** The nearest one comes first. The last one is the folder from which the relative paths count. Its path is empty */
+function getFoldersAbove(itemPath: string): string[] {
+  const folder = path.posix.dirname(itemPath)
+  return folder === '.' ? [''] : [folder, ...getFoldersAbove(folder)]
+}
+
 describe('createMatchPath - errors', () => {
   it('throws for a wrong combination of marks, and says how to write a name that starts with one', () => {
     for (const glob of ['!^*.js', '^^*.js', '!!*.js', '^!!a', '^!^a', '! !a']) {
@@ -119,6 +125,9 @@ describe('createMatchPath - folders that no glob matches', () => {
     test(['(a)/[...b]/*.ts'], ['', '(a)', '(a)/[...b]'], ['a', '(a)/(b)'])
     test(['(a)/[...b]/c.ts'], ['', '(a)', '(a)/[...b]'], ['a', '(a)/(b)'])
     test(['a}/b.ts'], ['', 'a}'], ['a', 'c'])
+    // The second glob gives the same pattern for its folder as the first one, because [(] is only another way to write
+    // a parenthesis. But the folder with the name [b-c] stays open only by the text of the first glob
+    test(['(a)/[b-c]/*.ts', '[(]a[)]/[b-c]/*.js'], ['(a)/[b-c]'], ['a'])
   })
 
   it('stay open above each path that a glob includes, for every kind of syntax', () => {
@@ -152,12 +161,6 @@ describe('createMatchPath - folders that no glob matches', () => {
     expect(globs.filter(o => !included.has(o))).toEqual([])
   })
 
-  /** The last one is the folder with the path . from which the relative paths count */
-  function getFoldersAbove(itemPath: string): string[] {
-    const folder = path.posix.dirname(itemPath)
-    return folder === '.' ? [folder] : [folder, ...getFoldersAbove(folder)]
-  }
-
   it('get null above rootDir, and false beside it', () => {
     const rootDir = path.resolve('a/b')
     const matchPath = createMatchPath({ globs: ['*.ts'], rootDir })
@@ -175,6 +178,149 @@ describe('createMatchPath - folders that no glob matches', () => {
     expect(matchPath('b', true)).toBe(false)
     // A slash at the end says so too
     expect(matchPath('b/')).toBe(false)
+  })
+})
+
+describe('createMatchPath - excluded folders', () => {
+  /** Gives the paths that a walk finds. It asks for each folder above a path first, and skips the folder with false */
+  function find(globs: string[], paths: string[]): string[] {
+    const matchPath = createMatchPath({ globs })
+    return paths.filter(
+      o =>
+        getFoldersAbove(o).every(dir => matchPath(dir, true) !== false) &&
+        matchPath(o),
+    )
+  }
+
+  it('are open for what a later glob includes, and everything else inside them stays excluded', () => {
+    const paths = ['a.txt', 'dist/keep.txt', 'dist/a.txt', 'dist/b/keep.txt']
+    for (const glob of ['!dist', '!dist/', '!dist/**', '^dist', '^dist/**']) {
+      expect(find(['**/*', glob, 'dist/keep.txt'], paths), glob).toEqual([
+        'a.txt',
+        'dist/keep.txt',
+      ])
+      expect(find(['**/*', 'dist/keep.txt', glob], paths), glob).toEqual([
+        'a.txt',
+      ])
+    }
+    expect(find(['!dist', '**/keep.txt'], paths)).toEqual([
+      'dist/keep.txt',
+      'dist/b/keep.txt',
+    ])
+  })
+
+  it('get null only if a later glob can include something inside them', () => {
+    const matchPath = createMatchPath({
+      globs: ['**/*', '!a', 'a/b/c.txt', '!d', '!a/b/e'],
+    })
+    for (const folder of ['a', 'a/b']) {
+      expect(matchPath(folder, true), folder).toBeNull()
+    }
+    for (const folder of ['a/f', 'a/b/e', 'a/b/f', 'd']) {
+      expect(matchPath(folder, true), folder).toBe(false)
+    }
+    // A file has nothing inside it
+    expect(matchPath('a', false)).toBe(false)
+  })
+
+  it('exclude also a path that no glob matches, if they are open', () => {
+    for (const glob of ['!a', '^a']) {
+      const matchPath = createMatchPath({ globs: [glob, 'a/b'] })
+      expect(matchPath('a/b'), glob).toBe(true)
+      expect(matchPath('a/c'), glob).toBe(false)
+      expect(matchPath('c'), glob).toBeNull()
+    }
+  })
+
+  it('a folder inside them that a later glob includes holds what it holds without the exclusion', () => {
+    const paths = ['dist/keep/a.txt', 'dist/keep/b/c.log', 'dist/a.txt']
+    expect(find(['**/*', '!dist', 'dist/keep'], paths)).toEqual([
+      'dist/keep/a.txt',
+      'dist/keep/b/c.log',
+    ])
+    expect(find(['**/*.txt', '!dist', 'dist/keep'], paths)).toEqual([
+      'dist/keep/a.txt',
+    ])
+    // But dist/** excludes also each path inside the folder by itself
+    expect(find(['**/*', '!dist/**', 'dist/keep'], paths)).toEqual([])
+    expect(find(['**/*', '!dist/**', 'dist/keep/**'], paths)).toEqual([
+      'dist/keep/a.txt',
+      'dist/keep/b/c.log',
+    ])
+  })
+
+  it('^! brings back nothing inside a folder that is ignored, as in git', () => {
+    const paths = ['dist/a.txt', 'dist/keep.txt']
+    for (const glob of ['^dist', '^dist/**']) {
+      const globs = ['**/*', glob, '^!dist/a.txt']
+      expect(find(globs, paths), glob).toEqual([])
+    }
+    // Also if another glob has opened the folder
+    const globs = ['**/*', '^dist', '^!dist/a.txt', 'dist/keep.txt']
+    expect(find(globs, paths)).toEqual(['dist/keep.txt'])
+    expect(find(['**/*', '^dist/*', '^!dist/a.txt'], paths)).toEqual([
+      'dist/a.txt',
+    ])
+  })
+
+  it('a walk finds what the rules say, for every list of up to 3 globs', () => {
+    type Condition = [mark: string, glob: string]
+    const paths = ['a', 'b', 'a/a', 'a/b', 'b/a', 'a/a/b', 'a/b/a', 'b/a/b']
+    const conditions = ['', '!', '^', '^!'].flatMap(mark =>
+      ['a', 'a/b', 'a/**', '*', '**'].map((glob): Condition => [mark, glob]),
+    )
+    // A single glob tells which items it matches
+    const matched = new Set(
+      conditions.flatMap(([, glob]) => {
+        const matchPath = createMatchPath({ globs: [glob] })
+        const items = ['', ...paths]
+        return items.filter(o => matchPath(o)).map(o => `${glob} ${o}`)
+      }),
+    )
+
+    /** Goes from the upper folder down to the path. An excluded folder passes its exclusion on to what is inside it */
+    function isIncluded(list: Condition[], itemPath: string): boolean {
+      let excludingIndex = -1
+      let isItemIncluded = false
+      for (const item of [itemPath, ...getFoldersAbove(itemPath)].reverse()) {
+        let index = -1
+        let ignoringIndex = -1
+        list.forEach(([mark, glob], i) => {
+          if (matched.has(`${glob} ${item}`)) {
+            ignoringIndex = mark === '^' ? i : -1
+            index = mark.startsWith('^') ? index : i
+          }
+        })
+        const isExcluded = ignoringIndex >= 0 || list[index]?.[0] === '!'
+        index = Math.max(index, ignoringIndex)
+        if (index >= excludingIndex) {
+          excludingIndex = isExcluded ? index : -1
+          isItemIncluded =
+            !isExcluded && (index >= 0 || list.every(([mark]) => mark))
+        } else {
+          isItemIncluded = false
+        }
+      }
+      return isItemIncluded
+    }
+
+    let lists: Condition[][] = [[]]
+    for (let length = 1; length <= 3; length++) {
+      lists = lists.flatMap(list => conditions.map(o => [...list, o]))
+      for (const list of lists) {
+        const globs = list.map(o => o.join(''))
+        expect(find(globs, paths), globs.join(' ')).toEqual(
+          paths.filter(o => isIncluded(list, o)),
+        )
+      }
+    }
+  })
+
+  it('a path inside a folder with false is judged by itself, because a walk can begin inside the folder', () => {
+    const matchPath = createMatchPath({ globs: ['**/*', '^node_modules'] })
+    expect(matchPath('node_modules', true)).toBe(false)
+    expect(matchPath('node_modules/a', true)).toBe(true)
+    expect(matchPath('node_modules/a/b.js', false)).toBe(true)
   })
 })
 
@@ -212,7 +358,8 @@ describe('createMatchPath - marks', () => {
       ['b.test.js'],
       ['a.ts'],
     )
-    test(['!**', '**/*.js'], ['a.js', 'a/b.js'], ['a', 'a/', 'a.ts'], [])
+    // The folder a/ is open, because the second glob includes a file inside it
+    test(['!**', '**/*.js'], ['a.js', 'a/b.js'], ['a', 'a.ts'], ['a/'])
     test(
       ['**/*', '!dist/**', 'dist/keep.txt', '!.env*', '.env.example'],
       ['a.js', 'src/a.js', 'dist/keep.txt', '.env.example'],
@@ -293,6 +440,59 @@ describe('createMatchPath - rootDir', () => {
     expect(matchPath(path.resolve('ab/x.js'))).toBeNull()
   })
 
+  it('changes no answer against relative paths, for every list of up to 3 globs', () => {
+    const conditions = ['', '!', '^', '^!'].flatMap(mark =>
+      ['a', 'a/b', '**'].map(glob => mark + glob),
+    )
+    const items = ['', 'a', 'b', 'a/a', 'a/b', 'a/b/c'].flatMap(o => [
+      { itemPath: o, isDirectory: false },
+      { itemPath: o, isDirectory: true },
+    ])
+
+    function getAnswers(globs: string[], rootDir: null | string) {
+      const matchPath = createMatchPath({ globs, rootDir })
+      return items.map(({ itemPath, isDirectory }) => [
+        itemPath,
+        matchPath(
+          rootDir ? path.join(rootDir, itemPath) : itemPath,
+          isDirectory,
+        ),
+      ])
+    }
+
+    const rootDir = path.resolve('a (1)/[b]')
+    let lists: string[][] = [[]]
+    for (let length = 1; length <= 3; length++) {
+      lists = lists.flatMap(list => conditions.map(o => [...list, o]))
+      for (const globs of lists) {
+        expect(getAnswers(globs, rootDir), globs.join(' ')).toEqual(
+          getAnswers(globs, null),
+        )
+      }
+    }
+  })
+
+  it('a path such as ../c does not lie inside the folder from which the paths count, also without rootDir', () => {
+    function test(globs: string[], included: string[], excluded: string[]) {
+      for (const rootDir of [null, path.resolve('x/y/z')]) {
+        const matchPath = createMatchPath({ globs, rootDir })
+        const results = [...included, ...excluded].map(o => [
+          o,
+          matchPath(rootDir ? path.join(rootDir, o) : o),
+        ])
+        expect(results, `${globs.join(' ')} with rootDir ${rootDir}`).toEqual([
+          ...included.map(o => [o, true]),
+          ...excluded.map(o => [o, false]),
+        ])
+      }
+    }
+    // The excluded folder lies inside .. or ../.. here, so its exclusion does not count for these folders
+    test(['../**', '!**', '../a/b'], ['..', '../c', '../a/b'], ['', 'c'])
+    test(['../../**', '!..', '../../a/b'], ['../..', '../../c'], ['..'])
+    // But it counts for what lies inside the excluded folder
+    test(['../**', '!../a', '../a/b'], ['../c', '../a/b'], ['../a', '../a/c'])
+  })
+
   it('can be relative, and a glob can lead out of it', () => {
     const matchPath = createMatchPath({
       globs: ['../(other)/*.js', 'c/../b.js'],
@@ -302,6 +502,14 @@ describe('createMatchPath - rootDir', () => {
     expect(matchPath(path.resolve('a (x86)/sub/b.js'))).toBe(true)
     expect(matchPath(path.resolve('a (x86)/sub/x.js'))).toBeNull()
     expect(matchPath('b.js')).toBeNull()
+    // In the first glob, [id] stands for one of the characters i and d, and in rootDir for itself
+    const matchFolder = createMatchPath({
+      globs: ['../[id]/a.js', 'b/a.js'],
+      rootDir: 'x/[id]',
+    })
+    expect(matchFolder(path.resolve('x/i'), true)).toBeNull()
+    expect(matchFolder(path.resolve('x/[id]'), true)).toBeNull()
+    expect(matchFolder(path.resolve('x/a'), true)).toBe(false)
   })
 
   it('can be the root folder of the drive', () => {
@@ -329,6 +537,56 @@ describe('createMatchPath - rootDir', () => {
         expect(matchPath(`${pathB}/`, isDirectory)).toBe(true)
       }
     }
+  })
+})
+
+describe('createMatchPath - paths with the names . and ..', () => {
+  /** Checks that each spelling of the path gets the same answer as the path, for several lists of globs */
+  function test(itemPath: string, spellings: string[]) {
+    const rootDir = path.resolve('x/y')
+    for (const globs of [
+      ...[['a/b'], ['**'], ['!**'], ['.'], ['../a/*'], ['!a', 'a/b']],
+      ['^**', 'a/b'],
+      ['../**', '!../a', '../a/b'],
+    ]) {
+      for (const isDirectory of [true, false]) {
+        const matchRelative = createMatchPath({ globs })
+        const relative = matchRelative(itemPath, isDirectory)
+        const matchAbsolute = createMatchPath({ globs, rootDir })
+        const absolute = matchAbsolute(
+          path.join(rootDir, itemPath),
+          isDirectory,
+        )
+        const results = spellings.map(o => [
+          o,
+          matchRelative(o, isDirectory),
+          // Unlike path.join, this keeps the names . and ..
+          matchAbsolute(`${rootDir}/${o}`, isDirectory),
+        ])
+        expect(results, `${globs.join(' ')} with ${isDirectory}`).toEqual(
+          spellings.map(o => [o, relative, absolute]),
+        )
+      }
+    }
+  }
+
+  it('get the same answer as without them', () => {
+    test('a', ['./a', '././a', 'a/.', 'b/../a', '.\\a', './a/'])
+    test('a/b', ['./a/b', 'a/./b', 'a/c/../b', './c/../a/./b'])
+    test('../a', ['./../a', 'b/../../a', '../b/../a', '.././a'])
+    test('..', ['../', './..', 'a/../..', '../.'])
+    test('../..', ['../../', '.././..'])
+  })
+
+  it('the folder from which the paths count gets the same answer for its empty path and for a dot', () => {
+    test('', ['.', './', './.', 'a/..', './a/../'])
+  })
+
+  it('names that only begin with dots stay as they are', () => {
+    const matchPath = createMatchPath({ globs: ['.a/..b/...c'] })
+    expect(matchPath('.a/..b/...c')).toBe(true)
+    expect(matchPath('./.a/..b/...c')).toBe(true)
+    expect(matchPath('a/b/c')).toBeNull()
   })
 })
 
@@ -607,9 +865,10 @@ describe('createMatchPath - one glob', () => {
     })
 
     it('edge cases', () => {
-      test('/', [], ['/', '/a', 'a'])
-      test('\\', [], ['\\', '\\a', 'a'])
-      test('.', ['.'], ['..', 'a', './a'])
+      // The next three globs mean the folder from which the paths count, the first two only if the path is a folder
+      test('/', ['/', './'], ['', '/a', 'a'])
+      test('\\', ['\\', '.\\'], ['', '\\a', 'a'])
+      test('.', ['.', './', ''], ['..', 'a', './a'])
       test('..', ['..'], ['.', '...', '../a'])
       test('...', ['...'], ['..', '....'])
     })

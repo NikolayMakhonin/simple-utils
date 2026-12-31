@@ -38,8 +38,9 @@ export type WalkPathOptions = {
   handleError?: null | WalkPathHandleError
   /**
    * Decides which items the walk includes. It gets the absolute path of the item, and whether the item is a folder. A
-   * link is no folder here. But if the walk follows the link and finds a folder, it asks a second time, for the path of
-   * the link as a folder, and only the second answer counts. After false for the link itself, it is not followed.
+   * link is no folder here. But if the walk follows the link and finds a folder, the answer for the path of the link as
+   * a folder counts. So the walk can ask several times for a link, as a folder and as no folder. It does not follow the
+   * link if both answers are false.
    * With true, the walk includes the item. With false, it skips the item with everything inside it. With null, it
    * includes a folder, or a link that it follows, only if something inside this folder or link counts in the totals, and
    * it skips any other item.

@@ -6,7 +6,8 @@ describe('createMatchPath', () => {
     expect(
       await calcMinifiedSize([
         new URL('./createMatchPath.ts', import.meta.url),
+        new URL('./GlobPath.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(2310)
+    ).toBeLessThanOrEqual(3078)
   })
 })

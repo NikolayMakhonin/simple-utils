@@ -52,4 +52,18 @@ describe('globGitIgnoreToPicomatch', () => {
     test('!/!foo', '!\\!foo')
     test('!!foo/bar', '!\\!foo/bar')
   })
+
+  it('gives an empty glob for a pattern that names no file, because git matches nothing by it', () => {
+    for (const pattern of [
+      ...['', '/', '//', '.', './', '..', '../', './.', '/..'],
+      ...['a/.', 'a/..', '**/.', '*/..', '\\', '\\/', '\\.'],
+    ]) {
+      test(pattern, '')
+      test(`!${pattern}`, '')
+    }
+    // Here the dots belong to a name
+    test('...', '**/...')
+    test('a..', '**/a..')
+    test('a\\.', '**/a\\.')
+  })
 })

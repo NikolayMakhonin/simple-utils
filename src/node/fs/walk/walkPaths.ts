@@ -105,7 +105,8 @@ async function walkGivenPath(
     return
   }
   const { realPath, stat } = found
-  const matchResult = walk.matchPath(itemPath, stat.isDirectory)
+  const { isDirectory, isSymbolicLink } = stat
+  const matchResult = matchItem(walk, itemPath, isDirectory, isSymbolicLink)
   if (matchResult !== false) {
     await walkItem(
       walk,
@@ -114,6 +115,25 @@ async function walkGivenPath(
       totalStat,
     )
   }
+}
+
+/**
+ * Asks matchPath for the item. For a link that the walk can follow, it gives null in place of false if matchPath does
+ * not exclude the link as a folder. So the walk follows it, and countLinkTarget asks again if it leads to a folder
+ */
+function matchItem(
+  { options, matchPath }: Walk,
+  itemPath: string,
+  isDirectory: boolean,
+  isSymbolicLink: boolean,
+): boolean | null {
+  const matchResult = matchPath(itemPath, isDirectory)
+  const isFollowedAsFolder =
+    matchResult === false &&
+    isSymbolicLink &&
+    options.walkLinks &&
+    matchPath(itemPath, true) !== false
+  return isFollowedAsFolder ? null : matchResult
 }
 
 /** Walks the item with everything inside it, calls handlePath for it, and adds its totals to totalStat if it counts */
@@ -216,7 +236,8 @@ async function countDirItems(walk: Walk, dir: Item): Promise<WalkPathStat> {
   for (let i = 0, len = entries.length; i < len; i++) {
     const entry = entries[i]
     const itemPath = pathPrefix + entry.name
-    const matchResult = walk.matchPath(itemPath, entry.isDirectory())
+    const isLink = entry.isSymbolicLink()
+    const matchResult = matchItem(walk, itemPath, entry.isDirectory(), isLink)
     // A file that matchPath does not include has nothing inside it, so the walk need not read its stat
     if (matchResult || (matchResult == null && !entry.isFile())) {
       const item: Item = {

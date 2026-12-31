@@ -179,15 +179,19 @@ describe('globToRelative', () => {
     })
   })
 
+  describe('when the line names no file', () => {
+    it('should give an empty glob, because git matches nothing by the line', () => {
+      for (const line of ['', '/', '.', './', '..', 'a/..', '**/.', '\\.']) {
+        for (const mark of ['', '!', '^', '^!']) {
+          for (const relativePath of ['', 'src']) {
+            expect(globToRelative(mark + line, relativePath)).toBe('')
+          }
+        }
+      }
+    })
+  })
+
   describe('edge cases', () => {
-    it('should handle empty glob', () => {
-      expect(globToRelative('', 'src')).toBe('src/**/')
-    })
-
-    it('should handle glob with only negation', () => {
-      expect(globToRelative('!', 'src')).toBe('!src/**/')
-    })
-
     it('should handle relativePath with complex nesting', () => {
       expect(globToRelative('*.js', 'a/b/c/d')).toBe('a/b/c/d/**/*.js')
     })

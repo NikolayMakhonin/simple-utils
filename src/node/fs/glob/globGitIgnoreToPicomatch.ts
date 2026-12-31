@@ -7,11 +7,16 @@
  * c++. A ! at the start, which negates the pattern, stays at the start of the glob. A / at the end, by which git
  * matches folders alone, stays at the end of the glob. Picomatch then matches a path only if the path ends with a /
  * too.
+ * For a pattern that names no file, such as `/`, `!`, or `a/..`, it gives an empty string, because git matches nothing
+ * by it.
  * One thing is different from git: a class such as [id] matches the characters i and d, but also the text [id] itself
  */
 export function globGitIgnoreToPicomatch(glob: string): string {
   const negative = glob.startsWith('!')
   let pattern = negative ? glob.substring(1) : glob
+  if (NO_FILE_NAME.test(pattern)) {
+    return ''
+  }
   // By abc/**, git matches only what lies inside the folder abc, while picomatch matches this folder too. Picomatch
   // matches by abc/**/* as git does by abc/**
   pattern = pattern.replace(GLOBSTAR_AT_END, '**/*')
@@ -37,6 +42,9 @@ export function globGitIgnoreToPicomatch(glob: string): string {
   return negative ? `!${pattern}` : pattern
 }
 
+// A pattern that names no file. It holds only slashes, or its last name is `.` or `..`, with or without a slash behind
+// it. A backslash can escape such a dot, and a backslash that escapes nothing counts as a slash here
+const NO_FILE_NAME = /^[\\/]*$|(?:^|\/)(?:\\?\.){1,2}[\\/]*$/u
 // A ** that is the whole last name of a pattern, as in abc/** and abc/**/
 const GLOBSTAR_AT_END = /(?<=^|\/)\*\*(?=\/?$)/u
 // One of the characters that git reads literally and picomatch as syntax. The first two parts find a backslash escape

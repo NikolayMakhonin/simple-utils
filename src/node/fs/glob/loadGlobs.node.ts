@@ -5,6 +5,6 @@ describe('loadGlobs', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./loadGlobs.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(900)
+    ).toBeLessThanOrEqual(913)
   })
 })
