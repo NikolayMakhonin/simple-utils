@@ -3,16 +3,16 @@ import { applyExcludeFilters } from './applyExcludeFilters'
 import type { TElementDiff, TGetAllElementsFilters } from './types'
 
 describe('applyExcludeFilters', () => {
-  /** Applies the filters to a result with two states. The other state shows that only the element itself changes */
+  /** Applies the filters to one of two states with this element. The other state has to stay as it is */
   function test(
     filters: TGetAllElementsFilters,
     element: TElementDiff,
     expected: TElementDiff | undefined,
   ) {
-    const other = { tag: 'html', selector: 'html' }
-    const pages = { test: { url: { state: element, other } } }
-    expect(applyExcludeFilters(pages, filters)).toEqual({
-      test: { url: { ...(expected && { state: expected }), other } },
+    const states = { state: element, other: element }
+    expect(applyExcludeFilters(states, ['state'], filters)).toEqual({
+      ...(expected && { state: expected }),
+      other: element,
     })
   }
 

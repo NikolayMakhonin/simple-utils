@@ -1,21 +1,17 @@
-import type {
-  TElementDiff,
-  TGetAllElementsFilters,
-  TPagesElements,
-} from './types'
+import type { TElementDiff, TGetAllElementsFilters } from './types'
 
 /**
- * Leaves out of a saved result what excludeAttrs, excludeIds, excludeClasses, and excludeStyles leave out of a new
- * snapshot. So a result that was saved before such a filter was added still fits the new snapshots
+ * Leaves out of the saved snapshots of a page what excludeAttrs, excludeIds, excludeClasses, and excludeStyles leave
+ * out of new ones. So snapshots that were saved before such a filter was added still fit the new ones.
+ * Only the snapshots under the keys stateKeys change
  */
 export function applyExcludeFilters(
-  pages: TPagesElements,
+  states: Record<string, TElementDiff>,
+  stateKeys: string[],
   filters: TGetAllElementsFilters,
-): TPagesElements {
-  const result = mapValues(pages, urls =>
-    mapValues(urls, states =>
-      mapValues(states, element => filterElement(element, filters)),
-    ),
+): Record<string, TElementDiff> {
+  const result = mapValues(states, (element, key) =>
+    stateKeys.includes(key) ? filterElement(element, filters) : element,
   )
   return result ?? {}
 }

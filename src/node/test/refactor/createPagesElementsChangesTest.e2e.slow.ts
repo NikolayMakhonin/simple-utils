@@ -69,6 +69,13 @@ async function runTest(
   return pages.test[URL_PAGE.href]
 }
 
+/** Gives the states of the page that differ, from the file that end has written */
+async function loadDiffStates(): Promise<Record<string, unknown>> {
+  type Diff = { test: Record<string, Record<string, unknown>> }
+  const diff = (await loadJson(FILE_DIFF)) as Diff
+  return diff.test[URL_PAGE.href]
+}
+
 /** Gives the first child of the element body */
 function getFirst(root: TElementDiff): TElementDiff {
   return root.childs![1].childs![0]
@@ -156,6 +163,29 @@ describe('createPagesElementsChangesTest', () => {
     })
   })
 
+  it('handlePage adds its style sheet to the page only if the page does not have it', async () => {
+    await usePage(async page => {
+      function getSheetsCount() {
+        return page.evaluate(() => document.adoptedStyleSheets.length)
+      }
+      const test = createTest()
+      await test.init(page)
+      await page.setContent('<div></div>')
+      await page.evaluate(() => {
+        document.adoptedStyleSheets = [new CSSStyleSheet()]
+      })
+      for (const stateId of ['a', 'b', 'c']) {
+        await handlePage(test, page, { stateId })
+        expect(await getSheetsCount()).toBe(2)
+      }
+      await page.evaluate(() => {
+        document.adoptedStyleSheets = []
+      })
+      await handlePage(test, page, { stateId: 'd' })
+      expect(await getSheetsCount()).toBe(1)
+    })
+  })
+
   it('handlePage brings transitions and animations that run already to their end', async () => {
     await usePage(async page => {
       const test = createTest()
@@ -235,19 +265,65 @@ describe('createPagesElementsChangesTest', () => {
     })
   })
 
-  it('the filters of handlePage take the place of those of the test', async () => {
+  it('the filters of handlePage take the place of those of the test, also in the expected result', async () => {
     await usePage(async page => {
-      const test = createTest({ filters: { excludeAttrs: ['title'] } })
-      await test.init(page)
-      await page.setContent('<div title="a" lang="en"></div>')
-      await handlePage(test, page, { stateId: 'test' })
-      await handlePage(test, page, {
-        stateId: 'page',
-        filters: { excludeAttrs: ['lang'] },
+      /** Takes a snapshot with the filters of the test, and one with filters of its own */
+      async function run(
+        html: string,
+        attrsTest: string[],
+        attrsPage: string[],
+      ) {
+        const test = createTest({ filters: { excludeAttrs: attrsTest } })
+        await test.init(page)
+        await page.setContent(html)
+        await handlePage(test, page, { stateId: 'test' })
+        await handlePage(test, page, {
+          stateId: 'page',
+          filters: { excludeAttrs: attrsPage },
+        })
+        const states = (await test.end()).test[URL_PAGE.href]
+        return [getFirst(states.test).attrs, getFirst(states.page).attrs]
+      }
+
+      const html = '<div title="a" lang="en" data-v="1"></div>'
+      const expected = [
+        { lang: 'en', 'data-v': '1' },
+        { title: 'a', 'data-v': '1' },
+      ]
+      expect(await run(html, ['title'], ['lang'])).toEqual(expected)
+      expect(await run(html, ['title'], ['lang'])).toEqual(expected)
+
+      // A filter that is added later also fits the expected result
+      const htmlData = '<div title="a" lang="en" data-v="2"></div>'
+      expect(
+        await run(htmlData, ['title', 'data-v'], ['lang', 'data-v']),
+      ).toEqual([{ lang: 'en' }, { title: 'a' }])
+
+      // Only the filters of handlePage let this change through
+      const htmlTitle = '<div title="b" lang="en" data-v="1"></div>'
+      await expect(run(htmlTitle, ['title'], ['lang'])).rejects.toThrow(
+        ERROR_DIFF,
+      )
+      expect(Object.keys(await loadDiffStates())).toEqual(['page'])
+    })
+  })
+
+  it('a style that only the filters of handlePage let through is left out where it has its default value', async () => {
+    await usePage(async page => {
+      const fixStyles = [
+        { name: /^visibility$/u, search: /^visible$/u, replace: 'shown' },
+      ]
+      const test = createTest({
+        filters: { excludeStyles: ['opacity'], fixStyles },
       })
-      const states = (await test.end()).test[URL_PAGE.href]
-      expect(getFirst(states.test).attrs).toEqual({ lang: 'en' })
-      expect(getFirst(states.page).attrs).toEqual({ title: 'a' })
+      await test.init(page)
+      await page.setContent('<p style="opacity: 0.5"></p>')
+      await handlePage(test, page, { filters: { fixStyles } })
+      const { state } = (await test.end()).test[URL_PAGE.href]
+      const { _: style } = getFirst(state).style!
+      expect(style).toMatchObject({ opacity: '0.5' })
+      expect(style).not.toHaveProperty('visibility')
+      expect(state.style?._ ?? {}).not.toHaveProperty('opacity')
     })
   })
 

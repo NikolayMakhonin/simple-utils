@@ -689,6 +689,13 @@ await testE2e(args, abortController.signal).catch(error => {
 
 ### `createTestE2e`, `createTestE2eVariants`, `testPage`, `initPage`, `subscribeJsErrors`
 
+These functions find two more kinds of errors in a page, so a test that passed with version 5 can fail now:
+
+- The page calls `console.assert` with a false condition.
+- An element inside a shadow tree cannot load its file, for example an image. Outside of a shadow tree, version 5 found this error too.
+
+If such an error is no problem for your test, let `filters.js.filter` return `false` for it. The text of a failed assertion starts with `console.assert: `, and that of an element is, for example, `element error: <img src="/logo.png">`.
+
 `filters.js.filter`, which is the option `filter` in `subscribeJsErrors`, gets another text for three kinds of errors. If your filter looks for one of the old texts, change it:
 
 - An element cannot load its file, for example an image. The text is now `element error: <img src="/logo.png">`. In version 5 it was `window error: {"isTrusted":true}`.

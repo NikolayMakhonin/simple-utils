@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
-import type { Plugin } from 'vite'
+import type { BuildEnvironmentOptions, InlineConfig, Plugin } from 'vite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   calcMinifiedSize,
@@ -125,10 +125,29 @@ describe('calcMinifiedSize', () => {
 
   it('writes no files, whatever viteConfig says', async () => {
     const outDir = path.resolve(DIR_TMP, 'dist')
-    await calcMinifiedSize([IMPORTED_URL], {
-      viteConfig: { build: { outDir, write: true } },
+    for (const viteConfig of getViteConfigs({ outDir, write: true })) {
+      await calcMinifiedSize([IMPORTED_URL], { viteConfig })
+      await expect(fs.promises.stat(outDir)).rejects.toThrow('ENOENT')
+    }
+  })
+
+  it('counts only the given files, whatever files viteConfig names for the build', async () => {
+    const size = await calcMinifiedSize([IMPORTED_URL])
+    const other = fileURLToPath(STYLED_URL)
+    const viteConfigs = [
+      ...[other, [other], { other }].flatMap(input =>
+        getViteConfigs({ rolldownOptions: { input } }),
+      ),
+      ...getViteConfigs({ ssr: other }),
+    ]
+    viteConfigs.push({
+      plugins: [
+        { name: 'input', options: options => ({ ...options, input: other }) },
+      ],
     })
-    await expect(fs.promises.stat(outDir)).rejects.toThrow('ENOENT')
+    for (const viteConfig of viteConfigs) {
+      expect(await calcMinifiedSize([IMPORTED_URL], { viteConfig })).toBe(size)
+    }
   })
 
   it('counts no other files of the output than JS and CSS', async () => {
@@ -200,7 +219,7 @@ describe('calcMinifiedSize', () => {
       await calcMinifiedSize([
         new URL('./calcMinifiedSize.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(1613)
+    ).toBeLessThanOrEqual(1798)
   })
 
   it('errors', async () => {
@@ -239,6 +258,15 @@ async function writeTmpFile(file: string, text: string): Promise<URL> {
   await fs.promises.mkdir(path.dirname(filePath), { recursive: true })
   await fs.promises.writeFile(filePath, text)
   return pathToFileURL(filePath)
+}
+
+/** Gives a config for each way in which a project can set these options of the build */
+function getViteConfigs(build: BuildEnvironmentOptions): InlineConfig[] {
+  return [
+    { build },
+    { environments: { client: { build } } },
+    { plugins: [{ name: 'build-options', config: () => ({ build }) }] },
+  ]
 }
 
 const FOLDER_URL = new URL('./-test/calc-minified-size', import.meta.url)

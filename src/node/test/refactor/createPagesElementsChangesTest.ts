@@ -15,6 +15,7 @@ import { getPagesDiff } from './getPagesDiff'
 import { loadJson } from './loadJson'
 import { type ObjectTransform, objectTransform } from './objectTransform'
 import { saveJson } from './saveJson'
+import { stopAnimations } from './stopAnimations'
 import type {
   PagesElementsChangesEndOptions,
   PagesElementsChangesTest,
@@ -35,8 +36,9 @@ export type PagesElementsChangesTestOptions = {
   diffResultFile?: null | string
   /**
    * What the snapshots leave out or change. The filters excludeAttrs, excludeIds, excludeClasses, and excludeStyles are
-   * also applied to the expected result, so you can add them later. After any other change of the filters, delete the
-   * file expectedResultFile, and the next run writes it anew
+   * also applied to the expected result, so you can add them later. Only an id that fixAttrs has changed can be a
+   * problem then, because the file holds the changed id, and the pattern of excludeIds may not match it. In this case,
+   * and after any other change of the filters, delete the file expectedResultFile, and the next run writes it anew
    */
   filters?: null | TGetAllElementsFilters
   /**
@@ -85,19 +87,22 @@ export function createPagesElementsChangesTest(
       initial = await loadInitial(page, options)
     },
 
-    handlePage({ page, testId, url, stateId, filters }) {
+    handlePage({ page, testId, url, stateId, filters: filtersOfCall }) {
       const key = JSON.stringify([testId, url.href, stateId])
+      const filters = filtersOfCall ?? options.filters
       // A call needs the snapshots of the call before it
       return lockerByState.lock(key, async () => {
-        const { defaultStyle } = getInitial()
+        const { expectedPages, defaultStyle } = getInitial()
         const elements = await takeSnapshots(
           page,
           stateId,
           pseudoStates,
-          { filters: filters ?? options.filters, defaultStyle },
+          { filters, defaultStyle },
           snapshotsByState.get(key)?.elements,
         )
-        snapshotsByState.set(key, { testId, url: url.href, stateId, elements })
+        const snapshots = { testId, url: url.href, stateId, elements }
+        snapshotsByState.set(key, snapshots)
+        filterExpectedState(expectedPages, snapshots, pseudoStates, filters)
       })
     },
 
@@ -151,9 +156,27 @@ function getStateKey(stateId: string, { states }: TPseudoStateConfig): string {
   return [stateId, ...states].join(':')
 }
 
+/** Applies the filters of the new snapshots to the expected snapshots of the same state */
+function filterExpectedState(
+  expectedPages: TPagesElements | null,
+  { testId, url, stateId }: StateSnapshots,
+  pseudoStates: TPseudoStateConfig[],
+  filters: null | undefined | TGetAllElementsFilters,
+): void {
+  const urls = expectedPages?.[testId]
+  const states = urls?.[url]
+  if (states && filters) {
+    const stateKeys = pseudoStates.map(o => getStateKey(stateId, o))
+    urls[url] = applyExcludeFilters(states, stateKeys, filters)
+  }
+}
+
 /** What the test needs before the first snapshot */
 type Initial = {
-  /** Null if there is no file with it yet */
+  /**
+   * As its file holds it, but each call of handlePage applies its filters to the states that it has taken. Null if
+   * there is no such file yet
+   */
   expectedPages: TPagesElements | null
   /** The styles of the root element of an empty page */
   defaultStyle: TStyle | null | undefined
@@ -161,19 +184,17 @@ type Initial = {
 
 async function loadInitial(
   page: Page,
-  { expectedResultFile, filters, transform }: PagesElementsChangesTestOptions,
+  { expectedResultFile, filters }: PagesElementsChangesTestOptions,
 ): Promise<Initial> {
   const pages = (await loadJson(expectedResultFile)) as TPagesElements | null
   await page.goto('about:blank')
   // It sets styles for every element. As a part of the default styles, they do not stand in the snapshots
   await page.evaluate(stopAnimations)
-  const { style } = await page.evaluate(getAllElements, { filters })
-  return {
-    expectedPages:
-      pages &&
-      applyTransform(applyExcludeFilters(pages, filters ?? {}), transform),
-    defaultStyle: style,
-  }
+  // Without excludeStyles, because the filters of a call of handlePage can keep a style that those of the test exclude
+  const { style } = await page.evaluate(getAllElements, {
+    filters: { fixStyles: filters?.fixStyles },
+  })
+  return { expectedPages: pages, defaultStyle: style }
 }
 
 function applyTransform(
@@ -235,27 +256,6 @@ async function takeSnapshots(
   return elements
 }
 
-/** Stops the animations and transitions that the browser runs in the page. This function runs in the page itself */
-function stopAnimations(): void {
-  // An element with these styles would get into the snapshots
-  const styleSheet = new CSSStyleSheet()
-  // With a transition-duration of 0 instead, a transition that runs already would go on, and one with a delay would
-  // still change the element only after the delay
-  styleSheet.replaceSync(
-    '*, *::before, *::after { animation-name: none !important; transition-property: none !important }',
-  )
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, styleSheet]
-  // The styles do not stop the animations that scripts have started
-  for (const animation of document.getAnimations()) {
-    if (animation.effect?.getComputedTiming().endTime === Infinity) {
-      // The method finish would throw, because an endless animation has no end
-      animation.cancel()
-    } else {
-      animation.finish()
-    }
-  }
-}
-
 // The whole difference can be very long. The file diffResultFile gets all of it
 const DIFF_LOG_LENGTH = 5000
 
@@ -267,6 +267,7 @@ async function checkPages(
     actualResultFile,
     expectedResultFile,
     diffResultFile,
+    transform,
   }: PagesElementsChangesTestOptions,
   endOptions: null | undefined | PagesElementsChangesEndOptions,
 ): Promise<void> {
@@ -275,7 +276,8 @@ async function checkPages(
     return
   }
   const diff = getPagesDiff(
-    expectedPages,
+    // As for the snapshots of actualPages, the filters come before the transform
+    applyTransform(expectedPages, transform),
     actualPages,
     endOptions?.checkExistUrlsOnly,
   )

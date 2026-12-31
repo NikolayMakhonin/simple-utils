@@ -58,24 +58,12 @@ export async function calcMinifiedSize(
     /* @vite-ignore */ VITE_MODULE_NAME
   )) as typeof Vite
 
-  // The settings of the measurement override those of the project, so that the project cannot change which code the
-  // size counts
   const config = vite.mergeConfig<Vite.InlineConfig, Vite.InlineConfig>(
     viteConfig ?? {},
     {
       configFile: false,
       logLevel: 'silent',
-      plugins: [EXTERNAL_IMPORTS_PLUGIN],
-      build: {
-        write: false,
-        rollupOptions: {
-          input: files,
-          preserveEntrySignatures: 'strict',
-          // Every import gets the same one-character path, because the bundle has no import paths, and the real paths,
-          // absolute ones among them, would make the size depend on the location of the project
-          output: { paths: () => '_' },
-        },
-      },
+      plugins: [EXTERNAL_IMPORTS_PLUGIN, createMeasurePlugin(files)],
     },
   )
   const output = await runInProduction(() => vite.build(config))
@@ -90,7 +78,8 @@ export async function calcMinifiedSize(
 export type CalcMinifiedSizeOptions = {
   /**
    * Settings of Vite for the build. The config file of the project is not read, so give here the settings of its
-   * production build that change the code, such as plugins, aliases, and the browser target.
+   * production build that change the code, such as plugins, aliases, and the browser target. The files that they name
+   * for the build, such as the entry of an app, do not count.
    * A function can give settings that depend on the files, such as a plugin that only some of them need.
    * Default: the default settings of Vite
    */
@@ -101,6 +90,39 @@ export type CalcMinifiedSizeOptions = {
 export type CalcMinifiedSizeCreateViteConfig = (
   files: readonly string[],
 ) => PromiseLikeOrValue<Vite.InlineConfig>
+
+/**
+ * Lets the build measure these files and nothing else, and write nothing. Its hooks run after those of all other
+ * plugins, because the config of the project or one of its plugins can name other files, such as the entry of its app
+ */
+function createMeasurePlugin(files: string[]): Vite.Plugin {
+  const build: Vite.BuildEnvironmentOptions = {
+    // A build for a server would not be minified
+    ssr: false,
+    write: false,
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- Vite 6 and 7 know only this name
+    rollupOptions: {
+      preserveEntrySignatures: 'strict',
+      // Every import gets the same one-character path, because the bundle has no import paths, and the real paths,
+      // absolute ones among them, would make the size depend on the location of the project
+      output: { paths: () => '_' },
+    },
+  }
+  return {
+    name: 'measure',
+    enforce: 'post',
+    config: {
+      order: 'post',
+      // Vite builds the environment client, whose own settings override the common ones
+      handler: () => ({ build, environments: { client: { build } } }),
+    },
+    options: {
+      order: 'post',
+      // As a setting above, the files would come beside the input of the project, because Vite joins lists
+      handler: options => ({ ...options, input: files }),
+    },
+  }
+}
 
 /** The path of a file, or the paths of the code files of a folder */
 async function getFiles(url: URL): Promise<string[]> {

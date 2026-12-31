@@ -109,10 +109,7 @@ export type PagesElementsChangesHandlePage = (args: {
   testId: string
   url: URL
   stateId: string
-  /**
-   * These filters take the place of those of the test. They are not applied to the expected result, so it has to be
-   * written anew after a change of them
-   */
+  /** These filters take the place of those of the test, for the new snapshots of the state and for the expected ones */
   filters?: null | TGetAllElementsFilters
 }) => Promise<void>
 

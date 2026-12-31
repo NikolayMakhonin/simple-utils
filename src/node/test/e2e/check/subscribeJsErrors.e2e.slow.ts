@@ -6,6 +6,7 @@ import {
   type Page,
   webkit,
 } from 'playwright'
+import { delay } from 'src/common/async/wait/delay'
 import { useBrowser } from '../test/useBrowser'
 import { useBrowserContext } from '../test/useBrowserContext'
 import { subscribeJsErrors } from './subscribeJsErrors'
@@ -28,10 +29,42 @@ const PAGES: Record<string, string> = {
       const item = { a: { b: { c: { id: 1n } } } }
       console.error('%s with', 'Item', item, new Error('logged'))
       console.warn('warned')
+      console.assert(true, 'holds')
+      console.assert(false, 'a total of %s', 1)
+      console.assert(false)
     </script>
     <img src="/frame">
     <iframe src="/frame"></iframe>`,
   '/frame': `<script>throw new Error('thrown in a frame')</script>`,
+  '/shadow': `<!DOCTYPE html>
+    <div id="open"></div>
+    <div id="closed"></div>
+    <div id="light"></div>
+    <script>
+      function addLater(parent, name) {
+        addEventListener('load', () => {
+          parent.setHTMLUnsafe(
+            '<div><template shadowrootmode="open"><img src="/frame?later-' + name + '"></template></div>',
+          )
+        })
+      }
+      for (const mode of ['open', 'closed']) {
+        const tree = document.getElementById(mode).attachShadow({ mode })
+        tree.innerHTML = '<img src="/frame?' + mode + '">'
+        addLater(tree, mode)
+      }
+      addLater(document.getElementById('light'), 'light')
+    </script>
+    <!-- With a script before the template, the browser adds the element and its shadow tree in two steps -->
+    <div>
+      <script></script>
+      <template shadowrootmode="open">
+        <img src="/frame?html">
+        <div><template shadowrootmode="open"><img src="/frame?nested"></template></div>
+      </template>
+    </div>
+    <div><script src="/slow"></script><template shadowrootmode="open"><img src="/frame?last"></template></div>`,
+  '/slow': '',
   '/console': `<script>
       console.error('left out')
       console.error('kept')
@@ -42,9 +75,9 @@ describe('subscribeJsErrors', () => {
   for (const browserType of [chromium, firefox, webkit]) {
     it(`names every error of a page and its frames with its place, in ${browserType.name()}`, async () => {
       await usePage(browserType, async page => {
-        const consoleTexts: string[] = []
+        const consoleTypes: string[] = []
         page.on('console', message => {
-          consoleTexts.push(message.text())
+          consoleTypes.push(message.type())
         })
         const errors: string[] = []
         await subscribeJsErrors({
@@ -62,13 +95,42 @@ describe('subscribeJsErrors', () => {
           /^element error: <img src="\/frame">$/u,
           /^console\.error: Item with \{\s+a: \{ b: \{ c: \{ id: 1n \} \} \}\s+\} Error: logged\n.*https:\/\/example\.test\/errors/u,
           /^console\.warn: warned$/u,
+          /^console\.assert: a total of 1 Error: Assertion failed\n[^]*https:\/\/example\.test\/errors/u,
+          /^console\.assert: Error: Assertion failed\n[^]*https:\/\/example\.test\/errors/u,
         ].map((o): unknown => expect.stringMatching(o))
         await expect
           .poll(() => errors)
           .toEqual(expect.arrayContaining(expected))
         expect(errors).toHaveLength(expected.length)
         // The console of the page still prints
-        expect(consoleTexts).toContain('warned')
+        expect(consoleTypes).toEqual(
+          expect.arrayContaining(['error', 'warning', 'assert']),
+        )
+      })
+    })
+
+    it(`sees the elements inside shadow trees, in ${browserType.name()}`, async () => {
+      await usePage(browserType, async page => {
+        const errors: string[] = []
+        await subscribeJsErrors({
+          page,
+          onError: error => {
+            errors.push(error.message)
+          },
+        })
+        await page.goto(`${SITE}/shadow`)
+        const expected = [
+          'open',
+          'closed',
+          'html',
+          'nested',
+          'last',
+          'later-light',
+          'later-open',
+          'later-closed',
+        ].map(o => `element error: <img src="/frame?${o}">`)
+        await expect.poll(() => new Set(errors)).toEqual(new Set(expected))
+        expect(errors).toHaveLength(expected.length)
       })
     })
   }
@@ -153,6 +215,9 @@ async function usePage(
     await useBrowserContext({ browser })(async context => {
       await context.route('**/*', async route => {
         const { pathname } = new URL(route.request().url())
+        if (pathname === '/slow') {
+          await delay(300)
+        }
         await route.fulfill({
           contentType: 'text/html',
           body: PAGES[pathname],

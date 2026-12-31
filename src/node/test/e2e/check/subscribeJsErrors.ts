@@ -2,18 +2,22 @@ import { randomUUID } from 'crypto'
 import { formatWithOptions, inspect } from 'util'
 import type { Page } from 'playwright'
 import { getStackTrace } from 'src/common/debug/stack-trace/getStackTrace'
+import { reportElementErrors } from './reportElementErrors'
 import type { OnError, UrlWithError } from './types'
 
 /**
  * Calls onError for each error of the page and its frames, from the next navigation of the page on:
  * - an error that nothing catches, and a rejection that nothing handles
- * - an element that cannot load its file, such as an image
- * - a call of console.error or console.warn
+ * - an element that cannot load its file, such as an image, also inside a shadow tree
+ * - a call of console.error or console.warn, and a call of console.assert whose condition is false
  *
  * The message of the error begins with its kind, such as console.warn, and holds what the page gave. If this is an
- * Error, the message holds its stack too. The stack of the error itself shows who called subscribeJsErrors.
+ * Error, the message holds its stack too. For console.assert, it holds the stack of the call. The stack of the error
+ * itself shows who called subscribeJsErrors.
  * If the page loads a script from another site without CORS, Chromium and Firefox hide the rejections in this script,
  * so they are missing.
+ * An element is missing if it is inside a closed shadow tree that the HTML itself holds, in a template with
+ * shadowrootmode. Inside an open one, it can be missing if the server sends the HTML in parts.
  * Of a web worker of the page, it gets an error that nothing catches there, as an error of the page. A worker has a
  * console of its own. A call of that console comes only if the page makes the same call on its own console, which
  * workerConsoleToPage is for. A rejection that nothing handles in a worker does not reach the page, so it is missing
@@ -58,16 +62,18 @@ export async function subscribeJsErrors({
     },
   )
 
-  await page.addInitScript(reportErrors, callbackName)
+  await page.addInitScript(reportScriptErrors, callbackName)
+  await page.addInitScript(reportElementErrors, callbackName)
 }
 
 type Report = (source: string, ...values: unknown[]) => void
 
 /**
- * Playwright sends the text of this function to the page and runs it there before the scripts of the page. So the
- * function cannot use anything else of this file
+ * Calls the function `callbackName` of the window for each error of a script, also for one that the script writes to
+ * the console. Playwright sends the text of this function to the page and runs it there before the scripts of the page.
+ * So the function cannot use anything else of this file
  */
-function reportErrors(callbackName: string): void {
+function reportScriptErrors(callbackName: string): void {
   function report(source: string, ...values: unknown[]) {
     const callbacks = window as unknown as Record<string, Report>
     callbacks[callbackName](source, ...values)
@@ -80,16 +86,20 @@ function reportErrors(callbackName: string): void {
       consoleOriginal[method](...args)
     }
   }
+  console.assert = (condition?: boolean, ...args: unknown[]) => {
+    if (!condition) {
+      // Many assertions have no message, so only the stack shows which one has failed
+      report('console.assert', ...args, new Error('Assertion failed'))
+    }
+    consoleOriginal.assert(condition, ...args)
+  }
 
-  // With capture, these listeners run before those of the page, so the page cannot stop the events before them. The error
-  // event of an element also needs capture to reach window, because it does not bubble
+  // With capture, these listeners run before those of the page, so the page cannot stop the events before them
   window.addEventListener(
     'error',
     event => {
-      // An element whose file does not load gets this event too, and its event has no message
-      if (event.target instanceof Element) {
-        report('element error', event.target.outerHTML)
-      } else {
+      // An element that cannot load its file gives this event too, which reportElementErrors handles
+      if (!(event.target instanceof Element)) {
         report('window error', event.error ?? event.message)
       }
     },
