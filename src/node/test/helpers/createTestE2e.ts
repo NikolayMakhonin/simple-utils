@@ -6,12 +6,9 @@ import { poolRunWait } from 'src/common/async/pool/poolRunWait'
 import type { Priority } from 'src/common/async/priority/Priority'
 import type { Obj, PromiseLikeOrValue } from 'src/common/types/common'
 import { setPlaywrightPriorityLow } from '../e2e/setPlaywrightPriorityLow'
-import type { Filters } from '../e2e/test/initPage'
-import {
-  testPage,
-  type TestPageArgs,
-  type TestPageFuncArgs,
-} from '../e2e/test/testPage'
+import type { PageErrorFilters } from '../e2e/test/initPage'
+import { testPage, type TestPageArgs } from '../e2e/test/testPage'
+import type { TestPageFuncArgs } from '../e2e/test/types'
 import { useBrowserContext } from '../e2e/test/useBrowserContext'
 
 export type TestE2eArgs = {
@@ -23,7 +20,7 @@ export type TestE2eArgs = {
   /** The page to test. The function of the test has to open it itself */
   url: string
   /** Tells which errors of the page fail the test. Without it, all of them do */
-  filters?: null | Filters
+  filters?: null | PageErrorFilters
   /** Each test holds one slot of the pool while it runs */
   pool: IPool
   /** The place of the test in the queue of the pool */

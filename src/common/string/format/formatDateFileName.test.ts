@@ -3,7 +3,7 @@ import { formatDateFileName } from './formatDateFileName'
 
 describe('formatDateFileName', () => {
   function test(date: Date, timeZone: string | null, expected: string) {
-    expect(formatDateFileName(date, timeZone)).toBe(expected)
+    expect(formatDateFileName(date, { timeZone })).toBe(expected)
   }
 
   it('base', () => {
@@ -12,6 +12,9 @@ describe('formatDateFileName', () => {
       new Date('2020-01-01T00:00:00.000Z'),
       'America/New_York',
       '2019-12-31_19-00-00',
+    )
+    expect(formatDateFileName(new Date(2020, 0, 2, 3, 4, 5))).toBe(
+      '2020-01-02_03-04-05',
     )
   })
 
@@ -23,14 +26,15 @@ describe('formatDateFileName', () => {
     const error = new Error('[formatDate] Negative year (-1) is not supported')
     test(new Date('0000-06-15T00:00:00.000Z'), 'UTC', '0000-06-15_00-00-00')
     expect(() =>
-      formatDateFileName(new Date('-000001-06-15T00:00:00.000Z'), 'UTC'),
+      formatDateFileName(new Date('-000001-06-15T00:00:00.000Z'), {
+        timeZone: 'UTC',
+      }),
     ).toThrow(error)
     // In New York, 0000-01-01 00:00 UTC is still in year -1
     expect(() =>
-      formatDateFileName(
-        new Date('0000-01-01T00:00:00.000Z'),
-        'America/New_York',
-      ),
+      formatDateFileName(new Date('0000-01-01T00:00:00.000Z'), {
+        timeZone: 'America/New_York',
+      }),
     ).toThrow(error)
   })
 })

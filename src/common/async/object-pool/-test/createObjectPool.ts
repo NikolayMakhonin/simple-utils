@@ -26,7 +26,7 @@ export function createObjectPool(options?: Partial<ObjectPoolArgs<Item>>) {
     destroyedIds,
     getState: () => ({
       freeIds: getIds(objectPool.availableObjects),
-      heldCount: objectPool.pool.heldCount,
+      heldCount: objectPool.slots.heldCount,
     }),
   }
 }

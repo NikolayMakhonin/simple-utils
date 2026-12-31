@@ -5,7 +5,7 @@ import { poolRunWait } from 'src/common/async/pool/poolRunWait'
 import { poolFs } from 'src/node/fs/poolFs'
 
 /** A glob, or a file like .gitignore with patterns */
-export type Glob = {
+export type GlobSource = {
   /** The glob, or the path of the file. An item with an empty value adds no glob */
   value: string
   /**
@@ -26,7 +26,7 @@ export type LoadGlobsOptions = {
    * current folder
    */
   rootDir?: null | string
-  globs?: null | Glob[]
+  globs?: null | GlobSource[]
 }
 
 /**
@@ -71,7 +71,7 @@ export async function loadGlobs({
 }
 
 async function loadGlob(
-  { value, valueType }: Glob,
+  { value, valueType }: GlobSource,
   rootDir: string,
 ): Promise<string[]> {
   switch (valueType) {

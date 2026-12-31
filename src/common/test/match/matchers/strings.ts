@@ -11,10 +11,8 @@ export function matchString(pattern?: null | MatchStringPattern) {
   return new MatcherString({ pattern })
 }
 
-/** Matches a text by its length. It takes the same args as matchArrayLength. Without them, the text must not be empty */
-export function matchStringLength(
-  args?: null | MatchIntArgs | Expected<number>,
-) {
+/** Matches a text by its length. It takes the same args as matchArrayLength */
+export function matchStringLength(args: MatchIntArgs | Expected<number>) {
   return matchWithType(
     'string',
     matchPart<string, number>(

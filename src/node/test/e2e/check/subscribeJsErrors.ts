@@ -3,7 +3,7 @@ import { formatWithOptions, inspect } from 'util'
 import type { Frame, Page } from 'playwright'
 import { getStackTrace } from 'src/common/debug/stack-trace/getStackTrace'
 import { reportErrors } from './reportErrors'
-import type { OnError, UrlWithError } from './types'
+import type { PageError } from './types'
 
 /**
  * Calls onError for each error of the page and its frames from now on:
@@ -31,12 +31,13 @@ export async function subscribeJsErrors({
 }: {
   page: Page
   /** Gives true for an error that onError should get. Its url is that of the page */
-  filter?: null | ((error: UrlWithError) => boolean)
-  onError: OnError
+  filter?: null | ((error: PageError) => boolean)
+  onError: (error: Error) => void
 }): Promise<void> {
   const stack = getStackTrace()
-  // The page can have several subscriptions, and each needs a function of its own there
-  const callbackName = `subscribeJsErrors_${randomUUID()}`
+  // The page can have several subscriptions, and each needs a function of its own there. The name has no hyphens, because
+  // Playwright 1.23 writes it into its code for WebKit as an identifier
+  const callbackName = `subscribeJsErrors_${randomUUID().replaceAll('-', '_')}`
 
   function handleError(source: string, values: unknown[]) {
     // Playwright gives every error the class Error, so util would print the TypeError of a page as Error [TypeError].

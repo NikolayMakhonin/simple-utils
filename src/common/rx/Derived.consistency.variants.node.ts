@@ -145,7 +145,7 @@ function testTwoWays({ way1, way2, actionsSeed }: Args): void {
     if (action === 0) {
       subscribe()
     } else if (action === 1 && unsubscribes.length > 0) {
-      randomItem(rnd, unsubscribes, true)()
+      randomItem(rnd, unsubscribes, { remove: true })()
     } else if (action <= 3) {
       source.invalidate()
     } else if (action <= 5) {

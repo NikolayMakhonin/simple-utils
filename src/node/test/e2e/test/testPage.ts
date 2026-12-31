@@ -5,15 +5,9 @@ import type {
   Page,
 } from 'playwright'
 import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
-import type { PromiseLikeOrValue } from 'src/common/types/common'
 import { getErrorPrefix } from './getErrorPrefix'
-import { type Filters, initPage, type InitPageResult } from './initPage'
-import type { TestFuncArgs } from './types'
-
-/** The abortSignal and checkErrors are those of initPage */
-export type TestPageFuncArgs = TestFuncArgs & InitPageResult
-
-export type TestPageFunc = (args: TestPageFuncArgs) => PromiseLikeOrValue<void>
+import { initPage, type PageErrorFilters } from './initPage'
+import type { TestPageFunc } from './types'
 
 export type TestPageArgs = {
   browser: Browser
@@ -21,7 +15,7 @@ export type TestPageArgs = {
   contextOptions: BrowserContextOptions
   page: Page
   abortSignal?: null | IAbortSignalFast
-  filters?: null | Filters
+  filters?: null | PageErrorFilters
   func: TestPageFunc
   /** The file of the code of the page. The errors name it, so that an IDE can open it */
   pageFilePath?: null | string

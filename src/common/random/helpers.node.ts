@@ -5,6 +5,6 @@ describe('random helpers', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./helpers.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(1789)
+    ).toBeLessThanOrEqual(1927)
   })
 })

@@ -7,6 +7,6 @@ describe('formatDateFileName', () => {
       await calcMinifiedSize([
         new URL('./formatDateFileName.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(101)
+    ).toBeLessThanOrEqual(154)
   })
 })

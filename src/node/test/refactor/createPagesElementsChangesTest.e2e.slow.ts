@@ -10,7 +10,7 @@ import { loadJson } from './loadJson'
 import type {
   PagesElementsChangesHandlePage,
   PagesElementsChangesTest,
-  TElementDiff,
+  PageElementDiff,
 } from './types'
 
 const DIR = `-tmp/-test/createPagesElementsChangesTest/${process.pid}`
@@ -60,7 +60,7 @@ async function runTest(
   page: Page,
   html: string,
   options?: Partial<PagesElementsChangesTestOptions>,
-): Promise<Record<string, TElementDiff>> {
+): Promise<Record<string, PageElementDiff>> {
   const test = createTest(options)
   await test.init(page)
   await page.setContent(html)
@@ -77,7 +77,7 @@ async function loadDiffStates(): Promise<Record<string, unknown>> {
 }
 
 /** Gives the first child of the element body */
-function getFirst(root: TElementDiff): TElementDiff {
+function getFirst(root: PageElementDiff): PageElementDiff {
   return root.childs![1].childs![0]
 }
 

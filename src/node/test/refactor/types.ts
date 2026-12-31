@@ -1,23 +1,20 @@
 import type { Page } from 'playwright'
 
-/** The values of attributes or styles by their names */
-export type TNameValue = Record<string, string>
-
 /**
  * The computed styles of an element. Custom properties, such as `--color`, are left out, and so are the styles that
- * have the same value in `defaultStyle` of TGetAllElementsArgs
+ * have the same value in `defaultStyle` of GetAllElementsArgs
  */
-export type TStyle = {
+export type PageElementStyle = {
   /** The styles of the element itself */
-  _?: null | TNameValue
+  _?: null | Record<string, string>
   /** The styles of `::before`, if the element has this pseudo-element */
-  before?: null | TNameValue
+  before?: null | Record<string, string>
   /** The styles of `::after`, if the element has this pseudo-element */
-  after?: null | TNameValue
+  after?: null | Record<string, string>
 }
 
 /** An element of a page with everything inside it. A part that would be empty is null or missing */
-export type TElement = {
+export type PageElement = {
   /** In lower case */
   tag: string
   /**
@@ -26,11 +23,11 @@ export type TElement = {
    */
   selector: string
   classes: string[] | null | undefined
-  /** Without the attribute `class` */
-  attrs: TNameValue | null | undefined
+  /** The values of the attributes by their names, without the attribute `class` */
+  attrs: Record<string, string> | null | undefined
   /** The element head and everything inside it have no styles here, because a page does not show them */
-  style: TStyle | null | undefined
-  childs: TElement[] | null | undefined
+  style: PageElementStyle | null | undefined
+  childs: PageElement[] | null | undefined
 }
 
 /**
@@ -42,18 +39,18 @@ export type TElement = {
  * - If only the later state has an element, or if the element has another tag there, it is whole, with its tag
  * - If only the first state has an element, its tag is an empty text
  */
-export type TElementDiff = Partial<
-  Omit<TElement, 'childs'> & { childs: null | TElementDiff[] }
+export type PageElementDiff = Partial<
+  Omit<PageElement, 'childs'> & { childs: null | PageElementDiff[] }
 >
 
 /** What a snapshot leaves out or changes, for example because it is different at every load of the page */
-export type TGetAllElementsFilters = {
+export type GetAllElementsFilters = {
   /** Leaves out the attributes with these names, which have to be in lower case */
   excludeAttrs?: null | string[]
   /** Changes the values of attributes, for example to remove a generated hash */
-  fixAttrs?: null | TFixPattern[]
+  fixAttrs?: null | FixPattern[]
   /** Changes the values of styles */
-  fixStyles?: null | TFixPattern[]
+  fixStyles?: null | FixPattern[]
   /** Leaves out the classes that match. The property `selector` still names them */
   excludeClasses?: null | RegExp
   /** Leaves out the attribute `id` if its value matches. The property `selector` still names it */
@@ -63,7 +60,7 @@ export type TGetAllElementsFilters = {
   /** Leaves the ids that match out of the property `selector` */
   excludeSelectorIds?: null | RegExp
   /** Changes the tags */
-  fixTags?: null | TReplacePattern[]
+  fixTags?: null | ReplacePattern[]
   /** Leaves out the styles with these names, such as `background-color` */
   excludeStyles?: null | string[]
   /** Leaves out the elements that match one of these CSS selectors, with everything inside them */
@@ -71,7 +68,7 @@ export type TGetAllElementsFilters = {
 }
 
 /** A state in which a page gets a snapshot */
-export type TPseudoStateConfig = {
+export type PagePseudoState = {
   /**
    * The pseudo-classes that every element of the page matches in this state, without a colon, such as `hover`. Only
    * Chromium can do this. With an empty list, the page is as it is
@@ -82,17 +79,17 @@ export type TPseudoStateConfig = {
 }
 
 /** Puts `replace` in the place of what `search` matches, as the method replace of a string does */
-export type TReplacePattern = { search: RegExp; replace: string }
+export type ReplacePattern = { search: RegExp; replace: string }
 
-/** Like TReplacePattern, but only for the values of the attributes or styles whose name matches `name` */
-export type TFixPattern = TReplacePattern & { name: RegExp }
+/** Like ReplacePattern, but only for the values of the attributes or styles whose name matches `name` */
+export type FixPattern = ReplacePattern & { name: RegExp }
 
-export type TGetAllElementsArgs = {
+export type GetAllElementsArgs = {
   /** Leaves out the styles that have the same value as in `defaultStyle._`, also those of `::before` and `::after` */
-  defaultStyle?: null | TStyle
+  defaultStyle?: null | PageElementStyle
   /** An earlier snapshot of the same page. The new snapshot then holds only what both have in common */
-  shouldEqualResult?: null | TElement
-  filters?: null | TGetAllElementsFilters
+  shouldEqualResult?: null | PageElement
+  filters?: null | GetAllElementsFilters
 }
 
 /**
@@ -110,7 +107,7 @@ export type PagesElementsChangesHandlePage = (args: {
   url: URL
   stateId: string
   /** These filters take the place of those of the test, for the new snapshots of the state and for the expected ones */
-  filters?: null | TGetAllElementsFilters
+  filters?: null | GetAllElementsFilters
 }) => Promise<void>
 
 export type PagesElementsChangesEndOptions = {
@@ -131,7 +128,7 @@ export type PagesElementsChangesTest = {
    * `actualResultFile`, and rejects. If there are none, it deletes `actualResultFile`.
    * If there is no expected result yet, it only writes the snapshots into `expectedResultFile`
    */
-  end(options?: null | PagesElementsChangesEndOptions): Promise<TPagesElements>
+  end(options?: null | PagesElementsChangesEndOptions): Promise<PagesElements>
 }
 
 /**
@@ -140,7 +137,7 @@ export type PagesElementsChangesTest = {
  * A snapshot is the root element of the page. With several pseudo-states, only the first one has a whole snapshot. Each
  * later one has what differs from it, and it is missing if nothing differs
  */
-export type TPagesElements = Record<
+export type PagesElements = Record<
   string,
-  Record<string, Record<string, TElement | TElementDiff>>
+  Record<string, Record<string, PageElement | PageElementDiff>>
 >

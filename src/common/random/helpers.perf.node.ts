@@ -112,8 +112,8 @@ describe('random helpers perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [1702 +/- 1, 1765 +/- 39, 1702 +/- 0, 6256 +/- 39, 11710 +/- 369, 1954 +/- 39,
-    // 11628 +/- 430, 29717 +/- 813, 27262 +/- 39]
+    // cycles.absoluteDiff: [1702 +/- 0, 1774 +/- 39, 1711 +/- 39, 6292 +/- 67, 11728 +/- 344, 1945 +/- 0,
+    // 11551 +/- 146, 29653 +/- 366, 27280 +/- 39]
     // gc.allocatedBytes.absoluteDiff: [56 +/- 0, 40 +/- 0, 40 +/- 0, 40 +/- 0, 40 +/- 0, 40 +/- 0, 18440 +/- 0,
     // 29640 +/- 0, 40 +/- 0]
     // In each of these functions, 40 bytes are those of the generator that it creates

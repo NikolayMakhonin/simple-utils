@@ -22,8 +22,8 @@ export class ObjectPoolWrapper<
     return this._objectPool.heldObjects
   }
 
-  get pool(): IPool {
-    return this._objectPool.pool
+  get slots(): IPool {
+    return this._objectPool.slots
   }
 
   allocate(count?: null | number): PromiseOrValue<number> {

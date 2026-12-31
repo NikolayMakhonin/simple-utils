@@ -5,6 +5,6 @@ describe('formatDate', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./formatDate.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(496)
+    ).toBeLessThanOrEqual(540)
   })
 })

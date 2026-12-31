@@ -20,11 +20,13 @@ class ThenableRejected implements PromiseLike<never> {
 
 // see: https://stackoverflow.com/questions/72727907/promise-reject-is-very-slow-on-node-js-18
 // see: https://github.com/nodejs/node/issues/43655
+// see: https://github.com/nodejs/node/pull/52108
 /**
  * Rejects a promise with `reason`, as the function reject of its executor does, but by the function resolve of the
  * executor. It resolves the promise with an object whose then method rejects.
- * In Node.js before 20.15.0, very many calls of reject make the garbage collector hang, and this function prevents it.
- * Browsers do not have this defect
+ * In Node.js 20.0 to 20.14, 21, 22.0, and 22.1, very many promises that reject before they have a handler block the
+ * process: 30,000 of them for 2 to 3.5 s. With this function, a promise rejects only after the code that has created it
+ * could add a handler. Browsers do not have this defect
  */
 export function rejectAsResolve(
   resolve: (value: PromiseLike<never>) => void,
@@ -35,11 +37,13 @@ export function rejectAsResolve(
 
 // see: https://stackoverflow.com/questions/72727907/promise-reject-is-very-slow-on-node-js-18
 // see: https://github.com/nodejs/node/issues/43655
+// see: https://github.com/nodejs/node/pull/52108
 /**
  * Gives a promise that rejects with `reason`, as Promise.reject(reason) does, but resolves this promise with an
  * object whose then method rejects.
- * In Node.js before 20.15.0, very many calls of Promise.reject make the garbage collector hang, and this function
- * prevents it. Browsers do not have this defect
+ * In Node.js 20.0 to 20.14, 21, 22.0, and 22.1, very many calls of Promise.reject block the process: 30,000 of them for
+ * 2 to 3.5 s. With this function, the promise rejects only after the caller could add a handler. Browsers do not have
+ * this defect
  */
 export function promiseRejected(reason?: unknown): Promise<never> {
   return Promise.resolve(new ThenableRejected(reason))

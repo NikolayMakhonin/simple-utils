@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { execFile } from 'child_process'
 import * as fs from 'fs'
-import { createRequire } from 'module'
+import { createRequire, isBuiltin } from 'module'
 import * as path from 'path'
 import { pathToFileURL } from 'url'
 import { promisify } from 'util'
@@ -178,6 +178,27 @@ describe('build', { timeout: 2 * 60 * 1000 }, () => {
     )
     expect(testFiles).toEqual([])
   })
+
+  // A package manager can hide any other package from the declarations of the library. TypeScript then takes every type
+  // from it for any
+  it('the declarations import only packages that package.json names for the users of the library', async () => {
+    const { dependencies, peerDependencies } = await readPackageJson()
+    const files = await fs.promises.readdir(OUT_DIR, { recursive: true })
+    const packages = new Set<string>()
+    for (const file of files.filter(o => o.endsWith('.d.ts'))) {
+      const code = await fs.promises.readFile(path.join(OUT_DIR, file), 'utf8')
+      for (const { groups } of code.matchAll(
+        /\b(?:from |import\()['"](?<name>(?:@[^'"/]+\/)?[^.'"/][^'"/]*)/gu,
+      )) {
+        packages.add(groups!.name)
+      }
+    }
+    expect(packages).toContain('@flemist/abort-controller-fast')
+    const declared = { ...dependencies, ...peerDependencies }
+    expect(
+      [...packages].filter(o => !isBuiltin(o) && !(o in declared)),
+    ).toEqual([])
+  })
 })
 
 /** A value of `exports` of package.json: a file, or the files by the conditions under which a tool takes each of them */
@@ -186,6 +207,8 @@ type ExportsTarget = string | { [condition: string]: ExportsTarget }
 type PackageJson = {
   name: string
   exports: Record<string, ExportsTarget>
+  dependencies: Record<string, string>
+  peerDependencies: Record<string, string>
 }
 
 async function readPackageJson(): Promise<PackageJson> {

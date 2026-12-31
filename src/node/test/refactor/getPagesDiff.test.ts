@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { getPagesDiff } from './getPagesDiff'
-import type { TElementDiff } from './types'
+import type { PageElementDiff } from './types'
 
 describe('getPagesDiff', () => {
-  function createElement(selector: string, parts?: TElementDiff): TElementDiff {
+  function createElement(
+    selector: string,
+    parts?: PageElementDiff,
+  ): PageElementDiff {
     return { tag: selector.split(' > ').at(-1), selector, ...parts }
   }
 
-  function createHtml(...childsOfBody: TElementDiff[]): TElementDiff {
+  function createHtml(...childsOfBody: PageElementDiff[]): PageElementDiff {
     return createElement('html', {
       childs: [
         createElement('html > head'),
@@ -18,8 +21,8 @@ describe('getPagesDiff', () => {
 
   /** Compares two snapshots of one state. With null, no difference is expected */
   function test(
-    elementOld: TElementDiff,
-    elementNew: TElementDiff,
+    elementOld: PageElementDiff,
+    elementNew: PageElementDiff,
     expected: object | null,
   ) {
     expect(

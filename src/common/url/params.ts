@@ -77,6 +77,11 @@ export function urlParamToFloat(
 
 export type UrlGetStringsOptions = {
   /**
+   * The URL to read, or its params. Default: the address of the page, or a URL without params where there is no page,
+   * such as in Node.js
+   */
+  urlOrParams?: null | UrlOrParams
+  /**
    * Compare names ignoring case and every character other than letters, digits, and _, as a name typed by hand can
    * differ in them
    */
@@ -97,10 +102,9 @@ export type UrlGetOptions = UrlGetStringsOptions & {
  */
 export function urlGetString(
   paramName: string,
-  urlOrParams?: null | UrlOrParams,
   options?: null | UrlGetOptions,
 ): string | null {
-  const values = urlGetStrings(paramName, urlOrParams, options)
+  const values = urlGetStrings(paramName, options)
   if (values == null) {
     return null
   }
@@ -116,10 +120,9 @@ export function urlGetString(
 /** Like URLSearchParams.getAll, but null for a name that the URL lacks */
 export function urlGetStrings(
   paramName: string,
-  urlOrParams?: null | UrlOrParams,
   options?: null | UrlGetStringsOptions,
 ): string[] | null {
-  const params = urlGetParams(urlOrParams)
+  const params = urlGetParams(options?.urlOrParams)
   const values = options?.looseNames
     ? getAllByLooseName(params, paramName)
     : params.getAll(paramName)
@@ -150,10 +153,9 @@ function normalizeParamName(name: string): string {
 /** Like urlGetString, but reads the value by urlParamToBoolean */
 export function urlGetBoolean(
   paramName: string,
-  urlOrParams?: null | UrlOrParams,
   options?: null | UrlGetOptions,
 ): boolean | null {
-  const paramValue = urlGetString(paramName, urlOrParams, options)
+  const paramValue = urlGetString(paramName, options)
   const value = urlParamToBoolean(paramValue)
   if (value == null && paramValue != null && options?.strict) {
     throw new Error(
@@ -167,10 +169,9 @@ export function urlGetBoolean(
 /** Like urlGetString, but reads the value by urlParamToInt */
 export function urlGetInt(
   paramName: string,
-  urlOrParams?: null | UrlOrParams,
   options?: null | UrlGetOptions,
 ): number | null {
-  const paramValue = urlGetString(paramName, urlOrParams, options)
+  const paramValue = urlGetString(paramName, options)
   const value = urlParamToInt(paramValue)
   if (value == null && paramValue != null && options?.strict) {
     throw new Error(
@@ -184,10 +185,9 @@ export function urlGetInt(
 /** Like urlGetString, but reads the value by urlParamToFloat */
 export function urlGetFloat(
   paramName: string,
-  urlOrParams?: null | UrlOrParams,
   options?: null | UrlGetOptions,
 ): number | null {
-  const paramValue = urlGetString(paramName, urlOrParams, options)
+  const paramValue = urlGetString(paramName, options)
   const value = urlParamToFloat(paramValue)
   if (value == null && paramValue != null && options?.strict) {
     throw new Error(

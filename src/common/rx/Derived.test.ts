@@ -509,6 +509,43 @@ describe('Derived', () => {
     expect(events.at(-1)).toBe(22)
   })
 
+  it('an error of a listener does not keep the derived from a source that has changed during the same emission', () => {
+    const error = new Error('error')
+    for (const isLater of [false, true]) {
+      const source = createSource(1)
+      const other = createSource(10)
+      let emitLater!: () => void
+      const derived = isLater
+        ? new Derived<[Subject<number>, Subject<number>], number>(
+            [source, other],
+            ([value, valueOther], emit) => {
+              emitLater = () => {
+                void emit(value + valueOther)
+              }
+            },
+          )
+        : new Derived(
+            [source, other],
+            ([value, valueOther]) => value + valueOther,
+          )
+      derived.subscribe(value => {
+        if (value === 12) {
+          void other.emit(20)
+          throw error
+        }
+      })
+      const { events } = subscribe(derived)
+      if (isLater) {
+        void source.emit(2)
+        expect(emitLater).toThrow(error)
+        emitLater()
+      } else {
+        expect(() => source.emit(2)).toThrow(error)
+      }
+      expect(events.at(-1)).toBe(22)
+    }
+  })
+
   it('a listener that throws on the first value leaves the sources unsubscribed', () => {
     const source = new Subject<number>({
       emitLastEvent: true,

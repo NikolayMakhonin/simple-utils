@@ -5,11 +5,11 @@ import type { PromiseOrValue } from 'src/common/types/common'
 
 /**
  * Objects for reuse, such as connections or workers. A caller takes some of them, uses them, and gives them back. Each
- * object in use holds a slot of `pool`, so the slots limit how many objects are in use at the same time
+ * object in use holds a slot, so the slots limit how many objects are in use at the same time
  */
 export interface IObjectPool<TObject extends object> {
-  /** The slots that the objects in use hold */
-  readonly pool: IPool
+  /** The pool of the slots that the objects in use hold */
+  readonly slots: IPool
   /** The free objects, which wait for the next caller */
   readonly availableObjects: readonly TObject[]
   /** The objects in use, or null if the object pool does not keep a list of them */
@@ -17,8 +17,7 @@ export interface IObjectPool<TObject extends object> {
 
   /**
    * Takes free objects at once: `count` of them, or all if there are fewer. Unlike getWait, it holds no slots and creates
-   * no objects. So before the call, the caller has to hold a slot for each object by the method hold of the property
-   * `pool`
+   * no objects. So before the call, the caller has to hold a slot for each object by `slots.hold`
    */
   get(count: number): TObject[]
 
@@ -26,7 +25,7 @@ export interface IObjectPool<TObject extends object> {
    * Gives objects back to the object pool, and frees a slot for each of them. These are the objects from the index
    * `start` up to the index `end`, without the one at `end`. The defaults are the start and the end of the array, and an
    * `end` after the end of the array means its end.
-   * The object pool keeps at most `pool.heldCountMax` free objects. If there are more, it destroys the rest, and frees
+   * The object pool keeps at most `slots.heldCountMax` free objects. If there are more, it destroys the rest, and frees
    * the slots of these objects after that, also if an object cannot be destroyed.
    * If all slots are free at once, the result is undefined. Otherwise it is a promise that resolves when they are free.
    * The promise rejects if an object cannot be destroyed: with the error, or with an AggregateError of several ones.
@@ -57,13 +56,13 @@ export interface IObjectPool<TObject extends object> {
    */
   replace(objects: readonly TObject[]): Promise<TObject[]>
 
-  /** Waits for the next release of slots, like the method tick of `pool` */
+  /** Waits for the next release of slots, like `slots.tick` */
   tick(abortSignal?: null | IAbortSignalFast): PromiseOrValue<void>
 
   /**
-   * Waits until `pool` can hold `count` slots, holds them, and gives `count` objects: free ones, and new ones for the
-   * rest. An empty pool can hold any count, so `count` can also be above `pool.heldCountMax`. The method release gives the
-   * objects back together with the slots.
+   * Waits until `slots` can hold `count` slots, holds them, and gives `count` objects: free ones, and new ones for the
+   * rest. An empty pool can hold any count, so `count` can also be above `slots.heldCountMax`. The method release gives
+   * the objects back together with the slots.
    * An abort ends the wait for the slots, and the promise rejects with the reason of the abort. If a new object cannot be
    * created, the promise rejects with the first error, and the call holds nothing any more
    */

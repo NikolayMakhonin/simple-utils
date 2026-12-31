@@ -1,6 +1,6 @@
 import type { Page, Request, Response } from 'playwright'
 import type { Unsubscribe } from 'src/common/types/common'
-import type { UrlWithError } from './types'
+import type { PageError } from './types'
 
 /**
  * Calls onError for every request of the page and its frames that fails after this call, also for requests to other
@@ -14,7 +14,7 @@ export function subscribeHttpErrors({
   onError,
 }: {
   page: Page
-  onError: (error: UrlWithError) => void
+  onError: (error: PageError) => void
 }): Unsubscribe {
   function onResponse(response: Response) {
     const status = response.status()

@@ -4,17 +4,16 @@ import type {
   BrowserContext,
   BrowserContextOptions,
 } from 'playwright'
-import type { IAbortSignalFast } from '@flemist/abort-controller-fast'
-import type { Filters } from './initPage'
+import type { InitPageResult, PageErrorFilters } from './initPage'
 import type { PromiseLikeOrValue } from 'src/common/types/common'
 
-export type TestFuncArgs = {
+/** The abortSignal and checkErrors are those of initPage */
+export type TestPageFuncArgs = InitPageResult & {
   browser: Browser
   context: BrowserContext
   contextOptions: BrowserContextOptions
   page: Page
-  abortSignal: IAbortSignalFast
-  filters?: null | Filters
+  filters?: null | PageErrorFilters
 }
 
-export type TestFunc = (args: TestFuncArgs) => PromiseLikeOrValue<void>
+export type TestPageFunc = (args: TestPageFuncArgs) => PromiseLikeOrValue<void>

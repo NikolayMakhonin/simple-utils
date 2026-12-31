@@ -79,7 +79,7 @@ describe('ObjectPool perf', () => {
         () => {
           let sum = 0
           for (let i = 0; i < CALLS_COUNT; i++) {
-            objectPoolGet.pool.hold(1)
+            objectPoolGet.slots.hold(1)
             const items = objectPoolGet.get(1)
             sum += getId(items)
             void objectPoolGet.release(items)

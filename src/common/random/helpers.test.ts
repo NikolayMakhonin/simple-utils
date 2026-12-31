@@ -273,9 +273,10 @@ describe('randomItem', () => {
 
   it('remove takes the item out of items and puts the last item into its place', () => {
     const items = ['a', 'b', 'c', 'd']
-    expect(randomItem(new RandomFixed(0.25), items, true)).toBe('b')
+    const remove = true
+    expect(randomItem(new RandomFixed(0.25), items, { remove })).toBe('b')
     expect(items).toEqual(['a', 'd', 'c'])
-    expect(randomItem(new RandomFixed(RANDOM_MAX), items, true)).toBe('c')
+    expect(randomItem(new RandomFixed(RANDOM_MAX), items, { remove })).toBe('c')
     expect(items).toEqual(['a', 'd'])
   })
 
@@ -297,17 +298,25 @@ describe('randomItems', () => {
   it('remove takes the selected items out of items', () => {
     const rnd = new Random(0)
     const items = [1, 2, 3]
-    const result = randomItems(rnd, items, 2, true)
+    const result = randomItems(rnd, items, 2, { remove: true })
     expect(result).toHaveLength(2)
     expect(items).toHaveLength(1)
     expect(new Set([...result, ...items])).toEqual(new Set([1, 2, 3]))
+    expect(randomItems(rnd, items, 1, { remove: true })).toHaveLength(1)
+    expect(items).toEqual([])
   })
 
   it('errors', () => {
     const rnd = new Random(0)
     const errorEmpty = new Error('[randomItem] items should not be empty')
     expect(() => randomItems(rnd, [], 1)).toThrow(errorEmpty)
-    expect(() => randomItems(rnd, [1], 2, true)).toThrow(errorEmpty)
+    const items = [1, 2]
+    expect(() => randomItems(rnd, items, 3, { remove: true })).toThrow(
+      new Error(
+        '[randomItems] count (3) should be <= items.length (2) with the option remove',
+      ),
+    )
+    expect(items).toEqual([1, 2])
     for (const count of [NaN, -1, 1.5]) {
       expect(() => randomItems(rnd, [1], count)).toThrow(
         new Error(`[randomItems] count (${count}) should be an integer >= 0`),

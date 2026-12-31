@@ -1,4 +1,4 @@
-import type { TElementDiff, TGetAllElementsFilters } from './types'
+import type { PageElementDiff, GetAllElementsFilters } from './types'
 
 /**
  * Leaves out of the saved snapshots of a page what excludeAttrs, excludeIds, excludeClasses, and excludeStyles leave
@@ -6,10 +6,10 @@ import type { TElementDiff, TGetAllElementsFilters } from './types'
  * Only the snapshots under the keys stateKeys change
  */
 export function applyExcludeFilters(
-  states: Record<string, TElementDiff>,
+  states: Record<string, PageElementDiff>,
   stateKeys: string[],
-  filters: TGetAllElementsFilters,
-): Record<string, TElementDiff> {
+  filters: GetAllElementsFilters,
+): Record<string, PageElementDiff> {
   const result = mapValues(states, (element, key) =>
     stateKeys.includes(key) ? filterElement(element, filters) : element,
   )
@@ -18,9 +18,9 @@ export function applyExcludeFilters(
 
 /** Gives undefined for a difference that has nothing left */
 function filterElement(
-  element: TElementDiff,
-  filters: TGetAllElementsFilters,
-): TElementDiff | undefined {
+  element: PageElementDiff,
+  filters: GetAllElementsFilters,
+): PageElementDiff | undefined {
   const classes = filterClasses(element.classes, filters)
   const attrs = filterAttrs(element.attrs, filters)
   const style = filterStyle(element.style, filters)
@@ -32,17 +32,17 @@ function filterElement(
 }
 
 function filterClasses(
-  classes: TElementDiff['classes'],
-  { excludeClasses }: TGetAllElementsFilters,
-): TElementDiff['classes'] {
+  classes: PageElementDiff['classes'],
+  { excludeClasses }: GetAllElementsFilters,
+): PageElementDiff['classes'] {
   const result = classes?.filter(o => !isMatch(excludeClasses, o))
   return result?.length ? result : undefined
 }
 
 function filterAttrs(
-  attrs: TElementDiff['attrs'],
-  { excludeAttrs, excludeIds }: TGetAllElementsFilters,
-): TElementDiff['attrs'] {
+  attrs: PageElementDiff['attrs'],
+  { excludeAttrs, excludeIds }: GetAllElementsFilters,
+): PageElementDiff['attrs'] {
   return mapValues(attrs, (value, name) =>
     excludeAttrs?.includes(name) ||
     (name === 'id' && isMatch(excludeIds, value))
@@ -52,9 +52,9 @@ function filterAttrs(
 }
 
 function filterStyle(
-  style: TElementDiff['style'],
-  { excludeStyles }: TGetAllElementsFilters,
-): TElementDiff['style'] {
+  style: PageElementDiff['style'],
+  { excludeStyles }: GetAllElementsFilters,
+): PageElementDiff['style'] {
   return mapValues(style, values =>
     mapValues(values, (value, name) =>
       excludeStyles?.includes(name) ? undefined : value,
@@ -63,9 +63,9 @@ function filterStyle(
 }
 
 function filterChilds(
-  childs: TElementDiff['childs'],
-  filters: TGetAllElementsFilters,
-): TElementDiff['childs'] {
+  childs: PageElementDiff['childs'],
+  filters: GetAllElementsFilters,
+): PageElementDiff['childs'] {
   const results = childs?.map(o => filterElement(o, filters))
   return results?.some(o => o != null) ? results.map(o => o ?? {}) : undefined
 }

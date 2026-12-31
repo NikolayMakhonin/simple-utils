@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { getElementsStyleDiff } from './getElementsStyleDiff'
-import type { TElement, TElementDiff } from './types'
+import type { PageElement, PageElementDiff } from './types'
 
 describe('getElementsStyleDiff', () => {
-  function createElement(parts: Partial<TElement>): TElement {
+  function createElement(parts: Partial<PageElement>): PageElement {
     return {
       tag: 'div',
       selector: 'div',
@@ -15,7 +15,7 @@ describe('getElementsStyleDiff', () => {
     }
   }
 
-  function createDiff(parts: TElementDiff): TElementDiff {
+  function createDiff(parts: PageElementDiff): PageElementDiff {
     return {
       selector: 'div',
       classes: null,
@@ -28,9 +28,9 @@ describe('getElementsStyleDiff', () => {
 
   /** Compares two elements with these parts. With null, no difference is expected */
   function test(
-    base: Partial<TElement>,
-    state: Partial<TElement>,
-    expected: TElementDiff | null,
+    base: Partial<PageElement>,
+    state: Partial<PageElement>,
+    expected: PageElementDiff | null,
   ) {
     expect(
       getElementsStyleDiff(createElement(base), createElement(state)),

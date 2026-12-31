@@ -1,15 +1,10 @@
-import { spawn } from 'child_process'
-import * as os from 'os'
-import { chromium } from 'playwright'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { exec, ExecError } from 'src/node/process/exec'
 import { calcMinifiedSize } from 'src/node/test/size/calcMinifiedSize'
 import { setPlaywrightPriorityLow } from './setPlaywrightPriorityLow'
 
-// With spy, exec works as before, and a test can replace a call of it
+// With spy, a test can replace a call of exec, while ExecError stays the class that setPlaywrightPriorityLow looks for
 vi.mock('src/node/process/exec', { spy: true })
-
-const { PRIORITY_LOW, PRIORITY_NORMAL } = os.constants.priority
 
 describe('setPlaywrightPriorityLow', () => {
   afterEach(() => {
@@ -17,51 +12,6 @@ describe('setPlaywrightPriorityLow', () => {
     vi.restoreAllMocks()
     vi.mocked(exec).mockReset()
   })
-
-  it(
-    'lowers the priority of all processes of a browser in Windows, and changes nothing in other systems',
-    { timeout: 60 * 1000 },
-    async () => {
-      const browser = await chromium.launch()
-      try {
-        await browser.newPage()
-        const session = await browser.newBrowserCDPSession()
-        const { processInfo } = await session.send('SystemInfo.getProcessInfo')
-        // If the test runner itself runs with the low priority, the browser has inherited it
-        for (const { id } of processInfo) {
-          os.setPriority(id, PRIORITY_NORMAL)
-        }
-        await setPlaywrightPriorityLow()
-        const priorityExpected =
-          process.platform === 'win32' ? PRIORITY_LOW : PRIORITY_NORMAL
-        expect(processInfo.map(({ id }) => os.getPriority(id))).toEqual(
-          processInfo.map(() => priorityExpected),
-        )
-      } finally {
-        await browser.close()
-      }
-    },
-  )
-
-  it(
-    'keeps the priority of a program that only names the folder of the browsers in its command line',
-    { timeout: 60 * 1000 },
-    async () => {
-      const child = spawn(process.execPath, [
-        '-e',
-        'setTimeout(() => {}, 60000)',
-        'ms-playwright',
-      ])
-      const id = child.pid!
-      try {
-        os.setPriority(id, PRIORITY_NORMAL)
-        await setPlaywrightPriorityLow()
-        expect(os.getPriority(id)).toBe(PRIORITY_NORMAL)
-      } finally {
-        child.kill()
-      }
-    },
-  )
 
   it('prints no warning when a process of a browser ends while the command runs', async () => {
     const stderr =

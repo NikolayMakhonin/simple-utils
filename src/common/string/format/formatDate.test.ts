@@ -3,7 +3,7 @@ import { formatDate } from './formatDate'
 
 describe('formatDate', () => {
   function test(date: Date, timeZone: string | null, expected: string) {
-    expect(formatDate(date, timeZone)).toBe(expected)
+    expect(formatDate(date, { timeZone })).toBe(expected)
   }
 
   it('base', () => {
@@ -25,12 +25,21 @@ describe('formatDate', () => {
     )
     const date = new Date(2020, 0, 2, 3, 4, 5)
     test(date, null, '2020-01-02 03:04:05')
+    expect(formatDate(date)).toBe('2020-01-02 03:04:05')
   })
 
   it('dateTimeSeparator replaces the space, and timeSeparator replaces the colons', () => {
     const date = new Date('2020-01-02T03:04:05Z')
-    expect(formatDate(date, 'UTC', 'T')).toBe('2020-01-02T03:04:05')
-    expect(formatDate(date, 'UTC', '_', '-')).toBe('2020-01-02_03-04-05')
+    const timeZone = 'UTC'
+    expect(formatDate(date, { timeZone, dateTimeSeparator: 'T' })).toBe(
+      '2020-01-02T03:04:05',
+    )
+    expect(formatDate(date, { timeZone, timeSeparator: '-' })).toBe(
+      '2020-01-02 03-04-05',
+    )
+    expect(
+      formatDate(date, { timeZone, dateTimeSeparator: '', timeSeparator: '' }),
+    ).toBe('2020-01-02030405')
   })
 
   it("gives 'Invalid Date' for an invalid date", () => {
@@ -46,11 +55,15 @@ describe('formatDate', () => {
   it('negative year throws', () => {
     const error = new Error('[formatDate] Negative year (-1) is not supported')
     expect(() =>
-      formatDate(new Date('-000001-06-15T00:00:00Z'), 'UTC'),
+      formatDate(new Date('-000001-06-15T00:00:00Z'), {
+        timeZone: 'UTC',
+      }),
     ).toThrow(error)
     // In New York, 0000-01-01 00:00 UTC is still in year -1
     const date = new Date('0000-01-01T00:00:00Z')
-    expect(formatDate(date, 'UTC')).toBe('0000-01-01 00:00:00')
-    expect(() => formatDate(date, 'America/New_York')).toThrow(error)
+    expect(formatDate(date, { timeZone: 'UTC' })).toBe('0000-01-01 00:00:00')
+    expect(() => formatDate(date, { timeZone: 'America/New_York' })).toThrow(
+      error,
+    )
   })
 })

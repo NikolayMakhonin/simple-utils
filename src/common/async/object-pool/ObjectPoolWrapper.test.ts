@@ -18,14 +18,14 @@ describe('ObjectPoolWrapper', () => {
       },
     })
     const wrapper = new ObjectPoolWrapper(objectPool)
-    expect(wrapper.pool).toBe(objectPool.pool)
+    expect(wrapper.slots).toBe(objectPool.slots)
     expect(wrapper.heldObjects).toBe(objectPool.heldObjects)
     expect(wrapper.tick()).toBeUndefined()
 
     expect(wrapper.allocate(1)).toBe(1)
     expect(wrapper.availableObjects).toBe(objectPool.availableObjects)
     const [free] = wrapper.availableObjects
-    wrapper.pool.hold(1)
+    wrapper.slots.hold(1)
     const [taken] = wrapper.get(1)
     expect(taken).toBe(free)
     expect(wrapper.release([taken])).toBeUndefined()

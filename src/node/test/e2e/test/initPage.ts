@@ -6,16 +6,17 @@ import {
 import { combineAbortSignals } from 'src/common/async/abort/combineAbortSignals'
 import { subscribeHttpErrors } from '../check/subscribeHttpErrors'
 import { subscribeJsErrors } from '../check/subscribeJsErrors'
-import type { UrlWithError } from '../check/types'
+import type { PageError } from '../check/types'
 import { getErrorPrefix } from './getErrorPrefix'
 
-export type RegExpRule = { value: boolean; pattern: RegExp }
+/** Lets the urls that match `pattern` pass, or keeps them out if `value` is false */
+export type UrlFilter = { value: boolean; pattern: RegExp }
 
-/** Tells which errors of a page initPage reports. Without a filter, it reports all of them */
-export type Filters = {
+/** Tells which errors of a page to report. Without a filter, all of them are reported */
+export type PageErrorFilters = {
   js?: null | {
     /** Gives true for an error to report. Its url is that of the page */
-    filter?: null | ((error: UrlWithError) => boolean)
+    filter?: null | ((error: PageError) => boolean)
   }
   /**
    * Failed requests. One is reported only if it passes both filters. If an element such as an image has sent the
@@ -23,15 +24,15 @@ export type Filters = {
    */
   http?: null | {
     /**
-     * A request passes if the last rule whose pattern matches its url has the value true. If no rule matches, the
-     * request does not pass
+     * A request passes if the last filter of the list whose pattern matches its url has the value true. If none
+     * matches, the request does not pass
      */
-    urlFilters?: null | RegExpRule[]
+    urlFilters?: null | UrlFilter[]
     /**
      * Gives true for a request that passes. Its error is the status of the answer, such as 404, or the text of the
      * browser if no answer came
      */
-    errorFilter?: null | ((error: UrlWithError) => boolean)
+    errorFilter?: null | ((error: PageError) => boolean)
   }
 }
 
@@ -40,7 +41,7 @@ export type InitPageArgs = {
   /** The file of the code of the page. The logs name it, so that an IDE can open it */
   pageFilePath?: null | string
   abortSignal?: null | IAbortSignalFast
-  filters?: null | Filters
+  filters?: null | PageErrorFilters
 }
 
 export type InitPageResult = {
@@ -113,15 +114,15 @@ export async function initPage(args: InitPageArgs): Promise<InitPageResult> {
 }
 
 function isHttpErrorReported(
-  error: UrlWithError,
-  filters: Filters['http'],
+  error: PageError,
+  filters: PageErrorFilters['http'],
 ): boolean {
   if (filters?.urlFilters) {
     // The method test would keep the position of its last match in a pattern with the flag g, and search does not
-    const rule = filters.urlFilters.findLast(
+    const urlFilter = filters.urlFilters.findLast(
       o => error.url.href.search(o.pattern) >= 0,
     )
-    if (!rule?.value) {
+    if (!urlFilter?.value) {
       return false
     }
   }

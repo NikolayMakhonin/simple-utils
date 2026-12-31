@@ -1,9 +1,8 @@
 import type {
-  TElement,
-  TFixPattern,
-  TGetAllElementsArgs,
-  TNameValue,
-  TStyle,
+  PageElement,
+  FixPattern,
+  GetAllElementsArgs,
+  PageElementStyle,
 } from './types'
 
 /**
@@ -15,7 +14,7 @@ export function getAllElements({
   filters,
   defaultStyle,
   shouldEqualResult,
-}: TGetAllElementsArgs): TElement {
+}: GetAllElementsArgs): PageElement {
   const excludedElements = new Set(
     filters?.excludeSelectors?.flatMap(o => [...document.querySelectorAll(o)]),
   )
@@ -36,7 +35,7 @@ export function getAllElements({
   function fixValue(
     name: string,
     value: string,
-    patterns: null | undefined | TFixPattern[],
+    patterns: null | undefined | FixPattern[],
   ): string {
     let result = value
     patterns?.forEach(o => {
@@ -52,9 +51,9 @@ export function getAllElements({
 
   function getValues(
     computedStyle: CSSStyleDeclaration,
-    previous: null | undefined | TNameValue,
-  ): TNameValue | null {
-    const values: TNameValue = {}
+    previous: null | undefined | Record<string, string>,
+  ): Record<string, string> | null {
+    const values: Record<string, string> = {}
     styleNames.forEach(name => {
       const value = fixValue(
         name,
@@ -74,8 +73,8 @@ export function getAllElements({
   function getPseudoValues(
     elem: Element,
     name: 'before' | 'after',
-    previous: null | undefined | TElement,
-  ): TNameValue | null {
+    previous: null | undefined | PageElement,
+  ): Record<string, string> | null {
     const computedStyle = getComputedStyle(elem, `::${name}`)
     const { content } = computedStyle
     const previousValues = previous?.style?.[name]
@@ -89,8 +88,8 @@ export function getAllElements({
 
   function getStyle(
     elem: Element,
-    previous: null | undefined | TElement,
-  ): TStyle | null {
+    previous: null | undefined | PageElement,
+  ): PageElementStyle | null {
     const style = {
       _: getValues(
         getComputedStyle(elem),
@@ -104,9 +103,9 @@ export function getAllElements({
 
   function getAttrs(
     elem: Element,
-    previous: null | undefined | TElement,
-  ): TNameValue | null {
-    const attrs: TNameValue = {}
+    previous: null | undefined | PageElement,
+  ): Record<string, string> | null {
+    const attrs: Record<string, string> = {}
     for (const attr of elem.attributes) {
       const name = attr.name.toLowerCase()
       const value = fixValue(name, attr.value, filters?.fixAttrs)
@@ -130,7 +129,7 @@ export function getAllElements({
 
   function getClasses(
     elem: Element,
-    previous: null | undefined | TElement,
+    previous: null | undefined | PageElement,
   ): string[] | null {
     const classes = [...elem.classList].filter(
       o =>
@@ -162,8 +161,8 @@ export function getAllElements({
     elem: Element,
     parentSelector: string,
     hasStyle: boolean,
-    previous: null | undefined | TElement,
-  ): TElement | null {
+    previous: null | undefined | PageElement,
+  ): PageElement | null {
     let tag = elem.tagName.toLowerCase()
     const isStyled = hasStyle && tag !== 'head'
     filters?.fixTags?.forEach(o => {
@@ -187,9 +186,9 @@ export function getAllElements({
     parent: Element,
     selector: string,
     hasStyle: boolean,
-    previous: null | undefined | TElement,
-  ): TElement[] | null {
-    const childs: TElement[] = []
+    previous: null | undefined | PageElement,
+  ): PageElement[] | null {
+    const childs: PageElement[] = []
     for (const elem of parent.children) {
       const previousChild = previous?.childs?.[childs.length]
       if (previous && !previousChild) {

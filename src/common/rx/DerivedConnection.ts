@@ -184,18 +184,28 @@ export class DerivedConnection<S extends Stores, T> {
     this.#unsubscribes.push(unsubscribe)
   }
 
-  /** Calls the function, and again as long as a source has changed meanwhile */
-  #compute(): void {
+  /**
+   * Calls the function, and again as long as a source has changed meanwhile, also if the function or a listener has
+   * thrown. Otherwise the change would be lost, and the listeners would wait for its value. After that, it throws the
+   * errors, together with those of before
+   */
+  #compute(errorsBefore: unknown[] | null = null): void {
+    let errors = errorsBefore
     do {
       this.#hasChanged = false
       this.#isBusy = true
       try {
         this.#findCircularSources()
         this.#callFunc()
-      } finally {
-        this.#isBusy = this.#isEnded
+      } catch (error) {
+        errors ??= []
+        errors.push(error)
       }
+      this.#isBusy = this.#isEnded
     } while (this.#hasToCompute())
+    if (errors) {
+      throwErrors(errors, '[Derived] several computations in a row failed')
+    }
   }
 
   /** Whether a source has changed while the connection was busy, and all of them are up to date now */
@@ -289,16 +299,21 @@ export class DerivedConnection<S extends Stores, T> {
       return emit(value)
     }
     let result: PromiseOrValue<void>
+    let errors: unknown[] | null = null
     this.#isBusy = true
     try {
       // The search before the call of the function can have missed a source that was busy itself
       this.#findCircularSources()
       result = emit(value)
-    } finally {
-      this.#isBusy = this.#isEnded
+    } catch (error) {
+      result = undefined
+      errors = [error]
     }
+    this.#isBusy = this.#isEnded
     if (this.#hasToCompute()) {
-      this.#compute()
+      this.#compute(errors)
+    } else if (errors) {
+      throw errors[0]
     }
     return result
   }

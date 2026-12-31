@@ -19,12 +19,12 @@ import { stopAnimations } from './stopAnimations'
 import type {
   PagesElementsChangesEndOptions,
   PagesElementsChangesTest,
-  TElement,
-  TGetAllElementsArgs,
-  TGetAllElementsFilters,
-  TPagesElements,
-  TPseudoStateConfig,
-  TStyle,
+  PageElement,
+  GetAllElementsArgs,
+  GetAllElementsFilters,
+  PagesElements,
+  PagePseudoState,
+  PageElementStyle,
 } from './types'
 
 export type PagesElementsChangesTestOptions = {
@@ -40,7 +40,7 @@ export type PagesElementsChangesTestOptions = {
    * problem then, because the file holds the changed id, and the pattern of excludeIds may not match it. In this case,
    * and after any other change of the filters, delete the file expectedResultFile, and the next run writes it anew
    */
-  filters?: null | TGetAllElementsFilters
+  filters?: null | GetAllElementsFilters
   /**
    * Changes the values of the snapshots, as the function objectTransform does. The file of the expected result holds
    * the changed values, and the test passes them to transform again when it loads the file. If transform gets such a
@@ -52,7 +52,7 @@ export type PagesElementsChangesTestOptions = {
    * list, a page gets one snapshot as it is. Never list the same pseudo-classes twice, because they name the snapshot
    * in the result
    */
-  pseudoStates?: null | TPseudoStateConfig[]
+  pseudoStates?: null | PagePseudoState[]
 }
 
 /**
@@ -124,15 +124,15 @@ type StateSnapshots = {
   url: string
   stateId: string
   /** One for each of the pseudo-states */
-  elements: TElement[]
+  elements: PageElement[]
 }
 
 /** Puts the snapshots under their keys, and replaces all but the first one of a state by the difference from it */
 function getPages(
   snapshots: StateSnapshots[],
-  pseudoStates: TPseudoStateConfig[],
-): TPagesElements {
-  const pages: TPagesElements = {}
+  pseudoStates: PagePseudoState[],
+): PagesElements {
+  const pages: PagesElements = {}
   for (const { testId, url, stateId, elements } of snapshots) {
     // Both are copies. For a testId such as constructor, pages[testId] is at first a property that every object has,
     // which must not get the snapshots
@@ -152,16 +152,16 @@ function getPages(
   return getNormalizedObject(pages, { sortKeys: true })
 }
 
-function getStateKey(stateId: string, { states }: TPseudoStateConfig): string {
+function getStateKey(stateId: string, { states }: PagePseudoState): string {
   return [stateId, ...states].join(':')
 }
 
 /** Applies the filters of the new snapshots to the expected snapshots of the same state */
 function filterExpectedState(
-  expectedPages: TPagesElements | null,
+  expectedPages: PagesElements | null,
   { testId, url, stateId }: StateSnapshots,
-  pseudoStates: TPseudoStateConfig[],
-  filters: null | undefined | TGetAllElementsFilters,
+  pseudoStates: PagePseudoState[],
+  filters: null | undefined | GetAllElementsFilters,
 ): void {
   const urls = expectedPages?.[testId]
   const states = urls?.[url]
@@ -177,16 +177,16 @@ type Initial = {
    * As its file holds it, but each call of handlePage applies its filters to the states that it has taken. Null if
    * there is no such file yet
    */
-  expectedPages: TPagesElements | null
+  expectedPages: PagesElements | null
   /** The styles of the root element of an empty page */
-  defaultStyle: TStyle | null | undefined
+  defaultStyle: PageElementStyle | null | undefined
 }
 
 async function loadInitial(
   page: Page,
   { expectedResultFile, filters }: PagesElementsChangesTestOptions,
 ): Promise<Initial> {
-  const pages = (await loadJson(expectedResultFile)) as TPagesElements | null
+  const pages = (await loadJson(expectedResultFile)) as PagesElements | null
   await page.goto('about:blank')
   // It sets styles for every element. As a part of the default styles, they do not stand in the snapshots
   await page.evaluate(stopAnimations)
@@ -198,11 +198,11 @@ async function loadInitial(
 }
 
 function applyTransform(
-  pages: TPagesElements,
+  pages: PagesElements,
   transform: null | undefined | ObjectTransform,
-): TPagesElements {
+): PagesElements {
   return transform
-    ? (objectTransform(pages, null, null, transform) as TPagesElements)
+    ? (objectTransform(pages, null, null, transform) as PagesElements)
     : pages
 }
 
@@ -213,11 +213,11 @@ function applyTransform(
 async function takeSnapshots(
   page: Page,
   stateId: string,
-  pseudoStates: TPseudoStateConfig[],
-  args: TGetAllElementsArgs,
-  previous: undefined | TElement[],
-): Promise<TElement[]> {
-  const elements: TElement[] = []
+  pseudoStates: PagePseudoState[],
+  args: GetAllElementsArgs,
+  previous: undefined | PageElement[],
+): Promise<PageElement[]> {
+  const elements: PageElement[] = []
   // Only Chromium has such sessions, so there is one only if a state needs it
   const cdp = pseudoStates.some(o => o.states.length > 0)
     ? await createCDPSession(page)
@@ -261,8 +261,8 @@ const DIFF_LOG_LENGTH = 5000
 
 /** Does the work of the method end: compares the pages, writes the files, and throws if the pages differ */
 async function checkPages(
-  expectedPages: TPagesElements | null,
-  actualPages: TPagesElements,
+  expectedPages: PagesElements | null,
+  actualPages: PagesElements,
   {
     actualResultFile,
     expectedResultFile,

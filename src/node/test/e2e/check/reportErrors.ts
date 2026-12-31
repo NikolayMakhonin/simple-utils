@@ -1,4 +1,4 @@
-type Report = (source: string, ...values: unknown[]) => void
+type Callback = (source: string, ...values: unknown[]) => void
 
 /**
  * Calls the function `callbackName` of the window for each error of the window from now on. It gives the kind of the
@@ -8,13 +8,20 @@ type Report = (source: string, ...values: unknown[]) => void
  */
 // eslint-disable-next-line max-lines-per-function, sonarjs/no-invariant-returns -- The page gets only the text of this function, so everything that it calls has to be declared inside it. And waitForFunction needs the true
 export function reportErrors(callbackName: string): true {
-  const callbacks = window as unknown as Record<string, Report>
-  if (!(callbackName in callbacks)) {
-    // An earlier run in this window has taken the function. Or Playwright has not added it, because the frame is going to
-    // another url. The document that the frame leaves stays unwatched then
+  const globals = window as unknown as Record<string, unknown>
+  const watchedName = `${callbackName}_watched`
+  if (watchedName in globals) {
+    // An earlier run watches this window already
     return true
   }
-  const report = callbacks[callbackName]
+
+  function report(source: string, ...values: unknown[]) {
+    // Playwright has added the callback to the window, and promises only that it works there, so it has to stay there. Up
+    // to version 1.52, it looks itself up in the window at each call. If a frame is going to another url, the document
+    // that it leaves does not get the callback, so nothing reports the errors of this document
+    const callback = globals[callbackName] as undefined | Callback
+    callback?.(source, ...values)
+  }
 
   const consoleOriginal = { ...console }
   for (const method of ['warn', 'error'] as const) {
@@ -142,7 +149,7 @@ export function reportErrors(callbackName: string): true {
     watchTreesIn(tree)
   }
 
-  // Taken out only here, so if something above has thrown, the next run throws too
-  Reflect.deleteProperty(callbacks, callbackName)
+  // Set only here, so if something above has thrown, the next run throws too
+  globals[watchedName] = true
   return true
 }

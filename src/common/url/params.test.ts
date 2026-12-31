@@ -94,75 +94,82 @@ describe('url params', () => {
   })
 
   it('urlGetString, urlGetBoolean, urlGetInt, and urlGetFloat give the value of a name, or null', () => {
-    const url = 'https://example.test/?some-name=x&flag=yes&count=5&rate=0.5'
-    expect(urlGetString('absent', url)).toBeNull()
-    expect(urlGetString('absent', url, { looseNames: true })).toBeNull()
-    expect(urlGetString('SomeName', url)).toBeNull()
+    const urlOrParams =
+      'https://example.test/?some-name=x&flag=yes&count=5&rate=0.5'
+    expect(urlGetString('absent', { urlOrParams })).toBeNull()
+    expect(urlGetString('absent', { urlOrParams, looseNames: true })).toBeNull()
+    expect(urlGetString('SomeName', { urlOrParams })).toBeNull()
     // With looseNames, names are compared ignoring case and every character
     // other than letters, digits, and _, so SomeName finds some-name
-    expect(urlGetString('SomeName', url, { looseNames: true })).toBe('x')
-    expect(urlGetString('Some_Name', url, { looseNames: true })).toBeNull()
+    expect(urlGetString('SomeName', { urlOrParams, looseNames: true })).toBe(
+      'x',
+    )
+    expect(
+      urlGetString('Some_Name', { urlOrParams, looseNames: true }),
+    ).toBeNull()
     // Letters outside ASCII count, so a Cyrillic name finds its own param
     expect(
-      urlGetString('язык', 'https://example.test/?режим=a&язык=ru', {
+      urlGetString('язык', {
+        urlOrParams: 'https://example.test/?режим=a&язык=ru',
         looseNames: true,
       }),
     ).toBe('ru')
     // Without strict, a value that the getter cannot read gives null
-    expect(urlGetBoolean('some-name', url)).toBeNull()
-    expect(urlGetInt('some-name', url)).toBeNull()
-    expect(urlGetFloat('some-name', url)).toBeNull()
+    expect(urlGetBoolean('some-name', { urlOrParams })).toBeNull()
+    expect(urlGetInt('some-name', { urlOrParams })).toBeNull()
+    expect(urlGetFloat('some-name', { urlOrParams })).toBeNull()
     // Strict changes nothing where the value fits and where the name is absent
     for (const strict of [false, true]) {
-      expect(urlGetString('flag', url, { strict })).toBe('yes')
-      expect(urlGetBoolean('flag', url, { strict })).toBe(true)
-      expect(urlGetInt('count', url, { strict })).toBe(5)
-      expect(urlGetFloat('rate', url, { strict })).toBe(0.5)
-      expect(urlGetString('absent', url, { strict })).toBeNull()
-      expect(urlGetBoolean('absent', url, { strict })).toBeNull()
-      expect(urlGetInt('absent', url, { strict })).toBeNull()
-      expect(urlGetFloat('absent', url, { strict })).toBeNull()
+      expect(urlGetString('flag', { urlOrParams, strict })).toBe('yes')
+      expect(urlGetBoolean('flag', { urlOrParams, strict })).toBe(true)
+      expect(urlGetInt('count', { urlOrParams, strict })).toBe(5)
+      expect(urlGetFloat('rate', { urlOrParams, strict })).toBe(0.5)
+      expect(urlGetString('absent', { urlOrParams, strict })).toBeNull()
+      expect(urlGetBoolean('absent', { urlOrParams, strict })).toBeNull()
+      expect(urlGetInt('absent', { urlOrParams, strict })).toBeNull()
+      expect(urlGetFloat('absent', { urlOrParams, strict })).toBeNull()
     }
   })
 
   it('for a name that the URL sets several times, urlGetStrings gives all values, and urlGetString the last one', () => {
-    const url = 'https://example.test/?a=1&b=2&a=3&A=4'
-    expect(urlGetStrings('absent', url)).toBeNull()
-    expect(urlGetStrings('b', url)).toEqual(['2'])
-    expect(urlGetStrings('a', url)).toEqual(['1', '3'])
-    expect(urlGetStrings('a', url, { looseNames: true })).toEqual([
+    const urlOrParams = 'https://example.test/?a=1&b=2&a=3&A=4'
+    expect(urlGetStrings('absent', { urlOrParams })).toBeNull()
+    expect(urlGetStrings('b', { urlOrParams })).toEqual(['2'])
+    expect(urlGetStrings('a', { urlOrParams })).toEqual(['1', '3'])
+    expect(urlGetStrings('a', { urlOrParams, looseNames: true })).toEqual([
       '1',
       '3',
       '4',
     ])
     // A person who adds a param again expects the value typed last to apply
-    expect(urlGetString('a', url)).toBe('3')
-    expect(urlGetString('a', url, { looseNames: true })).toBe('4')
+    expect(urlGetString('a', { urlOrParams })).toBe('3')
+    expect(urlGetString('a', { urlOrParams, looseNames: true })).toBe('4')
   })
 
   it('errors', () => {
-    const url = 'https://example.test/?a=1&a=2&flag=x&count=1.5&rate=x&B=1&b=2'
+    const urlOrParams =
+      'https://example.test/?a=1&a=2&flag=x&count=1.5&rate=x&B=1&b=2'
     function test(func: () => unknown, message: string) {
       expect(func).toThrow(new Error(message))
     }
     test(
-      () => urlGetString('a', url, { strict: true }),
+      () => urlGetString('a', { urlOrParams, strict: true }),
       '[urlGetString] the URL sets the param (a) 2 times',
     )
     test(
-      () => urlGetString('b', url, { looseNames: true, strict: true }),
+      () => urlGetString('b', { urlOrParams, looseNames: true, strict: true }),
       '[urlGetString] the URL sets the param (b) 2 times',
     )
     test(
-      () => urlGetBoolean('flag', url, { strict: true }),
+      () => urlGetBoolean('flag', { urlOrParams, strict: true }),
       '[urlGetBoolean] the param (flag) has the value (x), which is no boolean',
     )
     test(
-      () => urlGetInt('count', url, { strict: true }),
+      () => urlGetInt('count', { urlOrParams, strict: true }),
       '[urlGetInt] the param (count) has the value (1.5), which is no safe integer',
     )
     test(
-      () => urlGetFloat('rate', url, { strict: true }),
+      () => urlGetFloat('rate', { urlOrParams, strict: true }),
       '[urlGetFloat] the param (rate) has the value (x), which is no number',
     )
   })

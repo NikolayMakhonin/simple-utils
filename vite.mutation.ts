@@ -9,6 +9,8 @@ export default defineConfig(env => {
     resolve: { conditions: ['node'] },
     test: {
       exclude: ['**/*.{slow,long,stress,perf,manual}.*', 'src/browser/**'],
+      // A size test catches no mutant, because it builds its file from the disk, where fallow writes none
+      testNamePattern: /^(?!.* size$)/u,
     },
   })
   return {

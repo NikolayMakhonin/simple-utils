@@ -87,6 +87,7 @@ const PAGES: Record<string, string> = {
     <iframe></iframe>
     <iframe></iframe>
     <iframe></iframe>
+    <iframe></iframe>
     <script>
       addEventListener('load', () => {
         ['open', 'write', 'writeln'].forEach((method, i) => {
@@ -101,6 +102,10 @@ const PAGES: Record<string, string> = {
           doc[method === 'writeln' ? 'writeln' : 'write'](...texts)
           doc.close()
         })
+        const { contentDocument } = document.querySelectorAll('iframe')[3]
+        contentDocument.open()
+        contentDocument.close()
+        contentDocument.body.innerHTML = '<img src="/frame?without-write">'
       })
     </script>`,
   // On this page, document.write() takes only a text that a policy has made
@@ -187,6 +192,7 @@ describe('subscribeJsErrors', () => {
           `element error: <img src="/frame?${o}">`,
           `element error: <img src="/frame?tree-${o}">`,
         ])
+        expected.push('element error: <img src="/frame?without-write">')
         await expect
           .poll(() => new Set(errors.map(o => o.split('\n')[0])))
           .toEqual(new Set(expected))
@@ -251,6 +257,44 @@ describe('subscribeJsErrors', () => {
     })
   })
 
+  // Up to version 1.52, the function looks itself up in the window at each call. Version 1.23 writes its name into the code
+  // for WebKit as an identifier
+  it('works with the functions that old versions of Playwright put into a page', async () => {
+    await usePage(chromium, async page => {
+      vi.spyOn(page, 'exposeFunction').mockImplementationOnce(
+        async (name, callback) => {
+          expect(name).toMatch(/^[a-z_]\w*$/iu)
+          await page.exposeFunction(`${name}_present`, callback)
+          await page.addInitScript(o => {
+            const globals = window as unknown as Record<string, () => unknown>
+            globals[o] = (...args) => {
+              if (!(o in globals)) {
+                throw new Error(`The window has no function ${o}`)
+              }
+              return globals[`${o}_present`](...args)
+            }
+          }, name)
+        },
+      )
+      const errors = await subscribe(page)
+      await page.goto(`${SITE}/console`)
+      await expect
+        .poll(() => errors)
+        .toEqual(['console.error: left out', 'console.error: kept'])
+    })
+  })
+
+  it('a page that does not get the function of Playwright works as without the check', async () => {
+    await usePage(chromium, async page => {
+      vi.spyOn(page, 'exposeFunction').mockResolvedValueOnce(undefined)
+      const errors = await subscribe(page)
+      await page.evaluate(() => {
+        console.error('logged')
+      })
+      expect(errors).toEqual([])
+    })
+  })
+
   it('does not mind a frame that the page removes meanwhile, but rejects if it cannot watch the page', async () => {
     await usePage(chromium, async page => {
       await page.goto(`${SITE}/present`)
@@ -263,12 +307,14 @@ describe('subscribeJsErrors', () => {
       expect(frames.map(o => o.isDetached())).toEqual([false, true])
       framesMock.mockRestore()
 
+      // Only reportErrors needs this method. Without MutationObserver, the script that Playwright brings into the page for
+      // the second try would fail too, and hide a reportErrors that does nothing then
       await page.evaluate(() => {
-        Reflect.deleteProperty(window, 'MutationObserver')
+        Reflect.deleteProperty(Element.prototype, 'attachShadow')
       })
       await expect(
         subscribeJsErrors({ page, onError: () => {} }),
-      ).rejects.toThrow('MutationObserver is not defined')
+      ).rejects.toThrow('Cannot create proxy with a non-object')
     })
   })
 

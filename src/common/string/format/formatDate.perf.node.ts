@@ -1,18 +1,14 @@
 import { inspect } from 'util'
 import { describe, it } from 'vitest'
 import { calcPerformance } from 'rdtsc/node'
-import { formatDate } from './formatDate'
+import { formatDate, type FormatDateOptions } from './formatDate'
 
 describe('formatDate perf', () => {
   // The time is measured in steps of a counter. Each measured function makes many calls, so that it lasts many steps
   const CALLS_COUNT = 100
   const DATES_COUNT = 16
 
-  function createRepeatedCall(
-    timeZone: null | string,
-    dateTimeSeparator: null | string,
-    timeSeparator: null | string,
-  ) {
+  function createRepeatedCall(options: null | FormatDateOptions) {
     // The dates lie in different months, days, and hours
     const dates = Array.from(
       { length: DATES_COUNT },
@@ -24,7 +20,7 @@ describe('formatDate perf', () => {
       let sum = 0
       for (let i = 0; i < CALLS_COUNT; i++) {
         const date = dates[i % DATES_COUNT]
-        const text = target(date, timeZone, dateTimeSeparator, timeSeparator)
+        const text = target(date, options)
         // V8 keeps the text as separate parts until code needs its characters. Reading one makes V8 join them, as every
         // use of the text does
         sum += text.charCodeAt(text.length - 1)
@@ -39,10 +35,10 @@ describe('formatDate perf', () => {
       timeGc: 1000,
       funcs: [
         () => {},
-        createRepeatedCall(null, null, null),
-        createRepeatedCall('UTC', null, null),
-        createRepeatedCall('Asia/Tokyo', null, null),
-        createRepeatedCall(null, '_', '-'),
+        createRepeatedCall(null),
+        createRepeatedCall({ timeZone: 'UTC' }),
+        createRepeatedCall({ timeZone: 'Asia/Tokyo' }),
+        createRepeatedCall({ dateTimeSeparator: '_', timeSeparator: '-' }),
       ],
     })
     console.log(
@@ -50,7 +46,7 @@ describe('formatDate perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [148134 +/- 9279, 121821 +/- 7374, 1431826 +/- 5810, 148908 +/- 7098]
+    // cycles.absoluteDiff: [154741 +/- 15978, 129704 +/- 8800, 1472302 +/- 80462, 157675 +/- 14334]
     // gc.allocatedBytes.absoluteDiff: [50936 +/- 0, 51968 +/- 0, 118952 +/- 0, 50936 +/- 0]
   })
 })

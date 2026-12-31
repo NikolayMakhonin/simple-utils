@@ -3,7 +3,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { delay } from 'src/common/async/wait/delay'
 import { poolFs } from 'src/node/fs/poolFs'
-import { type Glob, loadGlobs, loadGlobsFromFile } from './loadGlobs'
+import { type GlobSource, loadGlobs, loadGlobsFromFile } from './loadGlobs'
 
 const DIR_FILES = '-test/-res/loadGlobs'
 
@@ -11,12 +11,12 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function pattern(value: string, exclude: boolean): Glob {
+function pattern(value: string, exclude: boolean): GlobSource {
   return { value, valueType: 'pattern', exclude }
 }
 
 /** A file in DIR_FILES */
-function file(name: string, exclude: boolean): Glob {
+function file(name: string, exclude: boolean): GlobSource {
   return {
     value: `${DIR_FILES}/${name}`,
     valueType: 'file-contains-patterns',

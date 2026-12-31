@@ -9,9 +9,9 @@ import { describe, expect, it } from 'vitest'
 import { useBrowser } from '../e2e/test/useBrowser'
 import { getAllElements } from './getAllElements'
 import type {
-  TElement,
-  TGetAllElementsArgs,
-  TGetAllElementsFilters,
+  PageElement,
+  GetAllElementsArgs,
+  GetAllElementsFilters,
 } from './types'
 
 const RED = 'rgb(255, 0, 0)'
@@ -30,15 +30,15 @@ function usePage(
 async function getBody(
   page: Page,
   html: string,
-  args?: TGetAllElementsArgs,
-): Promise<TElement> {
+  args?: GetAllElementsArgs,
+): Promise<PageElement> {
   await page.setContent(html)
   const root = await page.evaluate(getAllElements, args ?? {})
   return root.childs!.at(-1)!
 }
 
 /** Gives the element with everything inside it, but without the styles, and without the parts that are null */
-function getStructure({ tag, classes, attrs, childs }: TElement): object {
+function getStructure({ tag, classes, attrs, childs }: PageElement): object {
   return {
     tag,
     ...(classes && { classes }),
@@ -124,7 +124,7 @@ describe('getAllElements', () => {
 
   it('applies the filters', async () => {
     await usePage(chromium, async page => {
-      async function getElement(html: string, filters: TGetAllElementsFilters) {
+      async function getElement(html: string, filters: GetAllElementsFilters) {
         const body = await getBody(page, html, { filters })
         return body.childs![0]
       }

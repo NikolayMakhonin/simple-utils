@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { applyExcludeFilters } from './applyExcludeFilters'
-import type { TElementDiff, TGetAllElementsFilters } from './types'
+import type { PageElementDiff, GetAllElementsFilters } from './types'
 
 describe('applyExcludeFilters', () => {
   /** Applies the filters to one of two states with this element. The other state has to stay as it is */
   function test(
-    filters: TGetAllElementsFilters,
-    element: TElementDiff,
-    expected: TElementDiff | undefined,
+    filters: GetAllElementsFilters,
+    element: PageElementDiff,
+    expected: PageElementDiff | undefined,
   ) {
     const states = { state: element, other: element }
     expect(applyExcludeFilters(states, ['state'], filters)).toEqual({
@@ -16,7 +16,7 @@ describe('applyExcludeFilters', () => {
     })
   }
 
-  const element: TElementDiff = {
+  const element: PageElementDiff = {
     tag: 'div',
     selector: 'div#gen-1.gen-2.a',
     classes: ['gen-2', 'a'],
@@ -71,7 +71,7 @@ describe('applyExcludeFilters', () => {
   })
 
   it('a difference that has nothing left is missing', () => {
-    const diff: TElementDiff = {
+    const diff: PageElementDiff = {
       selector: 'html > body > div',
       style: { _: { opacity: '0.5' } },
     }

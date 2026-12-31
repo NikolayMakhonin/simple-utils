@@ -136,7 +136,7 @@ async function testCalls(args: Args): Promise<Set<string>> {
 
   function checkObjectPool(): void {
     const { availableObjects, heldObjects } = objectPool
-    const { heldCount } = objectPool.pool
+    const { heldCount } = objectPool.slots
     const used = items.filter(o => o.isUsed)
     const alive = items.filter(o => !o.isDestroyed)
     check(used.length <= heldCount, 'An object is used without a slot')
@@ -318,7 +318,7 @@ async function testCalls(args: Args): Promise<Set<string>> {
     'An object is left after clear',
   )
   check(
-    objectPool.heldObjects!.size === 0 && objectPool.pool.heldCount === 0,
+    objectPool.heldObjects!.size === 0 && objectPool.slots.heldCount === 0,
     'Something is held after all calls have ended',
   )
   return failures

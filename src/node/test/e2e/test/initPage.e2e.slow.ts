@@ -11,7 +11,7 @@ import { AbortControllerFast } from '@flemist/abort-controller-fast'
 import { delay } from 'src/common/async/wait/delay'
 import { useBrowser } from './useBrowser'
 import { useBrowserContext } from './useBrowserContext'
-import { type Filters, initPage } from './initPage'
+import { type PageErrorFilters, initPage } from './initPage'
 
 // Playwright answers every request to this site, so the test needs no server
 const SITE = 'https://example.test'
@@ -29,7 +29,7 @@ describe('initPage', () => {
     const page404 = `404 ${SITE}/missing/page`
     const data404 = `404 ${SITE}/missing/data`
     const data500 = `500 ${SITE}/broken/data`
-    const cases: [http: Filters['http'], expected: string[]][] = [
+    const cases: [http: PageErrorFilters['http'], expected: string[]][] = [
       [null, [page404, data404, data500]],
       [{ urlFilters: [] }, []],
       [{ urlFilters: [{ value: true, pattern: /data/u }] }, [data404, data500]],

@@ -4,7 +4,8 @@ import { chromium } from 'playwright'
 import { AbortControllerFast } from '@flemist/abort-controller-fast'
 import { useBrowser } from './useBrowser'
 import { useBrowserContext } from './useBrowserContext'
-import { testPage, type TestPageArgs, type TestPageFuncArgs } from './testPage'
+import { testPage, type TestPageArgs } from './testPage'
+import type { TestPageFuncArgs } from './types'
 
 describe('testPage', () => {
   beforeEach(() => {

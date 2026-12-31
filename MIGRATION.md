@@ -21,14 +21,14 @@ JSON.stringify(getNormalizedObject(data, { sortKeys: true }))
 These functions find a parameter of the URL only by its exact name. In version 5 `someName` also found `SOMENAME` and `some-name`, because version 5 compared the names in lower case and without characters such as `-` and `.`. To find such names too, pass `looseNames`:
 
 ```ts
-urlGetString('someName', url, { looseNames: true })
+urlGetString('someName', { urlOrParams: url, looseNames: true })
 ```
 
 If the URL has the parameter several times, such as `?name=1&name=2`, they take its last value. Version 5 took the first one. If you need the first one, take it from `urlGetStrings`, which returns all values as texts:
 
 ```ts
-const text = urlGetStrings('name', url)?.[0]
-const number = urlParamToInt(urlGetStrings('count', url)?.[0])
+const text = urlGetStrings('name', { urlOrParams: url })?.[0]
+const number = urlParamToInt(urlGetStrings('count', { urlOrParams: url })?.[0])
 ```
 
 ### `urlGetInt`, `urlGetFloat`, `urlParamToInt`, `urlParamToFloat`
@@ -231,8 +231,8 @@ The number that you pass to `allocate` of an `ObjectPool` must also be an intege
   })
   ```
 
-- `release` throws if you give back more objects than `objectPool.pool` has held slots. Version 5 took back only as many objects as there were held slots, and dropped the others without an error. This happens if you take objects with `get`, because `get` holds no slots. Take them with `getWait` instead, or call `objectPool.pool.hold(count)` before `get`, and call `get` only if `hold` returns `true`. It is not enough to hold slots of the pool that you have passed to the constructor.
-- `release(objects, start, end)` frees one slot for each object that you give back. If `end` was greater than `objects.length`, version 5 also freed slots for the indexes without an object. If you hold more slots than you have objects, free the other slots with `objectPool.pool.release(count)`.
+- `release` throws if you give back more objects than `objectPool.slots` has held slots. This property had the name `pool` in version 5. Version 5 took back only as many objects as there were held slots, and dropped the others without an error. This happens if you take objects with `get`, because `get` holds no slots. Take them with `getWait` instead, or call `objectPool.slots.hold(count)` before `get`, and call `get` only if `hold` returns `true`. It is not enough to hold slots of the pool that you have passed to the constructor.
+- `release(objects, start, end)` frees one slot for each object that you give back. If `end` was greater than `objects.length`, version 5 also freed slots for the indexes without an object. If you hold more slots than you have objects, free the other slots with `objectPool.slots.release(count)`.
 
 ### `PriorityQueue`, `poolWait`, `poolRunWait`, `ObjectPool`, `ObjectPoolWrapper`, `objectPoolUse`, `walkPaths`, `createTestE2e`, `createTestE2eVariants`
 

@@ -36,7 +36,7 @@ describe('isWebWorker', () => {
   })
 })
 
-// The tests of a web worker are in workerFunction.test.ts
+// The tests of a web worker are in workerFunction.slow.test.ts
 describe('getWorkerFatalErrors', () => {
   afterEach(() => {
     vi.restoreAllMocks()

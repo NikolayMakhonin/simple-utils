@@ -31,9 +31,11 @@ export function randomFloat(
 }
 
 /**
- * Like randomFloat, but gives an integer, each one of the range with the same probability. The ends of the range must
- * be integers. A Random with a seed gives at most 2^32 different numbers. So if the range has more than 2^32 integers,
- * some of them never come
+ * Like randomFloat, but gives an integer, each one of the range with the same probability, as far as the numbers of
+ * `rnd` divide evenly among them. The ends of the range must be integers.
+ * A Random with a seed gives at most 2^32 different numbers. So some integers can come more often than others: by 0.02%
+ * in a range of 10^6 integers, and by a quarter in one of 10^9. If the range has more than 2^32 integers, some of them
+ * never come
  */
 export function randomInt(
   rnd: Random,
@@ -139,25 +141,31 @@ function calcTotalWeight(
   return totalWeight
 }
 
-/**
- * Gives a random item of the list `items`, each one with the same probability. Throws if the list is empty.
- * With `remove`, it takes the item out of the list and puts the last item into its place, so the order of the list
- * changes
- */
+export type RandomItemOptions = {
+  /** Takes the item out of the list and puts the last item into its place, so the order of the list changes */
+  remove?: null | boolean
+}
+
+/** For a list that cannot be changed, such as a text */
+export type RandomItemOptionsReadonly = RandomItemOptions & {
+  remove?: null | false
+}
+
+/** Gives a random item of the list `items`, each one with the same probability. Throws if the list is empty */
 export function randomItem<T>(
   rnd: Random,
   items: ArrayLike<T>,
-  remove?: null | false,
+  options?: null | RandomItemOptionsReadonly,
 ): T
 export function randomItem<T>(
   rnd: Random,
   items: T[],
-  remove?: null | boolean,
+  options?: null | RandomItemOptions,
 ): T
 export function randomItem<T>(
   rnd: Random,
   items: ArrayLike<T>,
-  remove?: null | boolean,
+  options?: null | RandomItemOptions,
 ): T {
   const { length } = items
   if (length === 0) {
@@ -165,7 +173,7 @@ export function randomItem<T>(
   }
   const index = randomInt(rnd, length)
   const item = items[index]
-  if (remove) {
+  if (options?.remove) {
     // By the overloads, `remove` can only be true if `items` is an array
     const arr = items as T[]
     arr[index] = arr[length - 1]
@@ -177,34 +185,40 @@ export function randomItem<T>(
 /**
  * Gives a new list of `count` items. The function randomItem picks each of them from the whole list `items`, so an item
  * can come several times.
- * With `remove`, every pick takes its item out of the list `items`, so an item comes at most once. Then it throws if
- * the list has fewer than `count` items
+ * With the option `remove`, every pick takes its item out of the list `items`, so an item comes at most once. If the list
+ * has fewer than `count` items, it throws then, and the list stays as it is
  */
 export function randomItems<T>(
   rnd: Random,
   items: ArrayLike<T>,
   count: number,
-  remove?: null | false,
+  options?: null | RandomItemOptionsReadonly,
 ): T[]
 export function randomItems<T>(
   rnd: Random,
   items: T[],
   count: number,
-  remove?: null | boolean,
+  options?: null | RandomItemOptions,
 ): T[]
 export function randomItems<T>(
   rnd: Random,
   items: ArrayLike<T>,
   count: number,
-  remove?: null | boolean,
+  options?: null | RandomItemOptions,
 ): T[] {
   if (!(Number.isInteger(count) && count >= 0)) {
     throw new Error(`[randomItems] count (${count}) should be an integer >= 0`)
   }
+  // Without this check, the loop would first take every item out of the list, and then throw
+  if (options?.remove && count > items.length) {
+    throw new Error(
+      `[randomItems] count (${count}) should be <= items.length (${items.length}) with the option remove`,
+    )
+  }
   const result: T[] = []
   for (let i = 0; i < count; i++) {
     // By the overloads, `remove` can only be true if `items` is an array
-    result.push(randomItem(rnd, items as T[], remove))
+    result.push(randomItem(rnd, items as T[], options))
   }
   return result
 }

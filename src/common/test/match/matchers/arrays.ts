@@ -44,12 +44,10 @@ export function matchArrayItem<T>(
 }
 
 /**
- * Matches an array by the number of its items, for example `matchArrayLength(3)` or `matchArrayLength({ max: 5 })`.
- * Without args, it matches every array that is not empty
+ * Matches an array by the number of its items, for example `matchArrayLength(3)`, or `matchArrayLength({ min: 1 })` for
+ * an array that is not empty
  */
-export function matchArrayLength(
-  args?: null | MatchIntArgs | Expected<number>,
-) {
+export function matchArrayLength(args: MatchIntArgs | Expected<number>) {
   return matchArrayWith(
     matchPart<unknown[], number>(
       'array length',

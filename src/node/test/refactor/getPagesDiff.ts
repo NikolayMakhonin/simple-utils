@@ -1,6 +1,6 @@
 import { setOwnProperty } from 'src/common/object/setOwnProperty'
 import { DIFF_NEW, DIFF_OLD, getObjectsDiff } from './getObjectsDiff'
-import type { TElementDiff, TPagesElements } from './types'
+import type { PageElementDiff, PagesElements } from './types'
 
 /**
  * Compares two results of createPagesElementsChangesTest. Gives null if they are equal, and otherwise a report for a
@@ -10,8 +10,8 @@ import type { TElementDiff, TPagesElements } from './types'
  * With checkExistUrlsOnly, it compares only the pages that both results have
  */
 export function getPagesDiff(
-  pagesOld: TPagesElements,
-  pagesNew: TPagesElements,
+  pagesOld: PagesElements,
+  pagesNew: PagesElements,
   checkExistUrlsOnly?: null | boolean,
 ): Record<string, unknown> | null {
   return getMapsDiff(pagesOld, pagesNew, (urlsOld, urlsNew) =>
@@ -45,8 +45,8 @@ function getMapsDiff<Value>(
 }
 
 function getElementDiff(
-  elementOld: null | undefined | TElementDiff,
-  elementNew: null | undefined | TElementDiff,
+  elementOld: null | undefined | PageElementDiff,
+  elementNew: null | undefined | PageElementDiff,
 ): unknown {
   const {
     selector: selectorOld,
@@ -82,8 +82,8 @@ function getElementDiff(
 }
 
 function getChildsDiff(
-  childsOld: null | undefined | TElementDiff[],
-  childsNew: null | undefined | TElementDiff[],
+  childsOld: null | undefined | PageElementDiff[],
+  childsNew: null | undefined | PageElementDiff[],
 ): unknown[] {
   const length = Math.max(childsOld?.length ?? 0, childsNew?.length ?? 0)
   return Array.from({ length }, (_, i) =>
