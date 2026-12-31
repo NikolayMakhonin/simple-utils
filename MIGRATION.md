@@ -359,6 +359,15 @@ If a listener throws an error, `emit` throws this error, as in version 5. But no
 
 The first line of the result shows the place in your code that called `getStackTrace`. In Node.js and in Chrome and other Chromium browsers, version 5 returned one more line before it, with `getStackTrace` itself. If your code removes this line, stop removing it.
 
+### `fixStackTrace`
+
+`fixStackTrace(func)` returns a function that calls `func`. If `func` throws a value that is not an `Error`, for example a text, the returned function now throws the same value. In version 5 it threw a new `Error`, with the text of the value as its message. So if your code catches this error and reads `error.message`, or checks `error instanceof Error`, let `func` throw an `Error`.
+
+If `func` returns a promise, the returned function now gives you another promise with the same result. In version 5 it gave you the promise of `func` itself. This matters in two cases:
+
+- Your code compares the promise with another one, or uses it as a key, for example of a `Map`. Take the promise that the returned function gives you in all these places.
+- Your code handles an error only at the promise of `func`, and ignores the other one. If the promise of `func` rejects, the other one rejects too. This is then reported as an unhandled rejection, which ends a Node.js process by default. Handle the error of the other promise too.
+
 ### `createWorkerConnectPool`, `createWorkerFunctionClient`, `createWorkerFunctionServer`
 
 Each worker of a pool now runs only one call at a time. If all `maxCount` workers are in use, the next call waits until one of the running calls ends. In version 5 a worker could run several calls at the same time. This matters in two cases:

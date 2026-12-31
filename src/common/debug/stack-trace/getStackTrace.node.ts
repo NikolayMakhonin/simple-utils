@@ -5,6 +5,6 @@ describe('getStackTrace', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./getStackTrace.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(187)
+    ).toBeLessThanOrEqual(140)
   })
 })

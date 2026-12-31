@@ -27,8 +27,8 @@ describe('getStackTrace perf', () => {
       )
       // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95%
       // interval:
-      // cycles.absoluteDiff: [35423 +/- 7794]
-      // gc.allocatedBytes.absoluteDiff: [6048 +/- 0]
+      // cycles.absoluteDiff: [31442 +/- 582]
+      // gc.allocatedBytes.absoluteDiff: [6080 +/- 0]
     } finally {
       Error.prepareStackTrace = prepareStackTrace
     }

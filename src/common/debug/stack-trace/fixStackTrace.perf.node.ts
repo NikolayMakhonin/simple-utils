@@ -1,13 +1,21 @@
 import { inspect } from 'util'
 import { describe, it } from 'vitest'
 import { calcPerformance } from 'rdtsc/node'
+import { EMPTY_FUNC } from 'src/common/constants'
 import { fixStackTrace } from './fixStackTrace'
 
 describe('fixStackTrace perf', () => {
-  it('a call that returns, one that throws an error, and one that throws another value', () => {
+  it('a call that returns a value or a promise, and one that throws a new error, an error from elsewhere, or another value', () => {
     const returning = fixStackTrace((value: number) => value + 1)
+    // The promise never settles. The microtasks of settled ones would pile up until the end of the measurement
+    const returningPromise = fixStackTrace(() => new Promise(EMPTY_FUNC))
     const throwingError = fixStackTrace(() => {
       throw new Error('reason')
+    })
+    const throwingErrorOfElsewhere = fixStackTrace(() => {
+      const error = new Error('reason')
+      error.stack = 'Error: reason\n    at elsewhere (file.js:1:1)'
+      throw error
     })
     const throwingValue = fixStackTrace(() => {
       throw 'reason'
@@ -29,8 +37,18 @@ describe('fixStackTrace perf', () => {
             output = returning(1)
           },
           () => {
+            output = returningPromise()
+          },
+          () => {
             try {
               throwingError()
+            } catch (error) {
+              output = error
+            }
+          },
+          () => {
+            try {
+              throwingErrorOfElsewhere()
             } catch (error) {
               output = error
             }
@@ -50,8 +68,8 @@ describe('fixStackTrace perf', () => {
       )
       // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95%
       // interval:
-      // cycles.absoluteDiff: [32276 +/- 206, 67157 +/- 521, 68497 +/- 493]
-      // gc.allocatedBytes.absoluteDiff: [6312 +/- 0, 11264 +/- 0, 11216 +/- 0]
+      // cycles.absoluteDiff: [9571 +/- 124, 9871 +/- 12, 69970 +/- 413, 49392 +/- 1049, 11885 +/- 86]
+      // gc.allocatedBytes.absoluteDiff: [704 +/- 0, 1112 +/- 0, 13264 +/- 0, 7592 +/- 0, 744 +/- 0]
     } finally {
       Error.prepareStackTrace = prepareStackTrace
     }
