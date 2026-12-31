@@ -225,9 +225,17 @@ describe('deepEqual', () => {
     class NamedMap extends Map<string, number> {
       name = 'a'
     }
+    class NamedBytes extends Uint8Array {
+      name = 'a'
+    }
+    class NamedBuffer extends ArrayBuffer {
+      name = 'a'
+    }
     const creates: (() => unknown)[] = [
       () => new Item(),
       () => new NamedMap(),
+      () => new NamedBytes(1),
+      () => new NamedBuffer(1),
       () => new Error('a'),
       () => new WeakMap(),
       () => Promise.resolve(),

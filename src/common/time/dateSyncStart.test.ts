@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { delay } from 'src/common/async/wait/delay'
+import { LogLevel } from 'src/common/debug'
 import {
+  DateSyncRangeWidthError,
   dateSyncStart,
   type DateSyncStartOptions,
   type DateSyncStored,
@@ -57,8 +59,8 @@ describe('dateSyncStart', () => {
     await vi.advanceTimersByTimeAsync(time)
   }
 
-  // Real time passes while no measurement starts.
-  // Unlike in wait(), the timers run without a yield to promises after each of them.
+  // Real time passes as in wait(), but the timers run without a yield to promises after each of them.
+  // So a measurement that starts in this time ends only during the next wait().
   // An hour of the once-a-second check would take thousands of yields
   function waitSynchronously(time: number) {
     date += time
@@ -161,6 +163,7 @@ describe('dateSyncStart', () => {
       syncSlow.clockDateReal.value() - syncSlow.clockDateReal.dateMinimum!,
     ).toBe(2900)
     // The option onMeasure gets the error of a range that is too wide, after this range has corrected the clock
+    expect(syncSlow.measureErrorList[0]).toBeInstanceOf(DateSyncRangeWidthError)
     expect(String(syncSlow.measureErrorList[0])).toContain(
       'range of internet time (3000 ms) is wider than rangeWidthMaximum (2500 ms)',
     )
@@ -303,11 +306,24 @@ describe('dateSyncStart', () => {
     expect(getCounts()).toEqual({ measured: 3, saved: 4 })
   })
 
-  it('a range exactly as wide as rangeWidthMaximum is a success', async () => {
-    const sync = start({ rangeWidthMaximum: 1000 })
-    await wait(0)
-    expect(sync.measureErrorList).toEqual([null])
-    sync.stop()
+  it('a range not wider than rangeWidthMaximum is a success', async () => {
+    // Each range here is exactly 1000 wide
+    for (const rangeWidthMaximum of [1000, Infinity]) {
+      const sync = start({ rangeWidthMaximum })
+      await wait(0)
+      expect(sync.measureErrorList).toEqual([null])
+      sync.stop()
+    }
+  })
+
+  it('a rangeWidthMaximum that no range can reach throws at the start', () => {
+    for (const rangeWidthMaximum of [999, 0, -Infinity, NaN]) {
+      expect(() => start({ rangeWidthMaximum })).toThrow(
+        `[dateSyncStart] rangeWidthMaximum (${rangeWidthMaximum}) should be >= 1000`,
+      )
+    }
+    expect(fetchCount).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('works in the same way without onMeasure', async () => {
@@ -320,11 +336,12 @@ describe('dateSyncStart', () => {
     expect(sync.loggedErrors).toEqual([])
     sync.stop()
 
-    const syncWide = start({ onMeasure: null, rangeWidthMaximum: 999 })
+    requestTime = 2000
+    const syncWide = start({ onMeasure: null })
     await wait(0)
     syncWide.stop()
     expect(syncWide.loggedErrors.map(String)).toEqual([
-      'Error: [dateSyncStart] range of internet time (1000 ms) is wider than rangeWidthMaximum (999 ms)',
+      'DateSyncRangeWidthError: [dateSyncStart] range of internet time (3000 ms) is wider than rangeWidthMaximum (2500 ms)',
     ])
 
     isOffline = true
@@ -336,27 +353,112 @@ describe('dateSyncStart', () => {
     ])
   })
 
-  it('an error of save or of onMeasure is logged, and the next measurement follows after a second', async () => {
+  it('whatever save and onMeasure do, the measurements go on in the same way, and each error of the two is logged', async () => {
     const error = new Error('the failure of the option')
-    function throwError(): void {
+    function succeed(): undefined {}
+    function throwError(): never {
       throw error
     }
+    function reject() {
+      return Promise.reject(error)
+    }
+    function neverEnd() {
+      return new Promise<void>(() => {})
+    }
+    const ends = [succeed, neverEnd, throwError, reject]
+    type End = (typeof ends)[number]
 
-    const syncSave = start({ save: throwError })
-    await wait(0)
-    expect(syncSave.loggedErrors).toEqual([error])
-    // It is no failed measurement, so onMeasure does not get it
-    expect(syncSave.measureErrorList).toEqual([])
-    await wait(1000)
-    expect(fetchCount).toBe(2)
-    syncSave.stop()
+    /** Gives what a sync does in its first minute, at whose end the timer saves the state too */
+    async function getEffects(endSave: End, endMeasure: End) {
+      fetchCount = 0
+      const calls: string[] = []
+      const { loggedErrors, stop } = start({
+        save: () => {
+          calls.push('save')
+          return endSave()
+        },
+        onMeasure: measureError => {
+          calls.push(`onMeasure with ${String(measureError)}`)
+          return endMeasure()
+        },
+      })
+      await wait(0)
+      // A failed measurement repeats within this second
+      await wait(1000)
+      waitSynchronously(59_000)
+      await wait(0)
+      stop()
+      return {
+        calls,
+        fetchCount,
+        optionErrors: loggedErrors.filter(o => o === error).length,
+        measureErrors: loggedErrors.filter(o => o !== error).map(String),
+      }
+    }
 
-    const syncMeasure = start({ onMeasure: throwError })
+    for (const outcome of ['fails', 'is too wide', 'is precise']) {
+      isOffline = outcome === 'fails'
+      requestTime = outcome === 'is too wide' ? 2000 : 0
+      const expected = await getEffects(succeed, succeed)
+      for (const endSave of ends) {
+        for (const endMeasure of ends) {
+          const optionErrors = expected.calls.filter(o => {
+            const end = o === 'save' ? endSave : endMeasure
+            return end === throwError || end === reject
+          }).length
+          expect(await getEffects(endSave, endMeasure)).toEqual({
+            ...expected,
+            optionErrors,
+          })
+        }
+      }
+    }
+  })
+
+  it('a range that is too wide goes to console.log, unless logFuncError gives another level', async () => {
+    const methods = ['error', 'warn', 'log'] as const
+    const spies = methods.map(o =>
+      vi.spyOn(console, o).mockImplementation(() => {}),
+    )
+    /** Gives the methods of the console that got an error of the first measurement */
+    async function getMethods(
+      logFuncError: DateSyncStartOptions['logFuncError'],
+    ) {
+      spies.forEach(o => o.mockClear())
+      const sync = start({ logFuncError })
+      await wait(0)
+      sync.stop()
+      return methods.filter((_, i) => spies[i].mock.calls.length > 0)
+    }
+
+    requestTime = 2000
+    expect(await getMethods(null)).toEqual(['log'])
+    expect(await getMethods(() => null)).toEqual(['log'])
+    expect(await getMethods(() => LogLevel.error)).toEqual(['error'])
+    expect(await getMethods(() => false)).toEqual([])
+    // A request that fails is an error by default
+    isOffline = true
+    expect(await getMethods(null)).toEqual(['error'])
+    expect(await getMethods(() => null)).toEqual(['error'])
+  })
+
+  it('without logFuncError, console.error gets an error of save or of onMeasure', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const error = new Error('the failure of the option')
+    function throwError(): never {
+      throw error
+    }
+    const sync = start({
+      logFuncError: null,
+      save: throwError,
+      onMeasure: throwError,
+    })
     await wait(0)
-    expect(syncMeasure.loggedErrors).toEqual([error])
-    await wait(1000)
-    expect(fetchCount).toBe(4)
-    syncMeasure.stop()
+    sync.stop()
+    expect(consoleError.mock.calls).toEqual([
+      ['[dateSyncStart] the option save failed', error],
+      ['[dateSyncStart] the option onMeasure failed', error],
+    ])
   })
 
   it('a stop during a measurement ends it, without a call of save or of onMeasure', async () => {

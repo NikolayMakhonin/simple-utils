@@ -102,8 +102,8 @@ describe('Derived perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [32119 +/- 1702, 185138 +/- 18752, 99941 +/- 787, 492604 +/- 12812, 40474 +/- 1906,
-    // 141498 +/- 17638]
-    // gc.allocatedBytes.absoluteDiff: [5600 +/- 0, 28000 +/- 0, 17600 +/- 0, 52800 +/- 0, 19200 +/- 0, 138400 +/- 0]
+    // cycles.absoluteDiff: [33936 +/- 1244, 192600 +/- 13438, 103201 +/- 9949, 490980 +/- 19731, 44124 +/- 4599,
+    // 146451 +/- 6307]
+    // gc.allocatedBytes.absoluteDiff: [5600 +/- 0, 28000 +/- 0, 17600 +/- 0, 52800 +/- 0, 19200 +/- 0, 139200 +/- 0]
   })
 })

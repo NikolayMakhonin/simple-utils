@@ -49,11 +49,11 @@ export interface ISubject<From = void, To = From>
  * - `throw`: The inner call throws an error
  * - `false`: An inner emit or invalidation is ignored. A listener that subscribes while startStopNotifier runs is added
  *   as usual
- * - `emitLast`: Like `false`, but the value of an inner emit becomes the last value, although no listener gets it. A
- *   listener that subscribes while startStopNotifier runs gets the last value at once, and undefined if there is none.
- *   So a cycle can start, and each change goes round once. But if several subjects of the cycle pass it on later, as
- *   asynchronous code does, it goes round without an end. A cycle that has started does not stop by itself, because its
- *   subjects are listeners of each other
+ * - `emitLast`: Like `false`, but the value of an inner emit becomes the last value until the next emit, although no
+ *   listener gets it. A listener that subscribes while startStopNotifier runs gets the last value at once, and
+ *   undefined if there is none. So a cycle can start, and each change goes round once. But if several subjects of the
+ *   cycle pass it on later, as asynchronous code does, it goes round without an end. A cycle that has started does not
+ *   stop by itself, because its subjects are listeners of each other
  */
 export type ActionOnCircular = 'emitLast' | 'throw' | false
 

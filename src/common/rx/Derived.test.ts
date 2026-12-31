@@ -166,6 +166,20 @@ describe('Derived', () => {
       expect(test(true)).toEqual([])
       expect(test(false)).toEqual([1])
     })
+
+    it('with dontEmitLastEvent, a new listener gets last only until a value is computed', () => {
+      const source = new Subject<number>({ emitLastEvent: true })
+      const derived = new Derived([source], ([value]) => value, {
+        dontEmitLastEvent: true,
+        hasLast: true,
+        last: 0,
+      })
+      const { events } = subscribe(derived)
+      expect(subscribe(derived).events).toEqual([0, 'invalidate'])
+      void source.emit(1)
+      expect(events.at(-1)).toBe(1)
+      expect(subscribe(derived).events).toEqual([])
+    })
   })
 
   it('the last listener can leave when it learns that its value is out of date', () => {

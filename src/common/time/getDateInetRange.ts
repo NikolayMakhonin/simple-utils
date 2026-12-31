@@ -4,7 +4,11 @@ import { clockReal } from './clock'
 import type { NumberRange } from 'src/common/types'
 
 // A second, because a server writes only whole seconds into the Date header and leaves out the rest
-const DATE_HEADER_LAG_MAXIMUM = 1000
+/**
+ * The Date header of a response can be behind real time by up to this many milliseconds, already when the server writes
+ * it. So no range of getDateInetRange is narrower
+ */
+export const DATE_HEADER_LAG_MAXIMUM = 1000
 
 export type GetDateInetRangeOptions = GetDateInetOptions & {
   /**

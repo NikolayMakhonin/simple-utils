@@ -5,6 +5,6 @@ describe('dateSyncStart', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./dateSyncStart.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(1769)
+    ).toBeLessThanOrEqual(2330)
   })
 })

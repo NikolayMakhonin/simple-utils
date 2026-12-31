@@ -188,10 +188,8 @@ class SubjectModel implements SubjectLike {
   emit(event: number): void {
     this.#invalidateListeners()
     this.#isInvalid = false
-    if (this.#options.emitLastEvent) {
-      this.last = event
-      this.hasLast = true
-    }
+    this.hasLast = !!this.#options.emitLastEvent
+    this.last = this.hasLast ? event : undefined
     for (const { listener } of this.#listeners) {
       void listener(event)
     }

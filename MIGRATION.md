@@ -203,6 +203,7 @@ These functions throw if you pass them a number that is not allowed. `NaN` is ne
 - `truncateString`: `maxLength` - 0 or greater. Version 5 took a negative number as 0.
 - `formatAny`: `maxDepth`, `maxItems`, `maxStringLength` - 0 or greater. Version 5 took a negative number as 0.
 - `delay`, `withTimeout`, `timeoutAbortController`, `workerRequest`, `getDateInetRange`, `dateSyncStart`, the delays of tasks, and `setTimeout` of all clocks, such as `clockReal.time`: the time - at most 2147483647 ms, about 24.8 days. Browsers and Node.js have no timer for a longer time. In version 5 such a timer ended at once.
+- `dateSyncStart`: `rangeWidthMaximum` - 1000 ms or greater. No measurement can reach a smaller number, so version 5 repeated the measurement every 10 seconds then, without an end.
 - `TimeLimitPool`: `time` - from 0 to 2147483647 ms.
 - `waitPageStable`: `stableTime` - less than `timeout`.
 - `ClockMock`, `ClockTimeMock`, `ClockDateMock`, `waitClockTimeMock`: all times and dates - finite numbers. If you want to run all timers of a mock `clock`, call `await waitClockTimeMock(clock.time)`.
@@ -305,6 +306,22 @@ If your function in a task, for example in `createTaskRepeated`, fails with a `T
 logFuncError: error => (error instanceof TimeoutError ? false : null)
 ```
 
+### `dateSyncStart`
+
+If your `save` or `onMeasure` throws an error, the next measurement comes when it would have come without the error. After a successful measurement, this is an hour later. In version 5 it was a second later. So if your `onMeasure` throws on purpose, to measure again soon, start the sync anew instead, which measures at once:
+
+```ts
+let stop = dateSyncStart(options)
+
+// Call this in onMeasure in place of the throw
+function measureAgain() {
+  setTimeout(() => {
+    stop()
+    stop = dateSyncStart(options)
+  }, 1000)
+}
+```
+
 ### `withAbortSignal`, `delay`
 
 These changes concern calls with a signal that is already aborted at the time of the call.
@@ -340,6 +357,7 @@ So a test in which several timers are due at the same time can now take another 
 - `subscribe` can call your listener with the last value before it returns. If the listener throws an error then, `subscribe` throws this error, as in version 5. But now the listener is not subscribed after that. In version 5 it got the later values all the same. If your code catches the error of `subscribe` and needs the later values, catch the error inside the listener instead.
 - A new value goes to the listeners one after another. If one of them changes something, so that this value is out of date, the listeners after it that you have subscribed with `invalidate`, the second argument, no longer get this value. They get only the next one. In version 5 they got both. For example, `total` is a `Derived` of a count and a price. It gives 100, and its first listener then lowers the price. The second listener, subscribed with `invalidate`, gets only the new total, 80. If a listener needs every value, subscribe it without `invalidate`.
 - If you pass `hasLast: true`, the value `last` comes back after all listeners have left. The next listener then gets `last` at once, like the very first one. This concerns each `Derived` without `dontAutoClear: true`, and each `Subject` with `autoClear: true`. In version 5 `last` did not come back. For example, if nobody else listens to `derived`, each call of `waitObservable(derived)` now resolves with `last`. In version 5 only the first call did. If you need a computed value and `last` is `null`, call `waitObservable(derived, value => value !== null)`.
+- If you pass `hasLast: true` to a `Subject` without `emitLastEvent`, or to a `Derived` with `dontEmitLastEvent: true`, a new listener gets `last` at once only as long as no value has come. After the first value, it gets nothing at once, only the values that come later. In version 5 it always got `last` at once, also after newer values. If a new listener needs the newest value, pass `emitLastEvent: true` to the `Subject`, or leave `dontEmitLastEvent` out. If each new listener needs `last`, call the listener with it yourself before you subscribe it.
 
 ### `Derived`
 

@@ -2,9 +2,11 @@ import { isPlainObject } from './isPlainObject'
 
 /**
  * Whether two values hold the same data. Arrays and plain objects are compared by everything inside them, and so are
- * objects of the same built-in class that holds data: Date, RegExp, Map, Set, Number, String, Boolean, ArrayBuffer, and
- * its views, such as Uint8Array. The order of the keys, and that of the entries of a Map or a Set, does not matter.
- * Any other value equals only itself, by Object.is. So NaN equals NaN, and 0 does not equal -0.
+ * objects of the same built-in class that holds data: Date, RegExp, Map, Set, Number, String, Boolean, ArrayBuffer, its
+ * views, such as Uint8Array, and the Buffer of Node.js. The order of the keys, and that of the entries of a Map or a Set,
+ * does not matter.
+ * Any other value equals only itself, by Object.is, also an object of a class derived from one of these. So NaN equals
+ * NaN, and 0 does not equal -0.
  * Unlike in deepEqualJsonLike, null, undefined, and an absent property differ, and no value is an error. But for two
  * objects that refer to themselves, it throws the error of the engine for a full stack
  */
@@ -90,15 +92,15 @@ function deepEqualInstances(a: object, b: object): boolean {
     case String.prototype:
     case Boolean.prototype:
       return Object.is(a.valueOf(), b.valueOf())
-    case RegExp.prototype: {
-      const { source, flags } = a as RegExp
-      return source === (b as RegExp).source && flags === (b as RegExp).flags
-    }
+    case RegExp.prototype:
+      return (a as RegExp).toString() === (b as RegExp).toString()
     case Map.prototype:
     case Set.prototype:
       return deepEqualMaps(a as MapOrSet, b as MapOrSet)
     default:
-      return deepEqualBytes(a, b)
+      return (
+        hasOnlyBytes(classPrototype) && deepEqualItems(getBytes(a), getBytes(b))
+      )
   }
 }
 
@@ -150,18 +152,21 @@ function deepEqualInAnyOrder(a: unknown[], b: unknown[]): boolean {
   return true
 }
 
-function deepEqualBytes(a: object, b: object): boolean {
-  const bytesA = getBytes(a)
-  const bytesB = getBytes(b)
-  return bytesA != null && bytesB != null && deepEqualItems(bytesA, bytesB)
+/** Whether the class with this prototype is ArrayBuffer, one of its views, or the class Buffer of Node.js */
+function hasOnlyBytes(classPrototype: unknown): boolean {
+  const global: { Buffer?: { prototype: unknown } } = globalThis
+  return (
+    classPrototype === ArrayBuffer.prototype ||
+    classPrototype === DataView.prototype ||
+    // The classes of the typed arrays, such as Uint8Array, all derive from the same one
+    Object.getPrototypeOf(classPrototype) ===
+      Object.getPrototypeOf(Uint8Array.prototype) ||
+    classPrototype === global.Buffer?.prototype
+  )
 }
 
-/** Gives the bytes of an ArrayBuffer or of one of its views, and null for any other object */
-function getBytes(value: object): Uint8Array | null {
-  if (value instanceof ArrayBuffer) {
-    return new Uint8Array(value)
-  }
+function getBytes(value: object): Uint8Array {
   return ArrayBuffer.isView(value)
     ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-    : null
+    : new Uint8Array(value as ArrayBuffer)
 }

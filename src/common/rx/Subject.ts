@@ -19,7 +19,7 @@ export type SubjectOptions<T> = {
   startStopNotifier?: null | StartStopNotifier<T>
   /** Gives the event `last` to the listeners, although nobody has emitted it */
   hasLast?: null | boolean
-  /** The last event at the beginning. With emitLastEvent, each later event replaces it */
+  /** The last event until the first emit. After that, the subject has a last event only with emitLastEvent */
   last?: T
   /** The default is `throw` */
   actionOnCircular?: null | ActionOnCircular
@@ -266,10 +266,10 @@ export class Subject<From = void> implements ISubject<From> {
       // because that observable can have emitted since
       this.#invalidateListeners()
       this.#invalidated = false
-      if (this.#emitLast) {
-        this.#last = event
-        this.#hasLast = true
-      }
+      // Without emitLastEvent, the subject can still hold a value of its options or of an inner emit. After this event,
+      // that is not the last value any more
+      this.#hasLast = this.#emitLast
+      this.#last = this.#emitLast ? event : undefined
       promises = this.#callListeners(event)
     } finally {
       // Before the promises of the listeners settle, so that they do not hold up the next emission

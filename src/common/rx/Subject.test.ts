@@ -189,6 +189,21 @@ describe('Subject', () => {
     expect(test(false)).toEqual(['first 2', 'second 2'])
   })
 
+  it('without emitLastEvent, each new listener gets last until the next emit, and nothing after it', () => {
+    for (const autoClear of [false, true]) {
+      const subject = new Subject<number>({ hasLast: true, last: 0, autoClear })
+      const unsubscribe = subject.subscribe(() => {})
+      expect(get(subject)).toBe(0)
+      void subject.emit(1)
+      expect(get(subject)).toBeUndefined()
+      expect(subject.hasLast).toBe(false)
+      expect(subject.last).toBeUndefined()
+      unsubscribe()
+      expect(subject.hasLast).toBe(autoClear)
+      expect(get(subject)).toBe(autoClear ? 0 : undefined)
+    }
+  })
+
   it('with autoClear, a second call of unsubscribe does not clear what was emitted after the first one', () => {
     const subject = new Subject<number>({
       emitLastEvent: true,
@@ -633,6 +648,19 @@ describe('Subject', () => {
         hasLast: true,
         last: 2,
       })
+    })
+
+    it('without emitLastEvent, the value of an inner emit is the last value only until the next emit', () => {
+      const subject = new Subject<number>({ actionOnCircular: 'emitLast' })
+      subject.subscribe(value => {
+        if (value === 1) {
+          void subject.emit(2)
+        }
+      })
+      void subject.emit(1)
+      expect(get(subject)).toBe(2)
+      void subject.emit(3)
+      expect(get(subject)).toBeUndefined()
     })
 
     it('two subjects that subscribe to each other', () => {

@@ -7,6 +7,6 @@ describe('getDateInetRange', () => {
       await calcMinifiedSize([
         new URL('./getDateInetRange.ts', import.meta.url),
       ]),
-    ).toBeLessThanOrEqual(468)
+    ).toBeLessThanOrEqual(497)
   })
 })
