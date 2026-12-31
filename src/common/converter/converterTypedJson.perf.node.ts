@@ -55,5 +55,9 @@ describe('converterTypedJson perf', () => {
       '[test][converterTypedJson] measured to and from with settings, with values that JSON cannot hold, and with bytes' +
         `\nresult:\n${inspect(result, { depth: null })}\noutput: ${typeof output}\n`,
     )
+    // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
+    // cycles.absoluteDiff: [137312 +/- 19186, 118666 +/- 20237, 1165508 +/- 229802, 551582 +/- 117252,
+    // 1154307 +/- 41453, 855959 +/- 132847]
+    // gc.allocatedBytes.absoluteDiff: [60800 +/- 0, 37600 +/- 0, 93600 +/- 0, 93600 +/- 0, 654224 +/- 0, 202400 +/- 0]
   })
 })

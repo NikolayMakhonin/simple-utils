@@ -85,11 +85,9 @@ describe('WeakOrMapFull perf', () => {
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [9954 +/- 838, 4284 +/- 471, 10125 +/- 1252, 7632 +/- 777, 83705 +/- 5345, 91955 +/- 5794,
-    // 12231 +/- 1341, 116951 +/- 5226, 33174 +/- 2662]
-    // gc.allocatedBytes.absoluteDiff: [0 +/- 0, 0 +/- 0, 0 +/- 0, 0 +/- 0, 8400 +/- 0, 11600 +/- 0, 0 +/- 0,
+    // cycles.absoluteDiff: [9882 +/- 877, 4401 +/- 419, 10242 +/- 1514, 7839 +/- 854, 87136 +/- 6340, 26122 +/- 3754,
+    // 12483 +/- 1520, 121300 +/- 9248, 34254 +/- 3104]
+    // gc.allocatedBytes.absoluteDiff: [0 +/- 0, 0 +/- 0, 0 +/- 0, 0 +/- 0, 8400 +/- 0, 3200 +/- 0, 0 +/- 0,
     // 8400 +/- 0, 0 +/- 0]
-    // gc.allocatedInOldGenerationBytes.absoluteDiff: [0 +/- 0, 0 +/- 0, 0 +/- 0, 0 +/- 0, 7200 +/- 0, 7200 +/- 0,
-    // 0 +/- 0, 22400 +/- 0, 15200 +/- 0]
   })
 })

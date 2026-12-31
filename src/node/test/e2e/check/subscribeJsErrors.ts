@@ -1,12 +1,12 @@
 import { randomUUID } from 'crypto'
 import { formatWithOptions, inspect } from 'util'
-import type { Page } from 'playwright'
+import type { Frame, Page } from 'playwright'
 import { getStackTrace } from 'src/common/debug/stack-trace/getStackTrace'
-import { reportElementErrors } from './reportElementErrors'
+import { reportErrors } from './reportErrors'
 import type { OnError, UrlWithError } from './types'
 
 /**
- * Calls onError for each error of the page and its frames, from the next navigation of the page on:
+ * Calls onError for each error of the page and its frames from now on:
  * - an error that nothing catches, and a rejection that nothing handles
  * - an element that cannot load its file, such as an image, also inside a shadow tree
  * - a call of console.error or console.warn, and a call of console.assert whose condition is false
@@ -14,10 +14,12 @@ import type { OnError, UrlWithError } from './types'
  * The message of the error begins with its kind, such as console.warn, and holds what the page gave. If this is an
  * Error, the message holds its stack too. For console.assert, it holds the stack of the call. The stack of the error
  * itself shows who called subscribeJsErrors.
+ * The method setContent of the page and of its frames rejects from now on, because it would hide such errors.
  * If the page loads a script from another site without CORS, Chromium and Firefox hide the rejections in this script,
  * so they are missing.
  * An element is missing if it is inside a closed shadow tree that the HTML itself holds, in a template with
- * shadowrootmode. Inside an open one, it can be missing if the server sends the HTML in parts.
+ * shadowrootmode. Inside an open one, it can be missing if it fails while the HTML is still loading.
+ * If a frame is going to another url at the call, the errors of the document that it leaves can be missing.
  * Of a web worker of the page, it gets an error that nothing catches there, as an error of the page. A worker has a
  * console of its own. A call of that console comes only if the page makes the same call on its own console, which
  * workerConsoleToPage is for. A rejection that nothing handles in a worker does not reach the page, so it is missing
@@ -51,6 +53,11 @@ export async function subscribeJsErrors({
     onError(error)
   }
 
+  for (const target of [page, ...page.frames()]) {
+    refuseSetContent(target)
+  }
+  page.on('frameattached', refuseSetContent)
+
   await page.exposeFunction(
     callbackName,
     (source: string, ...values: unknown[]) => {
@@ -62,54 +69,37 @@ export async function subscribeJsErrors({
     },
   )
 
-  await page.addInitScript(reportScriptErrors, callbackName)
-  await page.addInitScript(reportElementErrors, callbackName)
+  await page.addInitScript(reportErrors, callbackName)
+  // An init script does not run in the documents that are open already
+  await Promise.all(
+    page.frames().map(async frame => {
+      try {
+        await frame
+          .evaluate(reportErrors, callbackName)
+          // The call above fails if the frame goes to another url meanwhile. This one does not, but it takes longer,
+          // because it brings a large script of Playwright into the page
+          .catch(() => frame.waitForFunction(reportErrors, callbackName))
+      } catch (error) {
+        // The page can remove a frame at any time
+        if (!frame.isDetached()) {
+          throw error
+        }
+      }
+    }),
+  )
 }
 
-type Report = (source: string, ...values: unknown[]) => void
-
 /**
- * Calls the function `callbackName` of the window for each error of a script, also for one that the script writes to
- * the console. Playwright sends the text of this function to the page and runs it there before the scripts of the page.
- * So the function cannot use anything else of this file
+ * Playwright sets the content by document.open(), which removes the listeners of reportErrors. The wrapper of this
+ * method in reportErrors does not get the call, because Playwright makes it in an isolated world
  */
-function reportScriptErrors(callbackName: string): void {
-  function report(source: string, ...values: unknown[]) {
-    const callbacks = window as unknown as Record<string, Report>
-    callbacks[callbackName](source, ...values)
-  }
-
-  const consoleOriginal = { ...console }
-  for (const method of ['warn', 'error'] as const) {
-    console[method] = (...args: unknown[]) => {
-      report(`console.${method}`, ...args)
-      consoleOriginal[method](...args)
-    }
-  }
-  console.assert = (condition?: boolean, ...args: unknown[]) => {
-    if (!condition) {
-      // Many assertions have no message, so only the stack shows which one has failed
-      report('console.assert', ...args, new Error('Assertion failed'))
-    }
-    consoleOriginal.assert(condition, ...args)
-  }
-
-  // With capture, these listeners run before those of the page, so the page cannot stop the events before them
-  window.addEventListener(
-    'error',
-    event => {
-      // An element that cannot load its file gives this event too, which reportElementErrors handles
-      if (!(event.target instanceof Element)) {
-        report('window error', event.error ?? event.message)
-      }
-    },
-    { capture: true },
-  )
-  window.addEventListener(
-    'unhandledrejection',
-    event => {
-      report('window unhandledrejection', event.reason)
-    },
-    { capture: true },
-  )
+function refuseSetContent(target: Page | Frame): void {
+  target.setContent = () =>
+    Promise.reject(
+      new Error(
+        '[test][subscribeJsErrors] setContent would hide the errors of the page. Open the HTML by a url instead:\n' +
+          "await page.route(url, route => route.fulfill({ contentType: 'text/html', body: html }))\n" +
+          'await page.goto(url)',
+      ),
+    )
 }

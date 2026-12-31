@@ -1,28 +1,16 @@
 import { isWeakKey } from './isWeakKey'
 import { type IWeakOrMap, WeakOrMap } from './WeakOrMap'
 
-type HeldKey<Key> = Key | WeakRef<Key & object>
-
 /**
  * Like WeakOrMap, but holds a value weakly too if it is an object or a function. When the garbage collector has
- * collected such a value, `get` returns undefined for its key, `has` returns false, and the map deletes the entry
+ * collected such a value, `get` returns undefined for its key, and `has` returns false. The map then deletes the entry.
+ * But if the key is an object or a function, an entry without the value stays until the key is collected too
  */
 export class WeakOrMapFull<Key, Value> implements IWeakOrMap<Key, Value> {
   readonly #entries = new WeakOrMap<Key, Value | WeakRef<Value & object>>()
   // The methods set and delete unregister the value of each entry that they replace or delete, so the registry calls
   // back exclusively for a value that its entry still holds
-  readonly #registry = new FinalizationRegistry<HeldKey<Key>>(heldKey => {
-    let key: Key
-    if (heldKey instanceof WeakRef) {
-      const deref = heldKey.deref()
-      if (deref == null) {
-        // The entry of a collected key is gone together with the key
-        return
-      }
-      key = deref
-    } else {
-      key = heldKey
-    }
+  readonly #registry = new FinalizationRegistry<Key>(key => {
     this.#entries.delete(key)
   })
 
@@ -52,8 +40,10 @@ export class WeakOrMapFull<Key, Value> implements IWeakOrMap<Key, Value> {
     if (isWeakKey(value)) {
       const ref = new WeakRef(value)
       this.#entries.set(key, ref)
-      const heldKey: HeldKey<Key> = isWeakKey(key) ? new WeakRef(key) : key
-      this.#registry.register(value, heldKey, ref)
+      // The entry of an object key goes with the key. A registration would stay after it until the value is collected
+      if (!isWeakKey(key)) {
+        this.#registry.register(value, key, ref)
+      }
     } else {
       this.#entries.set(key, value)
     }

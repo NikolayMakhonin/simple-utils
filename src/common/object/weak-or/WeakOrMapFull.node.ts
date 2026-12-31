@@ -8,7 +8,7 @@ describe('WeakOrMapFull', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./WeakOrMapFull.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(723)
+    ).toBeLessThanOrEqual(623)
   })
 
   // Sets a value created here, so that no variable of a test keeps the garbage collector from collecting it
@@ -47,19 +47,15 @@ describe('WeakOrMapFull', () => {
     }
   })
 
-  it('deletes the entry of a collected value', async () => {
+  it('deletes the entry of a collected value if the key is not an object', async () => {
     // The map keeps its entries in a WeakOrMap, so the deletes of WeakOrMap show when the map drops an entry
     const deleteSpy = vi.spyOn(WeakOrMap.prototype, 'delete')
     try {
-      const keys = [{}, 'key']
-      for (let i = 0; i < keys.length; i++) {
-        const map = new WeakOrMapFull<unknown, object>()
-        setNewValue(map, keys[i])
-        await collectGarbage()
-        await waitRegistryCallbacks()
-        expect(deleteSpy).toHaveBeenCalledTimes(i + 1)
-        expect(deleteSpy).toHaveBeenLastCalledWith(keys[i])
-      }
+      const map = new WeakOrMapFull<unknown, object>()
+      setNewValue(map, 'key')
+      await collectGarbage()
+      await waitRegistryCallbacks()
+      expect(deleteSpy.mock.calls).toEqual([['key']])
     } finally {
       deleteSpy.mockRestore()
     }
@@ -89,6 +85,26 @@ describe('WeakOrMapFull', () => {
     const keyRef = setNewKeyAndValue(map)
     await collectGarbage()
     expect(keyRef.deref()).toBeUndefined()
+  })
+
+  it('holds nothing for the object keys that are collected while their value lives', async () => {
+    const map = new WeakOrMapFull<object, object>()
+    const value = {}
+    const count = 20_000
+
+    async function setNewKeys() {
+      for (let i = 0; i < count; i++) {
+        map.set({}, value)
+      }
+      await collectGarbage()
+      return process.memoryUsage().heapUsed
+    }
+
+    // The first keys give the table of the map its size, which stays after they are collected
+    const heapUsed = await setNewKeys()
+    const heapUsedAdded = (await setNewKeys()) - heapUsed
+    // If the registry held a registration for each key until its value is collected, each key would leave 104 bytes here
+    expect(heapUsedAdded / count).toBeLessThan(50)
   })
 
   it('keeps the entry whose key is `undefined` when an object key and its value are collected', async () => {

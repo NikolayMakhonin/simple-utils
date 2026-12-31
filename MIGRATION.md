@@ -206,7 +206,8 @@ These functions throw if you pass them a number that is not allowed. `NaN` is ne
 - `dateSyncStart`: `rangeWidthMaximum` - 1000 ms or greater. No measurement can reach a smaller number, so version 5 repeated the measurement every 10 seconds then, without an end.
 - `TimeLimitPool`: `time` - from 0 to 2147483647 ms.
 - `waitPageStable`: `stableTime` - less than `timeout`.
-- `ClockMock`, `ClockTimeMock`, `ClockDateMock`, `waitClockTimeMock`: all times and dates - finite numbers. If you want to run all timers of a mock `clock`, call `await waitClockTimeMock(clock.time)`.
+- `ClockMock`, `ClockTimeMock`, `waitClockTimeMock`: all times - finite numbers. If you want to run all timers of a mock `clock`, call `await waitClockTimeMock(clock.time)`.
+- `ClockMock`, `ClockDateMock`: all dates - integers.
 - `Cache`, `createFileCacheOptions`: `totalSize` - two numbers, where the first is 0 or greater and the second is not less than the first. If you set `totalSize`, every size that `getSize` returns - 0 or greater.
 
 ### `Pool`, `PoolMult`, `PoolMap`, `PoolWrapper`, `Pools`, `DependentPool`, `TimeLimitPool`, `poolWait`, `poolRunWait`, `poolRunThrow`, `poolsCanHold`, `poolsHold`, `poolsRelease`, `ObjectPool`, `ObjectPoolWrapper`, `objectPoolUse`, `StackPool`
@@ -329,6 +330,21 @@ These changes concern calls with a signal that is already aborted at the time of
 `withAbortSignal` throws the reason of the signal and calls neither `func` nor `onAbort`. Version 5 called `onAbort` before the throw. If `onAbort` closes or deletes something, create it inside `func`, so that nothing is left open when `onAbort` is not called.
 
 `delay` rejects with the reason of the signal, whatever time you pass. In version 5 it resolved if the time was 0, negative, `null`, or `undefined`.
+
+### `ClockMock`, `ClockDateMock`
+
+The date of a mock clock is now always a whole number of milliseconds, like `Date.now()`. In version 5 it had a fraction when the time of the clock had one, for example inside a timer of 16.6 ms:
+
+```ts
+const clock = new ClockMock()
+clock.time.setTimeout(() => {
+  // Version 5: 16.6. Now: 16
+  console.log(clock.date.value())
+}, 16.6)
+await waitClockTimeMock(clock.time)
+```
+
+If your test expects such a date, round it down.
 
 ### `waitClockTimeMock`
 
@@ -689,12 +705,23 @@ await testE2e(args, abortController.signal).catch(error => {
 
 ### `createTestE2e`, `createTestE2eVariants`, `testPage`, `initPage`, `subscribeJsErrors`
 
-These functions find two more kinds of errors in a page, so a test that passed with version 5 can fail now:
+These functions find more errors in a page, so a test that passed with version 5 can fail now. Version 5 missed the error in these cases:
 
 - The page calls `console.assert` with a false condition.
 - An element inside a shadow tree cannot load its file, for example an image. Outside of a shadow tree, version 5 found this error too.
+- A script writes a new document by `document.write()`, for example into a frame, and a script in this document throws an error.
+- The page was already open when you called `testPage`, `initPage`, or `subscribeJsErrors`, and the error came before the page went to another url.
 
 If such an error is no problem for your test, let `filters.js.filter` return `false` for it. The text of a failed assertion starts with `console.assert: `, and that of an element is, for example, `element error: <img src="/logo.png">`.
+
+If your test calls `page.setContent` or `frame.setContent`, the call now rejects with an error. Playwright removes the listeners for the errors of the page in this call. So with version 5, a test passed although a script in your HTML had thrown an error. Open the HTML by a url instead:
+
+```ts
+await page.route('https://example.test/', route =>
+  route.fulfill({ contentType: 'text/html', body: html }),
+)
+await page.goto('https://example.test/')
+```
 
 `filters.js.filter`, which is the option `filter` in `subscribeJsErrors`, gets another text for three kinds of errors. If your filter looks for one of the old texts, change it:
 

@@ -8,7 +8,8 @@ export type ClockDateMockOptions = {
 
 /**
  * A clock of dates for tests. value() starts at 0. setValue() sets it, and the time of the option clockTime advances
- * it. Nothing else changes it, so without clockTime it stands still
+ * it by whole milliseconds, so it is an integer, like Date.now(). Nothing else changes it, so without clockTime it
+ * stands still
  */
 export class ClockDateMock implements IClockDate {
   readonly #clockTime: IClockTime
@@ -21,10 +22,11 @@ export class ClockDateMock implements IClockDate {
     this.#timeSet = this.#clockTime.value()
   }
 
+  /** Throws if `date` is not an integer */
   setValue(date: number): void {
-    if (!Number.isFinite(date)) {
+    if (!Number.isInteger(date)) {
       throw new Error(
-        `[ClockDateMock][setValue] date (${date}) should be a finite number`,
+        `[ClockDateMock][setValue] date (${date}) should be an integer`,
       )
     }
     this.#dateSet = date
@@ -32,10 +34,10 @@ export class ClockDateMock implements IClockDate {
   }
 
   value(): number {
-    // The subtraction has to come first, because a sum with a fraction is rounded. At the time 24.1, a date set to 1000
-    // would come out as 1000 + 24.1 - 24.1, which is 999.9999999999999
     const timePassed = this.#clockTime.value() - this.#timeSet
-    return this.#dateSet + timePassed
+    // The difference of two times with a fraction is rounded: 124.1 - 24.1 is 99.99999999999999. Without the nanosecond,
+    // Math.floor would make 99 of it
+    return this.#dateSet + Math.floor(timePassed + NANOSECOND)
   }
 
   valueUnique(): number {
@@ -44,3 +46,8 @@ export class ClockDateMock implements IClockDate {
     return next
   }
 }
+
+// The finest real clock, performance.now() of Node.js, gives whole nanoseconds. So a time that lies less than one below
+// a whole millisecond can only come from a rounding error
+/** A nanosecond in milliseconds */
+const NANOSECOND = 1e-6

@@ -12,6 +12,6 @@ describe('deepEqual', () => {
   it('size', async () => {
     expect(
       await calcMinifiedSize([new URL('./deepEqual.ts', import.meta.url)]),
-    ).toBeLessThanOrEqual(1654)
+    ).toBeLessThanOrEqual(1750)
   })
 })

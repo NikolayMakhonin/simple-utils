@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   type BrowserType,
   chromium,
@@ -34,7 +34,19 @@ const PAGES: Record<string, string> = {
       console.assert(false)
     </script>
     <img src="/frame">
-    <iframe src="/frame"></iframe>`,
+    <iframe src="/frame"></iframe>
+    <script>
+      // Inside the frame, this image still has the class Element of the page, not that of the frame
+      addEventListener('load', () => {
+        const img = document.createElement('img')
+        document.querySelector('iframe').contentDocument.body.append(img)
+        img.src = '/frame?moved'
+      })
+      const frame = document.createElement('iframe')
+      document.body.append(frame)
+      frame.contentDocument.write('<script>throw new Error("written")<\\/script>')
+      frame.contentDocument.close()
+    </script>`,
   '/frame': `<script>throw new Error('thrown in a frame')</script>`,
   '/shadow': `<!DOCTYPE html>
     <div id="open"></div>
@@ -50,8 +62,8 @@ const PAGES: Record<string, string> = {
       }
       for (const mode of ['open', 'closed']) {
         const tree = document.getElementById(mode).attachShadow({ mode })
-        tree.innerHTML = '<img src="/frame?' + mode + '">'
-        addLater(tree, mode)
+        tree.innerHTML = '<p></p><img src="/frame?' + mode + '">'
+        addLater(tree.firstChild, mode)
       }
       addLater(document.getElementById('light'), 'light')
     </script>
@@ -63,8 +75,47 @@ const PAGES: Record<string, string> = {
         <div><template shadowrootmode="open"><img src="/frame?nested"></template></div>
       </template>
     </div>
-    <div><script src="/slow"></script><template shadowrootmode="open"><img src="/frame?last"></template></div>`,
+    <div><script src="/slow"></script><template shadowrootmode="open"><img src="/frame?last"></template></div>
+    <!-- The event of an element in a slot goes through the shadow tree and through the page -->
+    <div><template shadowrootmode="open"><slot></slot></template><img src="/frame?slot"></div>
+    <iframe src="/tree"></iframe>`,
   '/slow': '',
+  '/tree': `<!DOCTYPE html>
+    <div><template shadowrootmode="open"><img src="/frame?tree"></template></div>`,
+  // Each frame gets its document by another method after the load. Each of these calls removes all listeners of the frame
+  '/open': `<!DOCTYPE html>
+    <iframe></iframe>
+    <iframe></iframe>
+    <iframe></iframe>
+    <script>
+      addEventListener('load', () => {
+        ['open', 'write', 'writeln'].forEach((method, i) => {
+          const { contentDocument } = document.querySelectorAll('iframe')[i]
+          const texts = [
+            '<script>throw new Error("thrown ' + method + '")<\\/script>',
+            '<script>Promise.reject(new Error("rejected ' + method + '"))<\\/script>',
+            '<img src="/frame?' + method + '">',
+            '<p><template shadowrootmode="open"><img src="/frame?tree-' + method + '"></template></p>',
+          ]
+          const doc = method === 'open' ? contentDocument.open() : contentDocument
+          doc[method === 'writeln' ? 'writeln' : 'write'](...texts)
+          doc.close()
+        })
+      })
+    </script>`,
+  // On this page, document.write() takes only a text that a policy has made
+  '/trusted': `<!DOCTYPE html>
+    <meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'">
+    <script>
+      const policy = trustedTypes.createPolicy('page', { createHTML: o => o })
+      addEventListener('load', () => {
+        document.write(policy.createHTML('<script>throw new Error("written")<\\/script>'))
+        document.close()
+      })
+    </script>`,
+  '/present': `<!DOCTYPE html>
+    <div><template shadowrootmode="open"></template></div>
+    <iframe srcdoc="<p></p>"></iframe>`,
   '/console': `<script>
       console.error('left out')
       console.error('kept')
@@ -79,20 +130,16 @@ describe('subscribeJsErrors', () => {
         page.on('console', message => {
           consoleTypes.push(message.type())
         })
-        const errors: string[] = []
-        await subscribeJsErrors({
-          page,
-          onError: error => {
-            errors.push(error.message)
-          },
-        })
+        const errors = await subscribe(page)
         await page.goto(`${SITE}/errors`)
         const expected = [
           /^window error: TypeError: thrown\n.*https:\/\/example\.test\/errors/u,
           /^window error: Error: thrown in a frame\n.*https:\/\/example\.test\/frame/u,
+          /^window error: Error: written\n[^]*https:\/\/example\.test\/errors/u,
           /^window unhandledrejection: Error: rejected\n.*https:\/\/example\.test\/errors/u,
           /^window error: only a message$/u,
           /^element error: <img src="\/frame">$/u,
+          /^element error: <img src="\/frame\?moved">$/u,
           /^console\.error: Item with \{\s+a: \{ b: \{ c: \{ id: 1n \} \} \}\s+\} Error: logged\n.*https:\/\/example\.test\/errors/u,
           /^console\.warn: warned$/u,
           /^console\.assert: a total of 1 Error: Assertion failed\n[^]*https:\/\/example\.test\/errors/u,
@@ -111,13 +158,7 @@ describe('subscribeJsErrors', () => {
 
     it(`sees the elements inside shadow trees, in ${browserType.name()}`, async () => {
       await usePage(browserType, async page => {
-        const errors: string[] = []
-        await subscribeJsErrors({
-          page,
-          onError: error => {
-            errors.push(error.message)
-          },
-        })
+        const errors = await subscribe(page)
         await page.goto(`${SITE}/shadow`)
         const expected = [
           'open',
@@ -125,6 +166,8 @@ describe('subscribeJsErrors', () => {
           'html',
           'nested',
           'last',
+          'slot',
+          'tree',
           'later-light',
           'later-open',
           'later-closed',
@@ -133,7 +176,111 @@ describe('subscribeJsErrors', () => {
         expect(errors).toHaveLength(expected.length)
       })
     })
+
+    it(`sees the errors of a document that open, write, or writeln has opened anew, in ${browserType.name()}`, async () => {
+      await usePage(browserType, async page => {
+        const errors = await subscribe(page)
+        await page.goto(`${SITE}/open`)
+        const expected = ['open', 'write', 'writeln'].flatMap(o => [
+          `window error: Error: thrown ${o}`,
+          `window unhandledrejection: Error: rejected ${o}`,
+          `element error: <img src="/frame?${o}">`,
+          `element error: <img src="/frame?tree-${o}">`,
+        ])
+        await expect
+          .poll(() => new Set(errors.map(o => o.split('\n')[0])))
+          .toEqual(new Set(expected))
+        expect(errors).toHaveLength(expected.length)
+      })
+    })
   }
+
+  it('sees the error of a script that a page with Trusted Types writes', async () => {
+    await usePage(chromium, async page => {
+      const errors = await subscribe(page)
+      await page.goto(`${SITE}/trusted`)
+      await expect
+        .poll(() => errors)
+        .toEqual([expect.stringMatching(/^window error: Error: written\n/u)])
+    })
+  })
+
+  it('watches a page that is open already, with its frames and shadow trees', async () => {
+    await usePage(chromium, async page => {
+      await page.goto(`${SITE}/present`)
+      const errors = await subscribe(page)
+      for (const frame of page.frames()) {
+        await frame.evaluate(() => {
+          console.error('logged')
+        })
+      }
+      await page.evaluate(() => {
+        const { shadowRoot } = document.querySelector('div')!
+        shadowRoot!.innerHTML = '<img src="/frame">'
+      })
+      await expect
+        .poll(() => errors)
+        .toEqual([
+          'console.error: logged',
+          'console.error: logged',
+          'element error: <img src="/frame">',
+        ])
+    })
+  })
+
+  it('gives each error once if the page goes to another url meanwhile', async () => {
+    await usePage(chromium, async page => {
+      vi.spyOn(page.mainFrame(), 'evaluate').mockImplementationOnce(
+        async () => {
+          await page.goto(`${SITE}/tree`)
+          // Playwright rejects like this if the document goes away during the call
+          throw new Error('Execution context was destroyed')
+        },
+      )
+      const errors = await subscribe(page)
+      await page.evaluate(() => {
+        console.error(1)
+        console.error(2)
+      })
+      await expect.poll(() => errors.at(-1)).toBe('console.error: 2')
+      expect(errors).toEqual([
+        'element error: <img src="/frame?tree">',
+        'console.error: 1',
+        'console.error: 2',
+      ])
+    })
+  })
+
+  it('does not mind a frame that the page removes meanwhile, but rejects if it cannot watch the page', async () => {
+    await usePage(chromium, async page => {
+      await page.goto(`${SITE}/present`)
+      const frames = page.frames()
+      await page.evaluate(() => {
+        document.querySelector('iframe')!.remove()
+      })
+      const framesMock = vi.spyOn(page, 'frames').mockReturnValue(frames)
+      await subscribeJsErrors({ page, onError: () => {} })
+      expect(frames.map(o => o.isDetached())).toEqual([false, true])
+      framesMock.mockRestore()
+
+      await page.evaluate(() => {
+        Reflect.deleteProperty(window, 'MutationObserver')
+      })
+      await expect(
+        subscribeJsErrors({ page, onError: () => {} }),
+      ).rejects.toThrow('MutationObserver is not defined')
+    })
+  })
+
+  it('setContent of the page and of its frames rejects, and names the way that works', async () => {
+    await usePage(chromium, async page => {
+      await subscribeJsErrors({ page, onError: () => {} })
+      await page.goto(`${SITE}/present`)
+      for (const target of [page, ...page.frames()]) {
+        await expect(target.setContent('<p></p>')).rejects.toThrow('page.goto')
+      }
+    })
+  })
 
   it('filter gets the url of the page and the text of an error, and can leave the error out', async () => {
     await usePage(chromium, async page => {
@@ -206,6 +353,18 @@ describe('subscribeJsErrors', () => {
     }
   })
 })
+
+/** Gives a list that gets the message of each error of the page */
+async function subscribe(page: Page): Promise<string[]> {
+  const errors: string[] = []
+  await subscribeJsErrors({
+    page,
+    onError: error => {
+      errors.push(error.message)
+    },
+  })
+  return errors
+}
 
 async function usePage(
   browserType: BrowserType,

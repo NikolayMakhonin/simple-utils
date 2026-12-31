@@ -47,7 +47,14 @@ describe('deepEqual perf', () => {
     return Array.from({ length: 8 }, (_, i) => index + i)
   }
 
-  it('deepEqual on numbers, arrays, settings, dates, bytes, and sets', () => {
+  class Item {
+    readonly id: number
+    constructor(id: number) {
+      this.id = id
+    }
+  }
+
+  it('deepEqual on numbers, arrays, settings, dates, regular expressions, objects of a class, bytes, and sets', () => {
     const result = calcPerformance({
       time: 5000,
       timeGc: 1000,
@@ -67,6 +74,9 @@ describe('deepEqual perf', () => {
           isOpened: index % 2 !== 0,
         })),
         createRepeatedCall(index => new Date(index)),
+        createRepeatedCall(index => new RegExp(`a${index}`, 'gu')),
+        // Two objects of a class that is not built in are never equal
+        createRepeatedCall(index => new Item(index)),
         createRepeatedCall(index => new Uint8Array(createNumbers(index))),
         createRepeatedCall(index => new Set(createNumbers(index))),
         // The items are arrays, which are compared pair by pair, because a lookup finds none of them
@@ -76,13 +86,13 @@ describe('deepEqual perf', () => {
       ],
     })
     console.log(
-      '[test][deepEqual] measured numbers, arrays, settings, dates, bytes, and sets' +
+      '[test][deepEqual] measured numbers, arrays, settings, dates, regular expressions, objects of a class, bytes, and sets' +
         `\nresult:\n${inspect(result, { depth: null })}\n`,
     )
     // The results on one computer for each function after the empty one, the mean of 3 processes +/- its 95% interval:
-    // cycles.absoluteDiff: [1872 +/- 102, 4860 +/- 268, 13581 +/- 1097, 201962 +/- 13531, 148951 +/- 14141,
-    // 22230 +/- 1916, 49186 +/- 2643, 55281 +/- 4092, 302746 +/- 35152]
-    // gc.allocatedBytes.absoluteDiff: [0 +/- 0, 0 +/- 0, 0 +/- 0, 41600 +/- 0, 35200 +/- 0, 0 +/- 0, 19200 +/- 0,
-    // 13600 +/- 0, 281616 +/- 0]
+    // cycles.absoluteDiff: [2043 +/- 235, 4986 +/- 586, 13725 +/- 2480, 219273 +/- 31146, 163894 +/- 25933,
+    // 21843 +/- 1638, 30552 +/- 2000, 21258 +/- 2331, 53818 +/- 7620, 58782 +/- 7395, 317787 +/- 37179]
+    // gc.allocatedBytes.absoluteDiff: [0 +/- 0, 0 +/- 0, 0 +/- 0, 41600 +/- 0, 35200 +/- 0, 0 +/- 0, 4800 +/- 0,
+    // 0 +/- 0, 19200 +/- 0, 13600 +/- 0, 281616 +/- 0]
   })
 })

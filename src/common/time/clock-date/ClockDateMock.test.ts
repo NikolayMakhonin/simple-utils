@@ -39,14 +39,34 @@ describe('ClockDateMock', () => {
     expect(clockDateMock.value()).toBe(1000)
   })
 
+  it('advances by whole milliseconds, also if the time has a fraction', () => {
+    const clockTimeMock = new ClockTimeMock()
+    const clockDateMock = new ClockDateMock({ clockTime: clockTimeMock })
+
+    function test(date: number, duration: number, expected: number) {
+      clockDateMock.setValue(date)
+      clockTimeMock.addValue(duration)
+      expect(clockDateMock.value()).toBe(expected)
+      expect(clockDateMock.valueUnique()).toBe(expected + 1)
+    }
+
+    test(0, 0.9, 0)
+    test(10, 1.9, 11)
+    clockTimeMock.setValue(24.1)
+    // 124.1 - 24.1 is 99.99999999999999
+    test(100, 100, 200)
+    // 1_700_000_000_000 + 0.9999 is 1_700_000_000_001
+    test(1_700_000_000_000, 0.9999, 1_700_000_000_000)
+  })
+
   it('errors', () => {
     const clockDateMock = new ClockDateMock()
-    for (const date of [NaN, Infinity, -Infinity]) {
+    for (const date of [NaN, Infinity, -Infinity, 1000.5]) {
       expect(() => {
         clockDateMock.setValue(date)
       }).toThrow(
         new Error(
-          `[ClockDateMock][setValue] date (${date}) should be a finite number`,
+          `[ClockDateMock][setValue] date (${date}) should be an integer`,
         ),
       )
     }
